@@ -45,6 +45,7 @@ import megamek.common.enums.Faction;
 import megamek.common.enums.TechBase;
 import megamek.common.rolls.TargetRoll;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.parts.Availability;
@@ -236,13 +237,29 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
     public abstract boolean isAcceptableReplacement(Part part, boolean refit);
 
     public Part findReplacement(boolean refit) {
+        return findReplacement(refit, getWarehouse());
+    }
+
+    /**
+     * Looks for a spare to replace this part in the given warehouse. A refit uses this to look where the unit being
+     * refitted is, since the parts of the new design belong to no place of their own.
+     *
+     * @param refit     whether the replacement is for a refit
+     * @param warehouse the warehouse to look in
+     *
+     * @return the best spare found, or {@code null} if there is none
+     */
+    public @Nullable Part findReplacement(boolean refit, @Nullable LocalWarehouse warehouse) {
         //check to see if we already have a replacement assigned
         if (hasReplacementPart()) {
             return getReplacementPart();
         }
+        if (warehouse == null) {
+            return null;
+        }
 
         // don't just return with the first part if it is damaged
-        return getWarehouse()
+        return warehouse
                      .streamSpareParts()
                      .filter(MissingPart::isAvailableAsReplacement)
                      .filter(p -> !p.isUsedForRefitPlanning() || !refit)

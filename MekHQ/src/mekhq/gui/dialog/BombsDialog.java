@@ -65,6 +65,7 @@ import megamek.common.units.IBomber;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.parts.AmmoStorage;
 import mekhq.campaign.parts.equipment.EquipmentPart;
 import mekhq.campaign.unit.PreferredBombLoadout;
@@ -84,6 +85,8 @@ public class BombsDialog extends JDialog implements ActionListener {
     private final Unit unit;
     private final IBomber bomber;
     private final Campaign campaign;
+    // The stock at the aircraft's place, such as a base's, which its bombs come from and go back to
+    private final LocalWarehouse warehouse;
 
     private final BombLoadout initialBombChoices;
     private final BombLoadout availableBombs = new BombLoadout();
@@ -104,6 +107,7 @@ public class BombsDialog extends JDialog implements ActionListener {
         this.unit = unit;
         this.bomber = (IBomber) unit.getEntity();
         this.campaign = campaign;
+        this.warehouse = campaign.getQuartermaster().getWarehouseOf(unit);
         this.initialBombChoices = new BombLoadout(bomber.getBombChoices());
 
         initGUI();
@@ -141,7 +145,7 @@ public class BombsDialog extends JDialog implements ActionListener {
         bombCatalog.clear();
         availableBombs.clear();
 
-        campaign.getPlayerForce().getWarehouse().forEachSparePart(spare -> {
+        warehouse.forEachSparePart(spare -> {
             if (isBombAmmoStorage(spare)) {
                 AmmoStorage ammoStorage = (AmmoStorage) spare;
                 BombTypeEnum bombType = BombTypeEnum.fromInternalName(
@@ -333,7 +337,7 @@ public class BombsDialog extends JDialog implements ActionListener {
      */
     private void updateExistingWarehouseEntries(List<Integer> partIds, int deltaCount) {
         if (deltaCount > 0) {
-            AmmoStorage storedBombs = (AmmoStorage) campaign.getPlayerForce().getWarehouse().getPart(partIds.get(0));
+            AmmoStorage storedBombs = (AmmoStorage) warehouse.getPart(partIds.get(0));
             if (storedBombs != null) {
                 storedBombs.changeShots(deltaCount);
             }
@@ -346,7 +350,7 @@ public class BombsDialog extends JDialog implements ActionListener {
                 break;
             }
 
-            AmmoStorage storedBombs = (AmmoStorage) campaign.getPlayerForce().getWarehouse().getPart(partId);
+            AmmoStorage storedBombs = (AmmoStorage) warehouse.getPart(partId);
             if (storedBombs == null) {
                 continue;
             }
@@ -356,7 +360,7 @@ public class BombsDialog extends JDialog implements ActionListener {
             remainingToRemove -= removedFromStack;
 
             if (storedBombs.getShots() <= 0) {
-                campaign.getPlayerForce().getWarehouse().removePart(storedBombs);
+                warehouse.removePart(storedBombs);
             }
         }
 
@@ -373,7 +377,7 @@ public class BombsDialog extends JDialog implements ActionListener {
             AmmoType ammoType = (AmmoType) EquipmentType.get(bombType.getInternalName());
             if (ammoType != null) {
                 AmmoStorage excessBombs = new AmmoStorage(0, ammoType, count, campaign);
-                campaign.getQuartermaster().addPart(excessBombs, 0, false);
+                campaign.getQuartermaster().addPart(excessBombs, 0, false, warehouse);
             } else {
                 LOGGER.error("Could not find AmmoType for bomb: {}", bombType.getInternalName());
             }

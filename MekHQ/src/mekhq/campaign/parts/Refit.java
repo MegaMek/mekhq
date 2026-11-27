@@ -977,8 +977,10 @@ public class Refit extends Part implements IAcquisitionWork {
 
         // TODO : use ammo removed from the old unit in the case of changing between
         // full ton and half ton MG or OS/regular.
+        LocalWarehouse unitStock = campaign.getQuartermaster().getWarehouseOf(oldUnit);
         for (AmmoType type : ammoNeeded.keySet()) {
-            int shotsNeeded = Math.max(ammoNeeded.get(type) - campaign.getQuartermaster().getAmmoAvailable(type), 0);
+            int shotsNeeded = Math.max(ammoNeeded.get(type)
+                                             - campaign.getQuartermaster().getAmmoAvailable(unitStock, type), 0);
             int shotsInStock = ammoNeeded.get(type) - shotsNeeded;
             if (shotsInStock > 0) {
                 ammoShotsInStock.put(type, shotsInStock);
@@ -1212,13 +1214,14 @@ public class Refit extends Part implements IAcquisitionWork {
         }
 
         // If we need ammunition, put it into two buckets:
-        // 1. Shots from the warehouse
+        // 1. Shots from the warehouse at the unit's place
         // 2. Shots to buy
+        LocalWarehouse unitStock = campaign.getQuartermaster().getWarehouseOf(oldUnit);
         for (AmmoType ammoType : shotsNeeded.keySet()) {
             int shotsToBuy = shotsNeeded.get(ammoType);
 
             // Try pulling from our stock ...
-            int shotsRemoved = campaign.getQuartermaster().removeAmmo(ammoType, shotsToBuy);
+            int shotsRemoved = campaign.getQuartermaster().removeAmmo(unitStock, ammoType, shotsToBuy);
             if (shotsRemoved > 0) {
                 shotsToBuy -= shotsRemoved;
 
@@ -1387,13 +1390,15 @@ public class Refit extends Part implements IAcquisitionWork {
      */
     private boolean isFoundInTheWarehouse(MissingPart missingPart, Map<Part, Integer> partQuantity,
           List<Part> plannedReplacementParts) {
-        Part spare = takeSpare(missingPart.findReplacement(true), partQuantity, plannedReplacementParts);
+        LocalWarehouse unitStock = getCampaign().getQuartermaster().getWarehouseOf(oldUnit);
+        Part spare = takeSpare(missingPart.findReplacement(true, unitStock), partQuantity, plannedReplacementParts);
         if (spare != null) {
             newUnitParts.add(spare);
             partsTakenFromStock.add(spare.getName());
             return true;
         }
-        Part spareOnItsWay = takeSpare(findSpareOnItsWay(missingPart), partQuantity, plannedReplacementParts);
+        Part spareOnItsWay = takeSpare(findSpareOnItsWay(missingPart, unitStock), partQuantity,
+              plannedReplacementParts);
         if (spareOnItsWay != null) {
             newUnitParts.add(spareOnItsWay);
             partsOnTheirWay.add(spareOnItsWay.getName());
@@ -1428,10 +1433,12 @@ public class Refit extends Part implements IAcquisitionWork {
     }
 
     /**
+     * @param missingPart the part the new design needs
+     * @param warehouse   the warehouse where the unit being refitted is
+     *
      * @return a spare that fits the part and is still on its way to the warehouse, or {@code null} if there is none
      */
-    private static @Nullable Part findSpareOnItsWay(MissingPart missingPart) {
-        LocalWarehouse warehouse = missingPart.getWarehouse();
+    private static @Nullable Part findSpareOnItsWay(MissingPart missingPart, @Nullable LocalWarehouse warehouse) {
         if (warehouse == null) {
             return null;
         }
@@ -1527,6 +1534,7 @@ public class Refit extends Part implements IAcquisitionWork {
         }
 
         ArrayList<Part> newShoppingList = new ArrayList<>();
+        LocalWarehouse unitStock = getCampaign().getQuartermaster().getWarehouseOf(oldUnit);
         for (Part part : shoppingList) {
             if (part instanceof AmmoStorage) {
                 continue;
@@ -1536,7 +1544,7 @@ public class Refit extends Part implements IAcquisitionWork {
                 // check to see if we found a replacement
                 Part replacement = part;
                 if (part instanceof MissingPart) {
-                    replacement = ((MissingPart) part).findReplacement(true);
+                    replacement = ((MissingPart) part).findReplacement(true, unitStock);
                 }
 
                 if (null != replacement) {
@@ -1544,7 +1552,7 @@ public class Refit extends Part implements IAcquisitionWork {
                         Part actualReplacement = replacement.clone();
                         actualReplacement.setRefitUnit(oldUnit);
                         getCampaign().getQuartermaster().addPart(actualReplacement, 0,
-                              actualReplacement.isBrandNew());
+                              actualReplacement.isBrandNew(), unitStock);
                         newUnitParts.add(actualReplacement);
                         replacement.changeQuantity(-1);
                     } else {
@@ -2375,7 +2383,9 @@ public class Refit extends Part implements IAcquisitionWork {
                 // Ammo set aside for the new bins goes back into stock, where the new bins load it from below. Ammo
                 // the refit still had to buy was never obtained, so there is nothing to put back.
                 if (isHeldByCampaign(ammoStorage)) {
-                    getCampaign().getQuartermaster().addAmmo(ammoStorage.getType(), ammoStorage.getShots());
+                    getCampaign().getQuartermaster()
+                          .addAmmo(getCampaign().getQuartermaster().getWarehouseOf(oldUnit), ammoStorage.getType(),
+                                ammoStorage.getShots());
                     getWarehouse().removePart(part);
                 } else {
                     LOGGER.debug("[Refit] {}: {} shots of {} were never bought and are not loaded", getDesc(),

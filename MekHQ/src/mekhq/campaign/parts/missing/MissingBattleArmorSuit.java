@@ -356,13 +356,16 @@ public class MissingBattleArmorSuit extends MissingPart {
     }
 
     @Override
-    public Part findReplacement(boolean refit) {
+    public @Nullable Part findReplacement(boolean refit, @Nullable LocalWarehouse warehouse) {
         //check to see if we already have a replacement assigned
         if (hasReplacementPart()) {
             return getReplacementPart();
         }
+        if (warehouse == null) {
+            return null;
+        }
         // don't just return with the first part if it is damaged
-        return getWarehouse().streamSpareParts()
+        return warehouse.streamSpareParts()
                      .filter(MissingPart::isAvailableAsReplacement)
                      .reduce(null, (bestPart, part) -> {
                          if (isAcceptableReplacement(part, refit)) {

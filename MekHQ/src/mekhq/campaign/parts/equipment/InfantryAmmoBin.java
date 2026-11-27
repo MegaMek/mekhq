@@ -334,7 +334,7 @@ public class InfantryAmmoBin extends AmmoBin {
 
     @Override
     public int getAmountAvailable() {
-        return getCampaign().getQuartermaster().getAmmoAvailable(getType(), getWeaponType());
+        return getCampaign().getQuartermaster().getAmmoAvailable(getWarehouse(), getType(), getWeaponType());
     }
 
     /**
