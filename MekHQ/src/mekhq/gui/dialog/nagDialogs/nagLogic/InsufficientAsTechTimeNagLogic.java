@@ -32,11 +32,8 @@
  */
 package mekhq.gui.dialog.nagDialogs.nagLogic;
 
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Map;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
@@ -54,28 +51,14 @@ public class InsufficientAsTechTimeNagLogic {
      * @return the rounded-up AsTech time deficit, or {@code 0} if every place has enough AsTech time
      */
     public static int getAsTechTimeDeficit(Campaign campaign) {
-        List<Unit> unitsWithMainForce = new ArrayList<>();
-        Map<Object, List<Unit>> unitsAwayByPlace = new IdentityHashMap<>();
-        for (Unit unit : campaign.getAllUnits()) {
-            if (LocationUtils.isWithMainForce(unit, campaign)) {
-                unitsWithMainForce.add(unit);
-            } else {
-                unitsAwayByPlace.computeIfAbsent(LocationUtils.findEffectivePlace(unit), place -> new ArrayList<>())
-                      .add(unit);
-            }
-        }
-
-        int deficit = getAsTechTimeDeficitAt(campaign, unitsWithMainForce);
-        for (List<Unit> unitsAtPlace : unitsAwayByPlace.values()) {
+        int deficit = 0;
+        for (List<Unit> unitsAtPlace : LocationUtils.groupByPlace(campaign.getAllUnits(), campaign)) {
             deficit += getAsTechTimeDeficitAt(campaign, unitsAtPlace);
         }
         return deficit;
     }
 
     private static int getAsTechTimeDeficitAt(Campaign campaign, List<Unit> unitsAtPlace) {
-        if (unitsAtPlace.isEmpty()) {
-            return 0;
-        }
         Unit workSite = unitsAtPlace.get(0);
         ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
         return getAsTechTimeDeficit(unitsAtPlace,

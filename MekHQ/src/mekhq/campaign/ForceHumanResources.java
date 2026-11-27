@@ -499,15 +499,13 @@ public class ForceHumanResources {
 
     /**
      * Finds the AsTech time left today at a place away from the main force, giving its AsTechs a full day the first
-     * time work there asks. On the way somewhere, only those travelling together share their time, as
-     * {@link LocationUtils#areSameEffectiveLocation} sees it, so the time is kept by their shared current location.
+     * time work there asks. The time is kept by {@link LocationUtils#findPlaceKey}, so on the way somewhere only
+     * those travelling together share it.
      *
      * <p>This time is not saved, so a place's AsTechs start a loaded campaign afresh.</p>
      */
     private AwayAsTechTime findAwayAsTechTime(Campaign campaign, ILocation workSite) {
-        Object key = LocationUtils.isInTransit(workSite) ?
-                           workSite.getCurrentLocation() :
-                           LocationUtils.findEffectivePlace(workSite);
+        Object key = LocationUtils.findPlaceKey(workSite, campaign);
         AwayAsTechTime time = awayAsTechTime.get(key);
         if (time == null) {
             int asTechs = getNumberAsTechsAt(campaign, workSite);

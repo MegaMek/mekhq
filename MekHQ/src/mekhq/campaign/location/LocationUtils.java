@@ -33,6 +33,11 @@
 package mekhq.campaign.location;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 
 import jakarta.annotation.Nullable;
 import mekhq.campaign.AbstractLocation;
@@ -276,6 +281,51 @@ public final class LocationUtils {
             return true;
         }
         return !isOnTheWay(item) && isSamePlace(findEffectivePlace(item), playerForce.getForceDetachment());
+    }
+
+    /**
+     * Returns a key shared by everything at the same place, for gathering items by where they are: the main force's
+     * detachment for items with the main force, the shared travel location for items on their way somewhere, as
+     * {@link #areSameEffectiveLocation} sees it, or otherwise their effective place. Compare keys by identity.
+     *
+     * @param item     the item to inspect
+     * @param campaign the campaign whose main force to compare against
+     *
+     * @return the item's place key
+     */
+    public static @Nullable Object findPlaceKey(@Nullable ILocation item, Campaign campaign) {
+        if (isWithMainForce(item, campaign)) {
+            PlayerForce playerForce = campaign.getPlayerForce();
+            return (playerForce == null) ? null : playerForce.getForceDetachment();
+        }
+        if (isInTransit(item)) {
+            return item.getCurrentLocation();
+        }
+        return findEffectivePlace(item);
+    }
+
+    /**
+     * Gathers items by the place they are at, as {@link #findPlaceKey} sees it.
+     *
+     * @param items    the items to gather
+     * @param campaign the campaign whose main force to compare against
+     *
+     * @return one non-empty group per place, in the order each place was first met
+     */
+    public static <T extends ILocation> List<List<T>> groupByPlace(Collection<? extends T> items, Campaign campaign) {
+        Map<Object, List<T>> itemsByPlace = new IdentityHashMap<>();
+        List<List<T>> groups = new ArrayList<>();
+        for (T item : items) {
+            Object placeKey = findPlaceKey(item, campaign);
+            List<T> group = itemsByPlace.get(placeKey);
+            if (group == null) {
+                group = new ArrayList<>();
+                itemsByPlace.put(placeKey, group);
+                groups.add(group);
+            }
+            group.add(item);
+        }
+        return groups;
     }
 
     /**
