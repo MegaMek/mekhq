@@ -33,8 +33,9 @@
 package mekhq.campaign.work;
 
 import megamek.logging.MMLogger;
+import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
-import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.location.ILocation;
 import mekhq.campaign.unit.Unit;
 
 /**
@@ -45,25 +46,23 @@ import mekhq.campaign.unit.Unit;
 public class RepairAsTechTime {
     private static final MMLogger LOGGER = MMLogger.create(RepairAsTechTime.class);
 
+    private final Campaign campaign;
     private final ForceHumanResources humanResources;
     private final boolean isOvertimeAllowed;
-    private final CampaignOptions campaignOptions;
 
     /**
-     * @param humanResources    the force whose AsTech pool helps with the repair
-     * @param isOvertimeAllowed whether overtime is allowed, which lets AsTechs help from their overtime too
-     * @param campaignOptions   the campaign options, which decide how many AsTechs the force has
+     * @param campaign the campaign, whose AsTechs at the work site help with the repair, from their overtime too when
+     *                 overtime is allowed
      */
-    public RepairAsTechTime(ForceHumanResources humanResources, boolean isOvertimeAllowed,
-          CampaignOptions campaignOptions) {
-        this.humanResources = humanResources;
-        this.isOvertimeAllowed = isOvertimeAllowed;
-        this.campaignOptions = campaignOptions;
+    public RepairAsTechTime(Campaign campaign) {
+        this.campaign = campaign;
+        this.humanResources = campaign.getPlayerForce().getHumanResources();
+        this.isOvertimeAllowed = campaign.isOvertimeAllowed();
     }
 
     /**
-     * Charges the AsTech pool for the minutes a tech has just worked on a task, taking the pool's normal minutes
-     * first and then its overtime.
+     * Charges the AsTechs at the task's work site for the minutes a tech has just worked on it, taking their normal
+     * minutes first and then their overtime.
      *
      * @param partWork      the task being worked on
      * @param minutesWorked the minutes the tech worked on it today, overtime included
@@ -78,16 +77,17 @@ public class RepairAsTechTime {
                   partWork.getPartName(), unit.getName());
             return 0;
         }
-        int helpers = humanResources.getAvailableAsTechs(minutesWorked, usedOvertime, isOvertimeAllowed,
-              campaignOptions);
+        ILocation workSite = RepairLocationCheck.findWorkSite(partWork);
+        int helpers = humanResources.getAvailableAsTechs(minutesWorked, usedOvertime, isOvertimeAllowed, campaign,
+              workSite);
         int asTechMinutes = minutesWorked * helpers;
-        int poolMinutes = humanResources.getAsTechPoolMinutes();
+        int poolMinutes = humanResources.getAsTechPoolMinutes(campaign, workSite);
         if (poolMinutes < asTechMinutes) {
-            humanResources.setAsTechPoolMinutes(0);
-            humanResources.setAsTechPoolOvertime(humanResources.getAsTechPoolOvertime() - (asTechMinutes
-                                                                                                 - poolMinutes));
+            humanResources.setAsTechPoolMinutes(campaign, workSite, 0);
+            humanResources.setAsTechPoolOvertime(campaign, workSite,
+                  humanResources.getAsTechPoolOvertime(campaign, workSite) - (asTechMinutes - poolMinutes));
         } else {
-            humanResources.setAsTechPoolMinutes(poolMinutes - asTechMinutes);
+            humanResources.setAsTechPoolMinutes(campaign, workSite, poolMinutes - asTechMinutes);
         }
         LOGGER.debug("[RepairAsTechTime] {}: {} AsTechs helped for {} minutes, {} AsTech minutes charged",
               partWork.getPartName(), helpers, minutesWorked, asTechMinutes);

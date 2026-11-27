@@ -1,0 +1,211 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MekHQ.
+ *
+ * MekHQ is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MekHQ is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MekHQ was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+package mekhq.campaign;
+
+import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import mekhq.campaign.base.PlayerBase;
+import mekhq.campaign.parts.meks.MekActuator;
+import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.skills.SkillType;
+import mekhq.campaign.unit.Unit;
+import mekhq.gui.dialog.nagDialogs.nagLogic.InsufficientAsTechTimeNagLogic;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import testUtilities.parts.FixedDieRolls;
+import testUtilities.parts.PartsScenario;
+import testUtilities.parts.UnitFixture;
+
+/**
+ * The AsTechs at each place have their own time for the day. Work at a base draws on the AsTechs there, not on those
+ * with the main force, and the temporary AsTechs stay with the main force.
+ */
+class AsTechTimeAtTheirPlaceTest {
+    private static final int FULL_ASTECH_TEAM = 6;
+    private static final int TEAM_POOL_MINUTES = FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_SUPPORT_TIME;
+    private static final int MINUTES_LEFT_ON_THE_FIRST_DAY = 30;
+    /** Every die shows 3, a roll of 6, which meets the damaged actuator's target of 6. */
+    private static final int PASSING_DIE_FACE = 3;
+
+    private PartsScenario scenario;
+    private Campaign campaign;
+    private ForceHumanResources humanResources;
+    private PlayerBase base;
+    private Unit locustAtBase;
+
+    @BeforeEach
+    void setUp() {
+        scenario = PartsScenario.create();
+        campaign = scenario.getCampaign();
+        humanResources = campaign.getPlayerForce().getHumanResources();
+        base = new PlayerBase(new FixedLocation(campaign.getCurrentSystem()));
+        campaign.getCampaignLocationManager().addPlayerBase(base);
+
+        locustAtBase = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        campaign.getPlayerForce().getHangar().removeUnit(locustAtBase.getId());
+        base.getBaseHangar().addUnit(locustAtBase);
+        UnitPartsTransfer.moveUnitParts(campaign, locustAtBase, base.getBaseWarehouse());
+
+        // The temporary AsTechs, who stay with the main force
+        scenario.withAsTechs(FULL_ASTECH_TEAM);
+    }
+
+    @AfterEach
+    void restoreDice() {
+        FixedDieRolls.restore();
+    }
+
+    private Person asTechWithMainForce() {
+        if (SkillType.lookupHash == null) {
+            SkillType.initializeTypes();
+        }
+        Person asTech = new Person("Test", "AsTech", campaign);
+        asTech.setPrimaryRoleDirect(PersonnelRole.ASTECH);
+        asTech.addSkill(SkillType.S_ASTECH, SkillType.getType(SkillType.S_ASTECH).getLevelFromExperience(EXP_REGULAR),
+              0);
+        campaign.importPerson(asTech);
+        // The campaign's event handler clears this cache when someone joins, but it isn't listening in these tests
+        humanResources.invalidateActivePersonnelCache();
+        return asTech;
+    }
+
+    private Person asTechAtBase() {
+        Person asTech = asTechWithMainForce();
+        asTech.setParent(base.getBasePersonnel());
+        humanResources.invalidateActivePersonnelCache();
+        return asTech;
+    }
+
+    private void asTechTeamAtBase() {
+        for (int i = 0; i < FULL_ASTECH_TEAM; i++) {
+            asTechAtBase();
+        }
+    }
+
+    private Person techAtBase() {
+        Person tech = scenario.withTech(EXP_REGULAR);
+        tech.setParent(base.getBasePersonnel());
+        return tech;
+    }
+
+    @Test
+    void anAsTechAtABaseDoesNotFillTheMainPool() {
+        asTechAtBase();
+
+        humanResources.resetAsTechMinutes(campaign);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "only the temporary AsTechs");
+        assertEquals(FULL_ASTECH_TEAM, campaign.getNumberAsTechs(), "the AsTechs shown with the main pool");
+        assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+    }
+
+    @Test
+    void theTemporaryAsTechsOnlyHelpTheMainForce() {
+        assertEquals(FULL_ASTECH_TEAM, humanResources.getNumberAsTechsAt(campaign, null));
+        assertEquals(0, humanResources.getNumberAsTechsAt(campaign, locustAtBase));
+        assertEquals(0, humanResources.getAvailableAsTechs(120, false, true, campaign, locustAtBase),
+              "no AsTechs at the base to help");
+    }
+
+    @Test
+    void aRepairAtABaseIsChargedToTheAsTechsThere() {
+        asTechTeamAtBase();
+        Person tech = techAtBase();
+        MekActuator actuator = PartsScenario.unitParts(locustAtBase, MekActuator.class).getFirst();
+        actuator.setHits(1);
+        tech.setMinutesLeft(MINUTES_LEFT_ON_THE_FIRST_DAY);
+
+        FixedDieRolls.everyDieShows(PASSING_DIE_FACE);
+        campaign.fixPart(actuator, tech);
+
+        assertEquals(TEAM_POOL_MINUTES - (MINUTES_LEFT_ON_THE_FIRST_DAY * FULL_ASTECH_TEAM),
+              humanResources.getAsTechPoolMinutes(campaign, locustAtBase), "the base's AsTechs did the work");
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "the main force's AsTechs did not");
+    }
+
+    @Test
+    void theAsTechsAtABaseGetAFreshDay() {
+        asTechTeamAtBase();
+        humanResources.setAsTechPoolMinutes(campaign, locustAtBase, 0);
+        humanResources.setAsTechPoolOvertime(campaign, locustAtBase, 0);
+
+        humanResources.resetAsTechMinutes(campaign);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+        assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime(campaign, locustAtBase));
+    }
+
+    @Test
+    void anAsTechLeavingTheMainForceShrinksItsPool() {
+        Person asTech = asTechWithMainForce();
+        humanResources.resetAsTechMinutes(campaign);
+
+        humanResources.removePerson(campaign, asTech, false);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+    }
+
+    @Test
+    void anAsTechLeavingABaseDoesNotShrinkTheMainPool() {
+        Person asTech = asTechAtBase();
+
+        humanResources.removePerson(campaign, asTech, false);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+    }
+
+    @Test
+    void theAsTechTimeNagWeighsEachPlaceOnItsOwn() {
+        Unit locustWithMainForce = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        locustWithMainForce.setTech(scenario.withTech(EXP_REGULAR));
+        locustAtBase.setTech(techAtBase());
+        assertTrue(locustAtBase.isMaintained(), "the base's tech maintains its unit");
+        int baseNeed = locustAtBase.getMaintenanceTime() * FULL_ASTECH_TEAM;
+        int expectedDeficit = (int) Math.ceil(baseNeed / (double) Person.PRIMARY_ROLE_SUPPORT_TIME);
+
+        assertEquals(expectedDeficit, InsufficientAsTechTimeNagLogic.getAsTechTimeDeficit(campaign),
+              "the main force's spare AsTechs cannot maintain the base's unit");
+
+        // Each AsTech brings a full day, so as many as the deficit cover the base's unit
+        for (int i = 0; i < expectedDeficit; i++) {
+            asTechAtBase();
+        }
+
+        assertEquals(0, InsufficientAsTechTimeNagLogic.getAsTechTimeDeficit(campaign));
+    }
+}

@@ -120,8 +120,7 @@ class RepairAsTechTimeTest {
         Unit leopard = scenario.withUnit(UnitFixture.LEOPARD_DROPSHIP);
         assertTrue(leopard.isSelfCrewed(), "A DropShip is repaired by its own crew");
         Part dropShipPart = PartsScenario.unitParts(leopard, Part.class).getFirst();
-        RepairAsTechTime asTechTime = new RepairAsTechTime(humanResources, campaign.isOvertimeAllowed(),
-              campaign.getCampaignOptions());
+        RepairAsTechTime asTechTime = new RepairAsTechTime(campaign);
 
         int helpers = asTechTime.chargeForMinutesWorked(dropShipPart, ACTUATOR_REPAIR_MINUTES, false);
 

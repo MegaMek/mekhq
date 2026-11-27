@@ -167,10 +167,9 @@ public class Maintenance {
                 if (maintained) {
                     tech.setMinutesLeft(availableMinutes - minutesUsed);
                     ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
-                    asTechsUsed = getAsTechsForMaintenance(humanResources, minutesUsed, campaign.isOvertimeAllowed(),
-                          campaign.getCampaignOptions());
-                    int minutes = humanResources.getAsTechPoolMinutes() - (asTechsUsed * minutesUsed);
-                    humanResources.setAsTechPoolMinutes(minutes);
+                    asTechsUsed = getAsTechsForMaintenance(campaign, unit, minutesUsed);
+                    int minutes = humanResources.getAsTechPoolMinutes(campaign, unit) - (asTechsUsed * minutesUsed);
+                    humanResources.setAsTechPoolMinutes(campaign, unit, minutes);
                 }
                 if (!maintained) {
                     // A tech who could not do the work does not make the check: the unit is checked as unmaintained
@@ -690,25 +689,24 @@ public class Maintenance {
     }
 
     /**
-     * Works out how many AsTechs help a tech with a maintenance job.
+     * Works out how many AsTechs help a tech with a maintenance job. Only the AsTechs at the unit's place can help.
      *
-     * <p>A job that takes no time draws nothing from the AsTech pool, so a full team helps as long as the campaign has
-     * that many AsTechs. Every other job takes its helpers from the pool's remaining minutes as normal.</p>
+     * <p>A job that takes no time draws nothing from the AsTech pool, so a full team helps as long as there are that
+     * many AsTechs there. Every other job takes its helpers from their remaining minutes as normal.</p>
      *
-     * @param humanResources    the force's personnel, which holds the AsTech pool
-     * @param minutesUsed       the minutes the maintenance job takes
-     * @param isOvertimeAllowed whether the campaign allows overtime
-     * @param campaignOptions   the campaign options
+     * @param campaign    the campaign, whose AsTechs help
+     * @param unit        the unit being maintained
+     * @param minutesUsed the minutes the maintenance job takes
      *
      * @return how many AsTechs help with the job, at most {@link MHQConstants#AS_TECH_TEAM_SIZE}
      */
-    static int getAsTechsForMaintenance(ForceHumanResources humanResources, int minutesUsed,
-          boolean isOvertimeAllowed, CampaignOptions campaignOptions) {
+    static int getAsTechsForMaintenance(Campaign campaign, Unit unit, int minutesUsed) {
+        ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
         if (minutesUsed <= 0) {
-            return Math.min(MHQConstants.AS_TECH_TEAM_SIZE, humanResources.getNumberAsTechs(campaignOptions));
+            return Math.min(MHQConstants.AS_TECH_TEAM_SIZE, humanResources.getNumberAsTechsAt(campaign, unit));
         }
 
-        return humanResources.getAvailableAsTechs(minutesUsed, false, isOvertimeAllowed, campaignOptions);
+        return humanResources.getAvailableAsTechs(minutesUsed, false, campaign.isOvertimeAllowed(), campaign, unit);
     }
 
     public static TargetRoll getTargetForMaintenance(Campaign campaign, IPartWork partWork, Person tech,

@@ -42,8 +42,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import mekhq.MHQConstants;
+import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
-import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.force.PlayerForce;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -53,42 +54,48 @@ import org.junit.jupiter.api.Test;
  */
 class MaintenanceZeroMinuteAsTechTest {
     private ForceHumanResources humanResources;
-    private CampaignOptions campaignOptions;
+    private Campaign campaign;
+    private Unit unit;
 
     @BeforeEach
     void setUp() {
         humanResources = mock(ForceHumanResources.class);
-        campaignOptions = mock(CampaignOptions.class);
+        PlayerForce playerForce = mock(PlayerForce.class);
+        when(playerForce.getHumanResources()).thenReturn(humanResources);
+        campaign = mock(Campaign.class);
+        when(campaign.getPlayerForce()).thenReturn(playerForce);
+        unit = mock(Unit.class);
     }
 
     @Test
     void zeroMinuteJobGetsFullTeamWhenAsTechsAreAvailable() {
-        when(humanResources.getNumberAsTechs(campaignOptions)).thenReturn(132);
+        when(humanResources.getNumberAsTechsAt(campaign, unit)).thenReturn(132);
 
-        int asTechs = Maintenance.getAsTechsForMaintenance(humanResources, 0, false, campaignOptions);
+        int asTechs = Maintenance.getAsTechsForMaintenance(campaign, unit, 0);
 
         assertEquals(MHQConstants.AS_TECH_TEAM_SIZE, asTechs);
-        verify(humanResources, never()).getAvailableAsTechs(anyInt(), anyBoolean(), anyBoolean(), any());
+        verify(humanResources, never()).getAvailableAsTechs(anyInt(), anyBoolean(), anyBoolean(), any(), any());
     }
 
     @Test
     void zeroMinuteJobGetsOnlyTheAsTechsTheCampaignHas() {
-        when(humanResources.getNumberAsTechs(campaignOptions)).thenReturn(2);
+        when(humanResources.getNumberAsTechsAt(campaign, unit)).thenReturn(2);
 
-        assertEquals(2, Maintenance.getAsTechsForMaintenance(humanResources, 0, false, campaignOptions));
+        assertEquals(2, Maintenance.getAsTechsForMaintenance(campaign, unit, 0));
     }
 
     @Test
     void zeroMinuteJobWithNoAsTechsGetsNoHelp() {
-        when(humanResources.getNumberAsTechs(campaignOptions)).thenReturn(0);
+        when(humanResources.getNumberAsTechsAt(campaign, unit)).thenReturn(0);
 
-        assertEquals(0, Maintenance.getAsTechsForMaintenance(humanResources, 0, false, campaignOptions));
+        assertEquals(0, Maintenance.getAsTechsForMaintenance(campaign, unit, 0));
     }
 
     @Test
     void timedJobDrawsHelpersFromThePool() {
-        when(humanResources.getAvailableAsTechs(60, false, true, campaignOptions)).thenReturn(3);
+        when(campaign.isOvertimeAllowed()).thenReturn(true);
+        when(humanResources.getAvailableAsTechs(60, false, true, campaign, unit)).thenReturn(3);
 
-        assertEquals(3, Maintenance.getAsTechsForMaintenance(humanResources, 60, true, campaignOptions));
+        assertEquals(3, Maintenance.getAsTechsForMaintenance(campaign, unit, 60));
     }
 }

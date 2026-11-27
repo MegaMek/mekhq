@@ -209,18 +209,7 @@ public class NagController {
         }
 
         // Insufficient AsTech Time
-        final int possibleAsTechPoolMinutes = campaign.getPlayerForce()
-                                                    .getHumanResources()
-                                                    .getPossibleAsTechPoolMinutes(campaign.getCampaignOptions());
-        final boolean isOvertimeAllowed = campaign.isOvertimeAllowed();
-        final int possibleAsTechPoolOvertime = campaign.getPlayerForce()
-                                                     .getHumanResources()
-                                                     .getPossibleAsTechPoolOvertime(campaign.getCampaignOptions());
-
-        if (InsufficientAstechTimeNagDialog.checkNag(units,
-              possibleAsTechPoolMinutes,
-              isOvertimeAllowed,
-              possibleAsTechPoolOvertime)) {
+        if (InsufficientAstechTimeNagDialog.checkNag(campaign)) {
             InsufficientAstechTimeNagDialog insufficientAstechTimeNagDialog = new InsufficientAstechTimeNagDialog(
                   campaign);
             if (insufficientAstechTimeNagDialog.shouldCancelAdvanceDay()) {

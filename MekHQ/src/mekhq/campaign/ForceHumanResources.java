@@ -83,6 +83,8 @@ import mekhq.campaign.events.persons.PersonRemovedEvent;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.ILocation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.market.personnelMarket.markets.NewPersonnelMarket;
 import mekhq.campaign.personnel.Bloodname;
@@ -149,6 +151,11 @@ public class ForceHumanResources {
     private int asTechPoolMinutes;
     private int asTechPoolOvertime;
     private int medicPool;
+    /**
+     * AsTech time left today at each place away from the main force, keyed as {@link #findAwayAsTechTime} describes.
+     * The main force's time is kept in {@link #asTechPoolMinutes} and {@link #asTechPoolOvertime} instead.
+     */
+    private final Map<Object, AwayAsTechTime> awayAsTechTime = new IdentityHashMap<>();
 
     /**
      * Map of PersonnelRole to temp crew pool size. Tracks TOTAL pool (not available). Use
@@ -425,9 +432,101 @@ public class ForceHumanResources {
     }
 
 
-    public void resetAsTechMinutes(CampaignOptions campaignOptions) {
-        asTechPoolMinutes = Person.PRIMARY_ROLE_SUPPORT_TIME * getNumberAsTechs(campaignOptions);
-        asTechPoolOvertime = Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * getNumberAsTechs(campaignOptions);
+    /**
+     * Gives the AsTechs a fresh day. The main force's AsTechs, and the temporary AsTechs who stay with it, fill its
+     * pool, while the AsTechs at each other place get their own time again the first time work there needs it.
+     *
+     * @param campaign the campaign, which decides who is with the main force
+     */
+    public void resetAsTechMinutes(Campaign campaign) {
+        int asTechs = getNumberAsTechsAt(campaign, null);
+        asTechPoolMinutes = Person.PRIMARY_ROLE_SUPPORT_TIME * asTechs;
+        asTechPoolOvertime = Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * asTechs;
+        awayAsTechTime.clear();
+    }
+
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done, such as the unit being repaired; {@code null} for the main force
+     *
+     * @return the AsTech minutes left today at the work site
+     */
+    public int getAsTechPoolMinutes(Campaign campaign, @Nullable ILocation workSite) {
+        if (LocationUtils.isWithMainForce(workSite, campaign)) {
+            return asTechPoolMinutes;
+        }
+        return findAwayAsTechTime(campaign, workSite).minutes;
+    }
+
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done, such as the unit being repaired; {@code null} for the main force
+     * @param minutes  the AsTech minutes left today at the work site
+     */
+    public void setAsTechPoolMinutes(Campaign campaign, @Nullable ILocation workSite, int minutes) {
+        if (LocationUtils.isWithMainForce(workSite, campaign)) {
+            asTechPoolMinutes = minutes;
+        } else {
+            findAwayAsTechTime(campaign, workSite).minutes = minutes;
+        }
+    }
+
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done, such as the unit being repaired; {@code null} for the main force
+     *
+     * @return the AsTech overtime minutes left today at the work site
+     */
+    public int getAsTechPoolOvertime(Campaign campaign, @Nullable ILocation workSite) {
+        if (LocationUtils.isWithMainForce(workSite, campaign)) {
+            return asTechPoolOvertime;
+        }
+        return findAwayAsTechTime(campaign, workSite).overtime;
+    }
+
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done, such as the unit being repaired; {@code null} for the main force
+     * @param overtime the AsTech overtime minutes left today at the work site
+     */
+    public void setAsTechPoolOvertime(Campaign campaign, @Nullable ILocation workSite, int overtime) {
+        if (LocationUtils.isWithMainForce(workSite, campaign)) {
+            asTechPoolOvertime = overtime;
+        } else {
+            findAwayAsTechTime(campaign, workSite).overtime = overtime;
+        }
+    }
+
+    /**
+     * Finds the AsTech time left today at a place away from the main force, giving its AsTechs a full day the first
+     * time work there asks. On the way somewhere, only those travelling together share their time, as
+     * {@link LocationUtils#areSameEffectiveLocation} sees it, so the time is kept by their shared current location.
+     *
+     * <p>This time is not saved, so a place's AsTechs start a loaded campaign afresh.</p>
+     */
+    private AwayAsTechTime findAwayAsTechTime(Campaign campaign, ILocation workSite) {
+        Object key = LocationUtils.isInTransit(workSite) ?
+                           workSite.getCurrentLocation() :
+                           LocationUtils.findEffectivePlace(workSite);
+        AwayAsTechTime time = awayAsTechTime.get(key);
+        if (time == null) {
+            int asTechs = getNumberAsTechsAt(campaign, workSite);
+            time = new AwayAsTechTime(Person.PRIMARY_ROLE_SUPPORT_TIME * asTechs,
+                  Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * asTechs);
+            awayAsTechTime.put(key, time);
+        }
+        return time;
+    }
+
+    /** The AsTech minutes, and overtime minutes, left today at a place away from the main force. */
+    private static final class AwayAsTechTime {
+        private int minutes;
+        private int overtime;
+
+        private AwayAsTechTime(int minutes, int overtime) {
+            this.minutes = minutes;
+            this.overtime = overtime;
+        }
     }
 
     public void setAsTechPoolMinutes(int minutes) {
@@ -446,12 +545,24 @@ public class ForceHumanResources {
         return asTechPoolOvertime;
     }
 
-    public int getPossibleAsTechPoolMinutes(CampaignOptions campaignOptions) {
-        return 480 * getNumberPrimaryAsTechs(campaignOptions) + 240 * getNumberSecondaryAsTechs(campaignOptions);
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done; {@code null} for the main force
+     *
+     * @return the AsTech minutes a full day gives the AsTechs at the work site
+     */
+    public int getPossibleAsTechPoolMinutes(Campaign campaign, @Nullable ILocation workSite) {
+        return 480 * countAsTechsAt(campaign, workSite, true) + 240 * countAsTechsAt(campaign, workSite, false);
     }
 
-    public int getPossibleAsTechPoolOvertime(CampaignOptions campaignOptions) {
-        return 240 * getNumberPrimaryAsTechs(campaignOptions) + 120 * getNumberSecondaryAsTechs(campaignOptions);
+    /**
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done; {@code null} for the main force
+     *
+     * @return the AsTech overtime minutes a full day gives the AsTechs at the work site
+     */
+    public int getPossibleAsTechPoolOvertime(Campaign campaign, @Nullable ILocation workSite) {
+        return 240 * countAsTechsAt(campaign, workSite, true) + 120 * countAsTechsAt(campaign, workSite, false);
     }
 
     public void setAsTechPool(int size) {
@@ -556,17 +667,63 @@ public class ForceHumanResources {
         return asTechs;
     }
 
+    /**
+     * Counts the AsTechs at a work site. The temporary AsTechs stay with the main force, so they only help there.
+     *
+     * @param campaign the campaign, which decides who is with the main force
+     * @param workSite where the work is done, such as the unit being repaired; {@code null} for the main force
+     *
+     * @return how many AsTechs can help at the work site
+     */
+    public int getNumberAsTechsAt(Campaign campaign, @Nullable ILocation workSite) {
+        return countAsTechsAt(campaign, workSite, true) + countAsTechsAt(campaign, workSite, false);
+    }
+
+    private int countAsTechsAt(Campaign campaign, @Nullable ILocation workSite, boolean isPrimary) {
+        boolean isUseUsefulAsTechs = campaign.getCampaignOptions().get(CampaignOption.USE_USEFUL_AS_TECHS);
+        boolean isAtMainForce = LocationUtils.isWithMainForce(workSite, campaign);
+
+        int asTechs = (isPrimary && isAtMainForce) ? getTemporaryAsTechPool() : 0;
+        for (Person person : getActivePersonnel(false, false)) {
+            PersonnelRole role = isPrimary ? person.getPrimaryRole() : person.getSecondaryRole();
+            if (!role.isAstech() || person.isDeployed() || !person.isEmployed()) {
+                continue;
+            }
+            boolean isAtWorkSite = isAtMainForce ?
+                                         LocationUtils.isWithMainForce(person, campaign) :
+                                         LocationUtils.areSameEffectiveLocation(person, workSite);
+            if (isAtWorkSite) {
+                asTechs++;
+                asTechs += isUseUsefulAsTechs ? person.getAdvancedAsTechContribution() : 0;
+            }
+        }
+        return asTechs;
+    }
+
+    /**
+     * Works out how many AsTechs at a work site can help with a job, from the time they have left today.
+     *
+     * @param minutes           the minutes the job takes
+     * @param alreadyOvertime   whether the tech is already working overtime on it
+     * @param isOvertimeAllowed whether the campaign allows overtime
+     * @param campaign          the campaign, which decides who is with the main force
+     * @param workSite          where the work is done, such as the unit being repaired; {@code null} for the main
+     *                          force
+     *
+     * @return how many AsTechs help, at most {@link MHQConstants#AS_TECH_TEAM_SIZE}
+     */
     public int getAvailableAsTechs(final int minutes, final boolean alreadyOvertime, boolean isOvertimeAllowed,
-          CampaignOptions campaignOptions) {
+          Campaign campaign, @Nullable ILocation workSite) {
         if (minutes == 0) {
             return 0;
         }
 
-        int availableHelp = (int) floor(((double) asTechPoolMinutes) / minutes);
+        final int poolMinutes = getAsTechPoolMinutes(campaign, workSite);
+        int availableHelp = (int) floor(((double) poolMinutes) / minutes);
         if (isOvertimeAllowed && (availableHelp < MHQConstants.AS_TECH_TEAM_SIZE)) {
             final int shortMod = getShorthandedMod(availableHelp, false);
-            final int remainingMinutes = asTechPoolMinutes - availableHelp * minutes;
-            final int extraHelp = (remainingMinutes + asTechPoolOvertime) / minutes;
+            final int remainingMinutes = poolMinutes - availableHelp * minutes;
+            final int extraHelp = (remainingMinutes + getAsTechPoolOvertime(campaign, workSite)) / minutes;
             final int helpNeeded = MHQConstants.AS_TECH_TEAM_SIZE - availableHelp;
             if (alreadyOvertime && (shortMod > 0)) {
                 availableHelp += extraHelp;
@@ -576,7 +733,7 @@ public class ForceHumanResources {
                 }
             }
         }
-        return Math.min(Math.min(availableHelp, MHQConstants.AS_TECH_TEAM_SIZE), getNumberAsTechs(campaignOptions));
+        return Math.min(Math.min(availableHelp, MHQConstants.AS_TECH_TEAM_SIZE), getNumberAsTechsAt(campaign, workSite));
     }
 
     public int getShorthandedMod(int availableHelp, boolean medicalStaff) {
@@ -2396,7 +2553,8 @@ public class ForceHumanResources {
         person.changeStatus(campaign, currentDay, PersonnelStatus.ACTIVE);
         person.setRecruitment(currentDay);
 
-        if (person.isAstech()) {
+        // Only the AsTechs with the main force work from its pool
+        if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
             asTechPoolMinutes += Person.PRIMARY_ROLE_SUPPORT_TIME;
             asTechPoolOvertime += Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME;
         }
@@ -2763,7 +2921,8 @@ public class ForceHumanResources {
         }
 
         if (employ) {
-            if (person.isAstech()) {
+            // Only the AsTechs with the main force work from its pool
+            if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
                 asTechPoolMinutes += Person.PRIMARY_ROLE_SUPPORT_TIME;
                 asTechPoolOvertime += Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME;
             }
@@ -2882,10 +3041,12 @@ public class ForceHumanResources {
                   person.getFullTitle() + " has been removed from the personnel roster.");
         }
 
+        // Only the AsTechs with the main force work from its pool. Checked before they leave, as no place counts as it
+        boolean wasWorkingForTheMainForce = person.isAstech() && LocationUtils.isWithMainForce(person, campaign);
         personnel.remove(person.getId());
         person.setParent(null);
 
-        if (person.isAstech()) {
+        if (wasWorkingForTheMainForce) {
             asTechPoolMinutes = max(0, asTechPoolMinutes - Person.PRIMARY_ROLE_SUPPORT_TIME);
             asTechPoolOvertime = max(0, asTechPoolOvertime - Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME);
         }
