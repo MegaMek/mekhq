@@ -32,6 +32,9 @@
  */
 package mekhq.campaign.location;
 
+import static mekhq.campaign.enums.DailyReportType.TECHNICAL;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -59,6 +62,7 @@ import mekhq.campaign.universe.PlanetarySystem;
  */
 public final class LocationDispatch {
     private static final MMLogger LOGGER = MMLogger.create(LocationDispatch.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.Campaign";
 
     private static final String LOG_DISPATCH_PERSONS = "dispatchToLocation";
     private static final String LOG_DISPATCH_UNITS = "dispatchUnitsToLocation";
@@ -401,6 +405,50 @@ public final class LocationDispatch {
         if (!parts.isEmpty()) {
             dispatchPartsToLocation(parts, destination, campaign);
         }
+        releaseTechsLeftBehind(campaign, people, units);
+    }
+
+    /**
+     * A tech only looks after units at their own place. Once a dispatch sends a unit without its tech, or a tech
+     * without their units, the tech stops looking after the units they will no longer be with. A tech and unit heading
+     * to the same place, or one queued to follow the other there, stay linked.
+     */
+    private static void releaseTechsLeftBehind(Campaign campaign, List<Person> people, List<Unit> units) {
+        List<Unit> unitsToRelease = new ArrayList<>();
+        for (Unit unit : units) {
+            Person tech = unit.getTech();
+            // An engineer is part of the crew, not a separate tech
+            if ((tech != null) && (unit.getEngineer() == null) && !areBoundForTheSamePlace(campaign, tech, unit)) {
+                unitsToRelease.add(unit);
+            }
+        }
+        for (Person person : people) {
+            for (Unit unit : person.getTechUnits()) {
+                if (!unitsToRelease.contains(unit) && !areBoundForTheSamePlace(campaign, person, unit)) {
+                    unitsToRelease.add(unit);
+                }
+            }
+        }
+
+        for (Unit unit : unitsToRelease) {
+            Person tech = unit.getTech();
+            unit.removeTech();
+            campaign.addReport(TECHNICAL, getFormattedTextAt(RESOURCE_BUNDLE, "LocationDispatch.techReleased.report",
+                  tech.getHyperlinkedFullTitle(), unit.getHyperlinkedName()));
+        }
+    }
+
+    /**
+     * Whether two travelers are at, or heading for, the same place. A traveler's journey hangs under the place it is
+     * heading for, and a traveler queued to leave counts as already heading there.
+     */
+    private static boolean areBoundForTheSamePlace(Campaign campaign, ILocation first, ILocation second) {
+        return LocationUtils.isSamePlace(findPlaceBoundFor(campaign, first), findPlaceBoundFor(campaign, second));
+    }
+
+    private static @Nullable IPlace findPlaceBoundFor(Campaign campaign, ILocation traveler) {
+        ILocation queuedDestination = campaign.getCampaignLocationManager().getQueuedDestination(traveler);
+        return LocationUtils.findEffectivePlace((queuedDestination != null) ? queuedDestination : traveler);
     }
 
     /**

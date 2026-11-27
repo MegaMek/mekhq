@@ -124,7 +124,6 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.ExtraData;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.LocalPersonnel;
-import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonChangedEvent;
@@ -7740,7 +7739,8 @@ public class Person implements ILocatable {
     // endregion Chassis Familiarity
 
     public void removeAllTechJobs(final Campaign campaign) {
-        for (Unit u : campaign.getPlayerForce().allUnits()) {
+        // The person's jobs can be at any place, not just with the main force
+        for (Unit u : campaign.getAllUnits()) {
             if (equals(u.getTech())) {
                 u.remove(this, true);
             }
@@ -7756,11 +7756,9 @@ public class Person implements ILocatable {
             }
         }
 
-        for (LocalWarehouse warehouse : campaign.getPlayerForce().allWarehouses()) {
-            for (final Part part : warehouse.getParts()) {
-                if (equals(part.getTech())) {
-                    part.cancelAssignment(true);
-                }
+        for (final Part part : campaign.getAllParts()) {
+            if (equals(part.getTech())) {
+                part.cancelAssignment(true);
             }
         }
 

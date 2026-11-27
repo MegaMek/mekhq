@@ -35,6 +35,7 @@ package mekhq.campaign.location;
 import java.time.LocalDate;
 
 import jakarta.annotation.Nullable;
+import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.AbstractMobileLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.CurrentLocation;
@@ -105,6 +106,15 @@ public final class LocationUtils {
         }
         IPlace firstPlace = findEffectivePlace(firstLocation);
         IPlace secondPlace = findEffectivePlace(secondLocation);
+        return isSamePlace(firstPlace, secondPlace);
+    }
+
+    /**
+     * Whether two effective places, as given by {@link #findEffectivePlace}, are the same place.
+     *
+     * @return {@code true} if they are the same place, counting no place as the main force
+     */
+    public static boolean isSamePlace(@Nullable IPlace firstPlace, @Nullable IPlace secondPlace) {
         if (firstPlace == secondPlace) {
             return true;
         }
@@ -244,6 +254,23 @@ public final class LocationUtils {
         }
         PlayerForce playerForce = campaign.getPlayerForce();
         return (playerForce != null) && (place != playerForce.getForceDetachment());
+    }
+
+    /**
+     * Returns where an item is, such as the planet a person stands on. An item placed nowhere predates locations and
+     * is with the main force, so it gets the main force's location.
+     *
+     * @param item     the item to locate
+     * @param campaign the campaign whose main force to fall back on
+     *
+     * @return the item's own current location, or the main force's when it has none
+     */
+    public static AbstractLocation findCurrentLocation(@Nullable ILocation item, Campaign campaign) {
+        AbstractLocation location = (item == null) ? null : item.getCurrentLocation();
+        if (location != null) {
+            return location;
+        }
+        return campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
     }
 
     /**

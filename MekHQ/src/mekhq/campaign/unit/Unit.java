@@ -8243,6 +8243,10 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM         A value indicating if the mothball action should be performed immediately by the GM.
      */
     public void startMothballing(@Nullable Person mothballTech, boolean isGM) {
+        if (isTechElsewhere(mothballTech)) {
+            return;
+        }
+
         if (!isMothballed() && MekHQ.getMHQOptions().getSaveMothballState()) {
             mothballInfo = new MothballInfo(this);
         }
@@ -8270,6 +8274,18 @@ public class Unit implements ITechnology, ILocatable {
             completeMothball();
             getCampaign().addReport(TECHNICAL, getHyperlinkedName() + " has been mothballed");
         }
+    }
+
+    /**
+     * Whether the tech chosen to mothball or activate this unit is at another place, reporting it if so. A tech can
+     * only work on a unit at their own place.
+     */
+    private boolean isTechElsewhere(@Nullable Person tech) {
+        if ((tech == null) || LocationUtils.areSameEffectiveLocation(this, tech)) {
+            return false;
+        }
+        reportAssignmentBlockedByLocation(tech, "tech");
+        return true;
     }
 
     /**
@@ -8347,7 +8363,7 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM           A value indicating if the activation action should be performed immediately by the GM.
      */
     public void startActivating(@Nullable Person activationTech, boolean isGM) {
-        if (!isMothballed()) {
+        if (!isMothballed() || isTechElsewhere(activationTech)) {
             return;
         }
 

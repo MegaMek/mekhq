@@ -991,7 +991,7 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
         Campaign campaign = getCampaign();
         List<Person> techs = campaign.getPlayerForce()
                                    .getHumanResources()
-                                   .getSkilledTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                   .getSkilledTechs(campaign.getAllUnits(),
                                          campaign.getCampaignOptions(),
                                          campaign.getPlayerForce().isClanForce(),
                                          campaign.getLocalDate(),

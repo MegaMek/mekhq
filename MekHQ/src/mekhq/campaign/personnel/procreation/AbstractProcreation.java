@@ -64,6 +64,8 @@ import mekhq.campaign.ExtraData.StringKey;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.location.LocationDispatch;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.log.PersonalLogger;
 import mekhq.campaign.personnel.Injury;
@@ -312,6 +314,10 @@ public abstract class AbstractProcreation {
                     return getFormattedTextAt(RESOURCE_BUNDLE, "cannotProcreate.DeployedSpouse.text");
                 }
 
+                if (!LocationUtils.areSameEffectiveLocation(person, person.getGenealogy().getSpouse())) {
+                    return getFormattedTextAt(RESOURCE_BUNDLE, "cannotProcreate.SpouseElsewhere.text");
+                }
+
                 // Not allowing under-18s to procreate is project policy
                 // This conditional shouldn't be relevant in 2025, due to changes made in 2024.
                 // However, we're keeping it as we don't want campaigns from pre-policy
@@ -470,13 +476,13 @@ public abstract class AbstractProcreation {
         final Set<InjuryType> parentInjuryTypes = getParentInjuryTypes(mother, father);
 
         for (int i = 0; i < size; i++) {
-            // Create a baby
+            // Create a baby, born wherever the mother is
             final Person baby = createChild(campaign,
                   today,
                   mother,
                   father,
                   mother.getOriginFaction(),
-                  campaign.getPlayerForce().getForceDetachment().getCurrentLocation().getPlanet());
+                  LocationUtils.findCurrentLocation(mother, campaign).getPlanet());
             baby.setOptions(new PersonnelOptions()); // Stop babies being born with SPAs
 
             inheritBloodGroup(baby, mother, father);
@@ -504,6 +510,9 @@ public abstract class AbstractProcreation {
                 if (!baby.getStatus().isCampFollower()) {
                     baby.changeStatus(campaign, today, PersonnelStatus.ON_LEAVE);
                 }
+            } else {
+                // A student's tag-alongs join her when she comes home; any other baby stays with the mother
+                LocationDispatch.movePersonToLocationOf(campaign, baby, mother);
             }
 
             // Apply postpartum effects (first baby only)
@@ -872,13 +881,10 @@ public abstract class AbstractProcreation {
             surnameFather = parent;
         }
 
-        // A biological child comes from their parent's home; an adopted child from wherever the force is now
+        // A biological child comes from their parent's home; an adopted child from wherever the parent is now
         final Planet originPlanet = arrivalType.isBiological() ?
                                           parent.getOriginPlanet() :
-                                          campaign.getPlayerForce()
-                                                .getForceDetachment()
-                                                .getCurrentLocation()
-                                                .getPlanet();
+                                          LocationUtils.findCurrentLocation(parent, campaign).getPlanet();
         final Person child = createChild(campaign,
               dateOfBirth,
               surnameMother,
@@ -898,10 +904,14 @@ public abstract class AbstractProcreation {
 
         applyFounderStatus(campaignOptions, child, false);
 
-        // Recruit the child but do not employ them, the same as a newborn
+        // Recruit the child but do not employ them, the same as a newborn, and have them join the parent unless the
+        // parent is away at school
         campaign.getPlayerForce()
               .getHumanResources()
               .recruitPerson(campaign, child, PrisonerStatus.FREE, true, true, false);
+        if (!parent.getStatus().isStudent()) {
+            LocationDispatch.movePersonToLocationOf(campaign, child, parent);
+        }
 
         if (arrivalType.isBiological()) {
             applyHereditaryConditions(campaign, child, getParentInjuryTypes(parent, coParent), parent, coParent);

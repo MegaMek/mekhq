@@ -182,11 +182,17 @@ public final class RepairTechEligibility {
     }
 
     /**
+     * A tech's refit can be at any place, so every unit the campaign has is searched.
+     *
      * @return the unit whose refit the tech is working on, or {@code null} if they are not working on a refit
      */
-    private static @Nullable Unit findUnitRefitBy(Campaign campaign, Person tech) {
-        return campaign.getPlayerForce().getHumanResources().findUnitRefitBy(campaign.getPlayerForce().getHangar(),
-              tech);
+    public static @Nullable Unit findUnitRefitBy(Campaign campaign, Person tech) {
+        for (Unit unit : campaign.getAllUnits()) {
+            if (unit.isRefitting() && tech.equals(unit.getRefit().getTech())) {
+                return unit;
+            }
+        }
+        return null;
     }
 
     /**

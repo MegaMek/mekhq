@@ -65,6 +65,7 @@ import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.PerformanceLogger;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
@@ -218,7 +219,8 @@ public class TrainingCombatTeams {
     /**
      * Processes training for all eligible trainees within a force.
      *
-     * <p>This method iterates through every unit assigned to the specified {@link Formation} and, for each unit,
+     * <p>This method iterates through every unit assigned to the specified {@link Formation} that is at the commander's
+     * place and, for each unit,
      * processes training for all of its active crew members (trainees). For each trainee, it determines which skills
      * are eligible for improvement by comparing the educator's skills against the trainee's skill and experience
      * levels. Only skills where the trainee's experience is less than one level below the educators are eligible.</p>
@@ -258,13 +260,7 @@ public class TrainingCombatTeams {
         }
 
         List<Person> educatorCrew = commander.getUnit().getActiveCrew();
-        for (UUID unitId : formation.getUnits()) {
-            Unit unit = campaign.getUnit(unitId);
-
-            if (unit == null) {
-                continue;
-            }
-
+        for (Unit unit : getUnitsTrainingWith(campaign, formation, commander)) {
             for (Person trainee : unit.getActiveCrew()) {
                 if (isUseFatigue) {
                     LOGGER.info("adding fatigue to {}", trainee.getFullTitle());
@@ -316,6 +312,26 @@ public class TrainingCombatTeams {
                 }
             }
         }
+    }
+
+    /**
+     * Finds the formation's units that can train with its commander: only those at the commander's place.
+     *
+     * @param campaign  the current campaign
+     * @param formation the formation being trained
+     * @param commander the formation's commander, who does the teaching
+     *
+     * @return the formation's units at the commander's place
+     */
+    static List<Unit> getUnitsTrainingWith(Campaign campaign, Formation formation, Person commander) {
+        List<Unit> trainingUnits = new ArrayList<>();
+        for (UUID unitId : formation.getUnits()) {
+            Unit unit = campaign.getUnit(unitId);
+            if ((unit != null) && LocationUtils.areSameEffectiveLocation(commander, unit)) {
+                trainingUnits.add(unit);
+            }
+        }
+        return trainingUnits;
     }
 
     /**
