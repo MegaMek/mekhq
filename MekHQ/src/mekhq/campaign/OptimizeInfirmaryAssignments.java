@@ -152,7 +152,8 @@ public class OptimizeInfirmaryAssignments {
                 continue;
             }
 
-            if (isOnContractAndPlanetside && totalPatientCounter >= mashTheatreCapacity) {
+            boolean isInTheatres = LocationUtils.isWithMainForce(patient, campaign);
+            if (isOnContractAndPlanetside && isInTheatres && (totalPatientCounter >= mashTheatreCapacity)) {
                 // Similar to the above, we're just unassigning doctors for any remaining patients.
                 continue;
             }
@@ -169,7 +170,10 @@ public class OptimizeInfirmaryAssignments {
 
             // Make the assignment
             patient.setDoctorId(doctor.getId(), healingWaitingPeriod);
-            totalPatientCounter++;
+            if (isInTheatres) {
+                // Only the main force's patients fill its MASH theatres
+                totalPatientCounter++;
+            }
             MekHQ.triggerEvent(new PersonMedicalAssignmentEvent(doctor, patient));
 
             // Check if the doctor has reached their patient limit

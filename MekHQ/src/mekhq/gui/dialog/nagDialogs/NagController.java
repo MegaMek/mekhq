@@ -36,14 +36,19 @@ import static mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionT
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.location.IPlace;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.utilities.EmployerLostPlanet;
 import mekhq.campaign.personnel.Person;
@@ -126,9 +131,7 @@ public class NagController {
         mashTheatreCapacity = isUseMASHTheatres && campaign.isOnContractAndPlanetside() ?
                                     campaign.getPlayerForce().calculateMASHTheaterCapacity(campaign) :
                                     Integer.MAX_VALUE;
-        if (UntreatedPersonnelNagDialog.checkNag(activePersonnel,
-              doctorCapacity,
-              isDoctorsUseAdministration,
+        if (hasUntreatedPersonnel(campaign, activePersonnel, doctorCapacity, isDoctorsUseAdministration,
               mashTheatreCapacity)) {
             UntreatedPersonnelNagDialog untreatedPersonnelNagDialog = new UntreatedPersonnelNagDialog(campaign);
             if (untreatedPersonnelNagDialog.shouldCancelAdvanceDay()) {
@@ -296,6 +299,37 @@ public class NagController {
         }
 
         // Player did not cancel Advance Day at any point
+        return false;
+    }
+
+    /**
+     * Doctors treat only the patients at their own place, and the MASH theatres serve only the main force, so each
+     * place is checked for untreated personnel on its own.
+     *
+     * @return {@code true} if any place has more patients than its doctors can treat
+     */
+    static boolean hasUntreatedPersonnel(Campaign campaign, List<Person> activePersonnel, int doctorCapacity,
+          boolean isDoctorsUseAdministration, int mashTheatreCapacity) {
+        List<Person> withMainForce = new ArrayList<>();
+        Map<IPlace, List<Person>> awayByPlace = new HashMap<>();
+        for (Person person : activePersonnel) {
+            if (LocationUtils.isWithMainForce(person, campaign)) {
+                withMainForce.add(person);
+            } else {
+                awayByPlace.computeIfAbsent(LocationUtils.findEffectivePlace(person), place -> new ArrayList<>())
+                      .add(person);
+            }
+        }
+        if (UntreatedPersonnelNagDialog.checkNag(withMainForce, doctorCapacity, isDoctorsUseAdministration,
+              mashTheatreCapacity)) {
+            return true;
+        }
+        for (List<Person> peopleAtPlace : awayByPlace.values()) {
+            if (UntreatedPersonnelNagDialog.checkNag(peopleAtPlace, doctorCapacity, isDoctorsUseAdministration,
+                  Integer.MAX_VALUE)) {
+                return true;
+            }
+        }
         return false;
     }
 }

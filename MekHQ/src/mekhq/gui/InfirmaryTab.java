@@ -472,7 +472,9 @@ public final class InfirmaryTab extends CampaignGuiTab {
         boolean isWithinTheatreCapacity = !useMASHTheatres;
         if (useMASHTheatres) {
             mekhq.campaign.Campaign campaign = getCampaign();
-            isWithinTheatreCapacity = campaign.getPlayerForce().getMashTheatresWithinCapacity(campaign);
+            // A doctor away from the main force treats patients outside its field hospitals
+            isWithinTheatreCapacity = !LocationUtils.isWithMainForce(doctor, campaign)
+                                            || campaign.getPlayerForce().getMashTheatresWithinCapacity(campaign);
         }
 
         return isWithinDoctorCapacity && isWithinTheatreCapacity;

@@ -168,6 +168,7 @@ import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.icons.StandardFormationIcon;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.location.LocationNode;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.HistoricalLogEntry;
 import mekhq.campaign.log.LogEntry;
 import mekhq.campaign.log.ServiceLogger;
@@ -5304,11 +5305,27 @@ public class Campaign implements ITechManager {
         }
     }
 
-    public int getMedicsPerDoctor() {
-        int numDocs = getPlayerForce().getHumanResources().getDoctors().size();
-        int numMedics = getNumberMedics();
+    /**
+     * Medics only help the doctors at their own place, so a base's doctors share the base's medics and the main
+     * force's doctors share the main force's medics and the temporary medic pool, which stays with the main force.
+     *
+     * @param where a doctor or patient, whose place decides which doctors and medics count
+     *
+     * @return how many medics each doctor at that place has to help them, at most 4
+     */
+    public int getMedicsPerDoctor(ILocation where) {
+        int numDocs = 0;
+        for (Person doctor : getPlayerForce().getHumanResources().getDoctors()) {
+            if (LocationUtils.areSameEffectiveLocation(doctor, where)) {
+                numDocs++;
+            }
+        }
         if (numDocs == 0) {
             return 0;
+        }
+        int numMedics = getPermanentMedicPool(where);
+        if (LocationUtils.isWithMainForce(where, this)) {
+            numMedics += getPlayerForce().getHumanResources().getTemporaryMedicPool();
         }
         // TODO: figure out what to do with fractions
         return Math.min(numMedics / numDocs, 4);
@@ -5318,7 +5335,7 @@ public class Campaign implements ITechManager {
      * @return the number of medics in the campaign including any in the temporary medic pool
      */
     public int getNumberMedics() {
-        int permanentMedicPool = getPermanentMedicPool();
+        int permanentMedicPool = getPermanentMedicPool(null);
         return getPlayerForce().getHumanResources().getTemporaryMedicPool() + permanentMedicPool;
     }
 
@@ -5332,18 +5349,24 @@ public class Campaign implements ITechManager {
      * <p>For each eligible person, their total skill level in {@link SkillType#S_MEDTECH} (including all
      * modifiers) is added to the running total.</p>
      *
+     * @param where a person whose place the medics must be at, or {@code null} to count the medics everywhere
+     *
      * @return The total number of medics available.
      *
      * @author Illiani
      * @since 0.50.07
      */
-    private int getPermanentMedicPool() {
+    private int getPermanentMedicPool(@Nullable ILocation where) {
         final boolean isUseUsefulMedics = getCampaignOptions().get(CampaignOption.USE_USEFUL_MEDICS);
         int permanentMedicPool = 0;
 
         for (Person person : getPlayerForce().getHumanResources().getActivePersonnel(false, false)) {
             if (person.getPrimaryRole().isMedic() || person.getSecondaryRole().isMedic()) {
                 if (person.isDeployed()) {
+                    continue;
+                }
+
+                if ((where != null) && !LocationUtils.areSameEffectiveLocation(person, where)) {
                     continue;
                 }
 

@@ -246,7 +246,9 @@ public class MedicalController {
     }
 
     private Person verifyTheatreAvailability(Person patient, Person doctor) {
-        if (campaign.getCampaignOptions().get(CampaignOption.USE_MASH_THEATRES)) {
+        // A patient away from the main force is not in its field hospitals, so their capacity does not apply
+        if (campaign.getCampaignOptions().get(CampaignOption.USE_MASH_THEATRES)
+                  && LocationUtils.isWithMainForce(patient, campaign)) {
             if (!campaign.getPlayerForce().getMashTheatresWithinCapacity(campaign)) {
                 doctor = null;
                 patient.setDoctorId(null, campaign.getCampaignOptions().get(CampaignOption.NATURAL_HEALING_WAITING_PERIOD));
@@ -333,8 +335,8 @@ public class MedicalController {
     public List<TargetRollModifier> getAdditionalHealingModifiers(Person patient) {
         List<TargetRollModifier> modifiers = new ArrayList<>();
 
-        // understaffed mods
-        int helpModifier = campaign.getShorthandedMod(campaign.getMedicsPerDoctor(), true);
+        // understaffed mods: only the medics where the patient is treated can help
+        int helpModifier = campaign.getShorthandedMod(campaign.getMedicsPerDoctor(patient), true);
 
         if (helpModifier > 0) {
             modifiers.add(new TargetRollModifier(helpModifier, getFormattedTextAt(RESOURCE_BUNDLE,

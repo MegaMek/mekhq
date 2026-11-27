@@ -257,6 +257,28 @@ public final class LocationUtils {
     }
 
     /**
+     * Returns {@code true} if the item is effectively with the main force, as {@link #findEffectivePlace} sees it: a
+     * student home-schooled with the main force is with it, while one at a base, at a remote academy or still on the
+     * way to the main force is not. An item with no place at all predates locations, and counts as being with the
+     * main force.
+     *
+     * <p>The main force's field facilities, such as its MASH theatres and field kitchens, serve only the people with
+     * it.</p>
+     *
+     * @param item     the item to inspect
+     * @param campaign the campaign whose main force to compare against
+     *
+     * @return {@code true} if the item is with the main force
+     */
+    public static boolean isWithMainForce(@Nullable ILocation item, Campaign campaign) {
+        PlayerForce playerForce = campaign.getPlayerForce();
+        if (playerForce == null) {
+            return true;
+        }
+        return !isOnTheWay(item) && isSamePlace(findEffectivePlace(item), playerForce.getForceDetachment());
+    }
+
+    /**
      * Returns where an item is, such as the planet a person stands on. An item placed nowhere predates locations and
      * is with the main force, so it gets the main force's location.
      *
