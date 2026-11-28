@@ -49,6 +49,7 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,6 +103,7 @@ class FamiliarityPlaceTest {
     void aTechWithTheUnitLearnsFromIt() {
         Person techWithTheUnit = mock(Person.class);
         when(techWithTheUnit.getTechUnits()).thenReturn(List.of());
+        when(techWithTheUnit.getOptions()).thenReturn(mock(PersonnelOptions.class));
 
         Familiarity.assignFamiliarity(campaign, eligibleUnitWithTech(techWithTheUnit), 200, 1,
               FamiliarityGainType.SINGLE);
