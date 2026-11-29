@@ -598,8 +598,9 @@ public class MissionCompletionManager {
     /**
      * Repairs contracts whose completion was interrupted after the contract had been closed, which earlier versions
      * allowed. Any of their scenarios still current are resolved as a draw, and any formation or unit still deployed to
-     * a scenario that no longer exists, or that belongs to a contract that is no longer active, is undeployed. Called
-     * when a campaign is loaded.
+     * a scenario that no longer exists, or that belongs to a contract that is no longer active, is undeployed. A unit
+     * away from the main force is undeployed too, since older versions could leave one deployed after it was sent
+     * away. Called when a campaign is loaded.
      *
      * @param campaign the loaded campaign
      *
@@ -621,7 +622,14 @@ public class MissionCompletionManager {
 
         int releasedUnits = 0;
         for (Unit unit : campaign.getAllUnits()) {
-            if (isDeployedToInactiveContract(campaign, unit.getScenarioId())) {
+            int scenarioId = unit.getScenarioId();
+            boolean isStrandedAway = (scenarioId != NO_ASSIGNED_SCENARIO)
+                                           && LocationUtils.isAwayFromMainForce(unit, campaign);
+            if (isStrandedAway || isDeployedToInactiveContract(campaign, scenarioId)) {
+                Scenario scenario = isStrandedAway ? campaign.getScenario(scenarioId) : null;
+                if (scenario != null) {
+                    scenario.removeUnit(unit.getId());
+                }
                 unit.setScenarioId(NO_ASSIGNED_SCENARIO);
                 releasedUnits++;
             }

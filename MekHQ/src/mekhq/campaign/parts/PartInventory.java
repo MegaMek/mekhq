@@ -115,14 +115,22 @@ public class PartInventory {
     }
 
     /**
-     * @return the days until the first parts in transit arrive, or {@code 0} when none are in transit
+     * @return {@code true} if the arrival day of at least one lot in transit is known. Spares travelling from another
+     *       place have no delivery countdown, so a count in transit can have no known arrival.
+     */
+    public boolean hasArrivals() {
+        return hasArrivals;
+    }
+
+    /**
+     * @return the days until the first parts in transit arrive, or {@code 0} when no arrival is known
      */
     public int getDaysToFirstArrival() {
         return daysToFirstArrival;
     }
 
     /**
-     * @return the days until the last parts in transit arrive, or {@code 0} when none are in transit
+     * @return the days until the last parts in transit arrive, or {@code 0} when no arrival is known
      */
     public int getDaysToLastArrival() {
         return daysToLastArrival;
