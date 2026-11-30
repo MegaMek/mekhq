@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.UUID;
 
 import jakarta.annotation.Nullable;
+import megamek.common.CriticalSlot;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.equipment.Mounted;
@@ -45,6 +46,8 @@ import megamek.common.equipment.enums.MiscTypeFlag;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.IBomber;
+import megamek.common.units.Mek;
+import megamek.common.units.ProtoMek;
 import megamek.common.units.UnitType;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.LocalHangar;
@@ -208,5 +211,44 @@ public class EntityUtilities {
      */
     public static boolean hasSatelliteImager(Entity entity) {
         return SATELLITE_IMAGER_FLAGS.stream().anyMatch(entity::hasWorkingMisc);
+    }
+
+    /**
+     * Determines whether the given {@link Entity} has working Enhanced Imaging (EI), which acts as a 1-hex active probe
+     * (IO p.69). The probe comes from the hardware alone, so the pilot doesn't need an EI implant.
+     *
+     * <p>A ProtoMek always has EI built in. Any other unit needs a working EI Interface. Either way, a sensor hit
+     * disables it: a ProtoMek's head, or a Mek's head sensors (and its centre torso sensors, if the cockpit is
+     * torso-mounted).</p>
+     *
+     * <p>This doesn't use {@link Entity#hasEiCockpit()}: for a ProtoMek, that depends on the game's neural interface
+     * option, which is off outside a game.</p>
+     *
+     * @param entity the {@link Entity} to check for Enhanced Imaging
+     *
+     * @return {@code true} if the entity has working Enhanced Imaging
+     *
+     * @author Illiani
+     * @since 0.60.00
+     */
+    public static boolean hasEnhancedImaging(Entity entity) {
+        if (entity instanceof ProtoMek protoMek) {
+            return protoMek.getCritsHit(ProtoMek.LOC_HEAD) == 0;
+        }
+
+        if (!entity.hasWorkingMisc(MiscType.F_EI_INTERFACE)) {
+            return false;
+        }
+
+        if (entity instanceof Mek mek) {
+            if (mek.getBadCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_SENSORS, Mek.LOC_HEAD) > 0) {
+                return false;
+            }
+            return (mek.getCockpitType() != Mek.COCKPIT_TORSO_MOUNTED)
+                  || (mek.getBadCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_SENSORS, Mek.LOC_CENTER_TORSO)
+                  == 0);
+        }
+
+        return true;
     }
 }
