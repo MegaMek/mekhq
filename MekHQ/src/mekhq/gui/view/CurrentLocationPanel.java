@@ -43,6 +43,7 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.io.File;
 import java.time.LocalDate;
+import java.util.StringJoiner;
 import javax.swing.JLabel;
 import javax.swing.UIManager;
 
@@ -250,7 +251,7 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
             lblLocationPrimaryInfo.setText(getPlanetaryConditionsInfo());
             lblLocationPrimaryInfo.setToolTipText(getTextAt("info.atmosphere.tooltip"));
             lblLocationSecondaryInfo.setText(getSocioIndustrialInfo());
-            lblLocationSecondaryInfo.setToolTipText(getTextAt("info.socioIndustrial.tooltip"));
+            lblLocationSecondaryInfo.setToolTipText(getSocioIndustrialTooltip());
         } else {
             lblLocationPrimaryInfo.setText(getCourseInfo());
             lblLocationPrimaryInfo.setToolTipText(Strings.EMPTY);
@@ -467,6 +468,38 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
               getFontColor(status.industry), status.industry.getName(),
               getFontColor(status.output), status.output.getName(),
               getPopulationFontColor(population), populationLabel);
+    }
+
+    /**
+     * @return the socio-industrial tooltip, listing the acquisition modifiers set in the campaign options for each
+     *       rating that can still supply parts
+     */
+    private String getSocioIndustrialTooltip() {
+        CampaignOptions options = campaign.getCampaignOptions();
+        StringJoiner techModifiers = new StringJoiner(", ");
+        for (PlanetarySophistication sophistication : PlanetarySophistication.values()) {
+            if (sophistication != PlanetarySophistication.REGRESSED) {
+                techModifiers.add(formatRatingModifier(sophistication.getName(),
+                      options.getPlanetTechAcquisitionBonus(sophistication)));
+            }
+        }
+        StringJoiner industryModifiers = new StringJoiner(", ");
+        StringJoiner outputModifiers = new StringJoiner(", ");
+        for (PlanetaryRating rating : PlanetaryRating.values()) {
+            if (rating != PlanetaryRating.F) {
+                industryModifiers.add(formatRatingModifier(rating.getName(),
+                      options.getPlanetIndustryAcquisitionBonus(rating)));
+                outputModifiers.add(formatRatingModifier(rating.getName(),
+                      options.getPlanetOutputAcquisitionBonus(rating)));
+            }
+        }
+        return getFormattedTextAt("info.socioIndustrial.tooltip", techModifiers.toString(),
+              industryModifiers.toString(), outputModifiers.toString());
+    }
+
+    private static String formatRatingModifier(String ratingName, int modifier) {
+        String signedModifier = (modifier > 0) ? "+" + modifier : String.valueOf(modifier);
+        return getFormattedTextAt("info.socioIndustrial.modifier", ratingName, signedModifier);
     }
 
     private static String getFontColor(PlanetarySophistication rating) {

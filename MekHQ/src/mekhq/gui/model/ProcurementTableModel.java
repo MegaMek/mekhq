@@ -191,11 +191,11 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
      * @param campaign    the campaign
      * @param acquisition what is being bought
      *
-     * @return the modifiers to buying the item that do not depend on who buys it, including the current system's when
-     *       Planetary Acquisition is on
+     * @return the modifiers to buying the item that do not depend on who buys it, including those of the best world in
+     *       the daily search's range when Planetary Acquisition is on
      */
     public static TargetRoll getAcquisitionModifiers(Campaign campaign, IAcquisitionWork acquisition) {
-        return PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, acquisition,
+        return PlanetaryAcquisitionModifiers.addForSearchArea(campaign, acquisition,
               campaign.getAcquisitionModifiers(acquisition));
     }
 

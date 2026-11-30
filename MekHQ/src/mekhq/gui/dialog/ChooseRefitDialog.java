@@ -715,7 +715,7 @@ public class ChooseRefitDialog extends JDialog {
             } else if (col == COL_COST) {
                 return refit.getCost().toAmountAndSymbolString();
             } else if (col == COL_TARGET) {
-                return PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, refit, campaign.checkAcquisition(refit))
+                return PlanetaryAcquisitionModifiers.addForSearchArea(campaign, refit, campaign.checkAcquisition(refit))
                              .getTargetNumber()
                              .getValueAsString();
             } else if (col == COL_FACILITY) {
@@ -760,7 +760,7 @@ public class ChooseRefitDialog extends JDialog {
             }
 
             if (col == COL_TARGET) {
-                return PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, refit, campaign.checkAcquisition(refit))
+                return PlanetaryAcquisitionModifiers.addForSearchArea(campaign, refit, campaign.checkAcquisition(refit))
                              .getTargetNumber()
                              .getDesc();
             }
