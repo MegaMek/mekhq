@@ -180,6 +180,10 @@ public class StratConDeploymentWizard extends JDialog {
     // been touched and falls back to the client-option default. Applied to the scenario on commit.
     private final transient Map<Integer, Boolean> offBoardChoiceByForceId = new HashMap<>();
 
+    // The player's explicit off-board choice per auxiliary unit ID (artillery only). A unit absent from the map has not
+    // been touched and falls back to the client-option default. Applied to the scenario on commit.
+    private final transient Map<UUID, Boolean> offBoardChoiceByUnitId = new HashMap<>();
+
     // The force or unit whose dossier is showing, and whether it is focused from the staged tray (so Stage acts as
     // Unstage) rather than from the board. A staged item never appears on the board, so these two focus sources never
     // point at the same item.
@@ -362,6 +366,7 @@ public class StratConDeploymentWizard extends JDialog {
         deployedReinforcementForces.clear();
         deployedLooseUnits.clear();
         offBoardChoiceByForceId.clear();
+        offBoardChoiceByUnitId.clear();
     }
 
     private JPanel buildCommandBar() {
@@ -435,8 +440,9 @@ public class StratConDeploymentWizard extends JDialog {
     private JPanel buildRoleFilter() {
         roleFilter.addItem(getTextAt(RESOURCE_BUNDLE, "deploymentWizard.filter.allRoles"));
         for (CombatRole role : CombatRole.values()) {
-            // Auxiliary and Reserve are not deployable combat roles, so they are not offered as filters.
-            if ((role == CombatRole.AUXILIARY) || (role == CombatRole.RESERVE)) {
+            // Reserve is never a deployable combat role, so it is not offered as a filter. Auxiliary stays: Auxiliary
+            // formations can be sent as reinforcements.
+            if (role == CombatRole.RESERVE) {
                 continue;
             }
             roleFilter.addItem(role);
@@ -814,30 +820,60 @@ public class StratConDeploymentWizard extends JDialog {
 
     /**
      * Shows the "deploy off-board" checkbox whenever the focused item is an artillery-bearing formation on a formation
-     * page (Primary or Reinforce) of a real scenario, and reflects its current state. The checkbox is always offered
-     * for such a force; the client option only sets its default state (see {@link #effectiveOffBoard(int)}).
+     * page (Primary or Reinforce), or an artillery-bearing auxiliary unit, of a real scenario, and reflects its current
+     * state. The checkbox is always offered for such a force or unit; the client option only sets its default state (see
+     * {@link #effectiveOffBoard(int)} and {@link #effectiveOffBoard(UUID)}).
      */
     private void updateOffBoardOption(Object item) {
         boolean applicable = offBoardApplicable(item);
         inspector.setOffBoardOptionVisible(applicable);
-        inspector.setOffBoardOptionSelected(applicable && effectiveOffBoard(((Formation) item).getId()));
+        inspector.setOffBoardOptionForUnit(item instanceof Unit);
+        boolean selected = false;
+        if (applicable) {
+            if (item instanceof Formation formation) {
+                selected = effectiveOffBoard(formation.getId());
+            } else if (item instanceof Unit unit) {
+                selected = effectiveOffBoard(unit.getId());
+            }
+        }
+        inspector.setOffBoardOptionSelected(selected);
     }
 
     private boolean offBoardApplicable(Object item) {
-        return (scenario != null)
-                     && (item instanceof Formation formation)
-                     && ((mode == DeploymentMode.PRIMARY) || (mode == DeploymentMode.REINFORCE))
-                     && isUnlocked(item)
-                     && formationHasArtillery(formation);
+        if ((scenario == null) || !isUnlocked(item)) {
+            return false;
+        }
+        if (item instanceof Formation formation) {
+            return ((mode == DeploymentMode.PRIMARY) || (mode == DeploymentMode.REINFORCE))
+                         && formationHasArtillery(formation);
+        }
+        if (item instanceof Unit unit) {
+            return isAuxiliaryCandidate(unit) && unitHasArtillery(unit);
+        }
+        return false;
+    }
+
+    /**
+     * @return whether the unit is (or, on the Auxiliaries page, is about to be) staged as an auxiliary. Utility units
+     *       never deploy off-board, so a unit staged as utility is excluded even when focused from the Auxiliaries page.
+     */
+    private boolean isAuxiliaryCandidate(Unit unit) {
+        if (stagedAuxiliaryUnits.contains(unit)) {
+            return true;
+        }
+        return (mode == DeploymentMode.AUXILIARIES) && !stagedUtilityUnits.contains(unit);
     }
 
     private void toggleOffBoardForFocused() {
-        if (!(focusedItem instanceof Formation formation)) {
-            return;
+        if (focusedItem instanceof Formation formation) {
+            offBoardChoiceByForceId.put(formation.getId(), inspector.isOffBoardOptionSelected());
+            // Refresh the staged-tray indicator in case the toggled force is already staged.
+            inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
+        } else if (focusedItem instanceof Unit unit) {
+            offBoardChoiceByUnitId.put(unit.getId(), inspector.isOffBoardOptionSelected());
+            // Refresh the staged-tray indicator in case the toggled unit is already staged.
+            inspector.setStagedOffBoardUnitIds(stagedOffBoardUnitIds());
         }
-        offBoardChoiceByForceId.put(formation.getId(), inspector.isOffBoardOptionSelected());
-        // Refresh the staged-tray indicator in case the toggled force is already staged.
-        inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
     }
 
     /**
@@ -847,6 +883,19 @@ public class StratConDeploymentWizard extends JDialog {
     private boolean effectiveOffBoard(int forceId) {
         return offBoardChoiceByForceId.getOrDefault(forceId,
               MekHQ.getMHQOptions().getDefaultPlayerForcesOffBoard());
+    }
+
+    /**
+     * @return whether the given auxiliary unit should deploy off-board: the player's explicit choice if they ticked the
+     *       box, or the client-option default otherwise
+     */
+    private boolean effectiveOffBoard(UUID unitId) {
+        return offBoardChoiceByUnitId.getOrDefault(unitId,
+              MekHQ.getMHQOptions().getDefaultPlayerForcesOffBoard());
+    }
+
+    private static boolean unitHasArtillery(Unit unit) {
+        return (unit.getEntity() != null) && AtBDynamicScenarioFactory.entityHasArtillery(unit.getEntity());
     }
 
     private boolean formationHasArtillery(Formation formation) {
@@ -887,6 +936,7 @@ public class StratConDeploymentWizard extends JDialog {
         if (!Objects.equals(primaryBefore, stagedPrimaryId())) {
             stagedAuxiliaryUnits.clear();
             stagedUtilityUnits.clear();
+            offBoardChoiceByUnitId.clear();
         }
 
         // A formation staged after some of its units were picked as auxiliary or utility units takes them with it.
@@ -1008,6 +1058,7 @@ public class StratConDeploymentWizard extends JDialog {
         } else if (item instanceof Unit unit) {
             stagedAuxiliaryUnits.remove(unit);
             stagedUtilityUnits.remove(unit);
+            offBoardChoiceByUnitId.remove(unit.getId());
         }
     }
 
@@ -1024,6 +1075,7 @@ public class StratConDeploymentWizard extends JDialog {
         addStagedSection(staged, DeploymentMode.UTILITY.getLabel(), stagedUtilityUnits);
         inspector.setStaged(staged);
         inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
+        inspector.setStagedOffBoardUnitIds(stagedOffBoardUnitIds());
         inspector.setStagedLockedForceIds(lockedForceIds());
         inspector.setStagedLockedUnitIds(lockedUnitIds());
     }
@@ -1102,6 +1154,30 @@ public class StratConDeploymentWizard extends JDialog {
                 ids.add(formation.getId());
             }
         }
+    }
+
+    /**
+     * @return the IDs of staged auxiliary units that will actually deploy off-board (those with artillery whose
+     *       effective off-board choice is on), plus already-deployed loose units the scenario has marked off-board, for
+     *       the staged-tray indicator
+     */
+    private Set<UUID> stagedOffBoardUnitIds() {
+        Set<UUID> ids = new HashSet<>();
+        for (Unit unit : stagedAuxiliaryUnits) {
+            if (unitHasArtillery(unit) && effectiveOffBoard(unit.getId())) {
+                ids.add(unit.getId());
+            }
+        }
+        // Already-deployed units show their committed off-board state, read straight from the scenario.
+        AtBDynamicScenario backingScenario = (scenario == null) ? null : scenario.getBackingScenario();
+        if (backingScenario != null) {
+            for (Unit unit : deployedLooseUnits) {
+                if (backingScenario.isUnitDeployingOffBoard(unit.getId())) {
+                    ids.add(unit.getId());
+                }
+            }
+        }
+        return ids;
     }
 
     private static void addStagedSection(List<Object> staged, String label, List<?> items) {
@@ -1232,7 +1308,7 @@ public class StratConDeploymentWizard extends JDialog {
             StratConDeploymentService.finalizeForceDeployment(campaign, currentTrack, scenario);
         }
 
-        applyOffBoardSelections();
+        applyOffBoardSelections(auxiliaryUnits);
 
         if (!committedReinforcements.isEmpty()) {
             SupportCarrierDeploymentDialogs.showStayingHome(campaign,
@@ -1244,17 +1320,25 @@ public class StratConDeploymentWizard extends JDialog {
     }
 
     /**
-     * Records the player's off-board choices on the scenario for every staged formation, so the units deploy off-board
-     * when the scenario is played (or auto-resolved). Only artillery units of a marked force are actually placed
-     * off-board; that check happens at play time.
+     * Records the player's off-board choices on the scenario for every staged formation and committed auxiliary unit, so
+     * the units deploy off-board when the scenario is played (or auto-resolved). Only artillery units are actually
+     * placed off-board; that check happens at play time.
+     *
+     * @param auxiliaryUnits the auxiliary units committed to the scenario as individual units this session
      */
-    private void applyOffBoardSelections() {
+    private void applyOffBoardSelections(List<Unit> auxiliaryUnits) {
         if ((scenario == null) || (scenario.getBackingScenario() == null)) {
             return;
         }
         AtBDynamicScenario backingScenario = scenario.getBackingScenario();
         applyOffBoardSelections(backingScenario, stagedPrimaryForces);
         applyOffBoardSelections(backingScenario, stagedReinforcementForces);
+        for (Unit unit : auxiliaryUnits) {
+            // As with forces, only a unit that actually has artillery is ever marked, so the default-on option never
+            // pushes a non-artillery auxiliary off the map.
+            boolean offBoard = unitHasArtillery(unit) && effectiveOffBoard(unit.getId());
+            backingScenario.setUnitDeployingOffBoard(unit.getId(), offBoard);
+        }
     }
 
     private void applyOffBoardSelections(AtBDynamicScenario backingScenario, List<Formation> stagedFormations) {
