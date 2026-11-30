@@ -114,23 +114,21 @@ public class CampaignOptions {
         for (final PartRepairType type : PartRepairType.getMRMSValidTypes()) {
             get(CampaignOption.MRMS_OPTIONS).add(new MRMSOption(type));
         }
+        // Regressed tech and F industry or output have no modifier: those worlds supply nothing (Planet#getAcquisitionMods)
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.ADVANCED, -2); // TODO: needs to be verified
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.A, -1);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.B, 0);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.C, 1);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.D, 2);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.F, 8);
-        get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.REGRESSED, 16); // TODO: needs to be verified
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.A, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.B, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.C, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.D, 0);
-        get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.F, 0);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.A, -1);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.B, 0);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.C, 1);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.D, 2);
-        get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.F, 8);
         set(CampaignOption.USE_AMMO_BY_TYPE, false);
         set(CampaignOption.USE_ADVANCED_MEDICAL, false);
         get(CampaignOption.SALARY_XP_MULTIPLIERS).put(SkillLevel.NONE, 0.5);

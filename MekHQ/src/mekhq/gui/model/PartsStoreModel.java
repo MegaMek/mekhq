@@ -320,7 +320,7 @@ public class PartsStoreModel extends AbstractTableModel {
                 }
                 if (null != shoppingItem) {
                     targetProxy = new TargetProxy(
-                          PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, shoppingItem,
+                          PlanetaryAcquisitionModifiers.addForSearchArea(campaign, shoppingItem,
                                 campaign.checkAcquisition(shoppingItem, getLogisticsPerson(), true)).getTargetNumber());
                 } else {
                     targetProxy = new TargetProxy(null);

@@ -80,6 +80,7 @@ import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.WeekFields;
 import java.util.*;
+import java.util.function.Function;
 import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 import javax.swing.ImageIcon;
@@ -167,6 +168,7 @@ import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.icons.StandardFormationIcon;
 import mekhq.campaign.location.ILocation;
+import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationNode;
 import mekhq.campaign.log.HistoricalLogEntry;
 import mekhq.campaign.log.LogEntry;
@@ -391,6 +393,8 @@ public class Campaign implements ITechManager {
 
     private static final String RESOURCE_BUNDLE = "mekhq.resources.Campaign";
     private static final String ACTION_CHECK_BUNDLE = "mekhq.resources.ActionCheck";
+    /** How much of the delivery time remains when the person who found an item has the Logistician ability. */
+    private static final double LOGISTICIAN_DELIVERY_MULTIPLIER = 0.9;
     private static final String TERRA_ID = "Terra";
 
     /**
@@ -673,6 +677,39 @@ public class Campaign implements ITechManager {
     public @Nullable PlanetarySystem getCurrentSystem() {
         AbstractLocation location = getPlayerForce().getForceDetachment().getCurrentLocation();
         return location != null ? location.getCurrentSystem() : null;
+    }
+
+    /**
+     * Under Planetary Acquisition an order is searched for around the place it will be delivered to: the base it was
+     * ordered for, or else the force.
+     *
+     * @param acquisition the order
+     *
+     * @return the system the order is delivered to, or {@code null} when neither its place nor the force has one
+     */
+    public @Nullable PlanetarySystem getPlanetaryAcquisitionOrigin(IAcquisitionWork acquisition) {
+        if (acquisition instanceof Part part) {
+            IPlace place = part.getPlace();
+            PlanetarySystem placeSystem = (place == null) ? null : place.getCurrentSystem();
+            if (placeSystem != null) {
+                return placeSystem;
+            }
+        }
+        return getCurrentSystem();
+    }
+
+    /**
+     * @param origin the system an order is delivered to, from {@link #getPlanetaryAcquisitionOrigin}
+     *
+     * @return the systems the daily Planetary Acquisition search tries for it, in the order it tries them: the
+     *       inhabited systems within 'Max Jumps' of {@code origin}, nearest first. Empty when there is no origin.
+     */
+    public List<PlanetarySystem> getPlanetaryAcquisitionSystems(@Nullable PlanetarySystem origin) {
+        if (origin == null) {
+            return List.of();
+        }
+        return systemsInstance.getShoppingSystems(origin,
+              getCampaignOptions().get(CampaignOption.MAX_JUMPS_PLANETARY_ACQUISITION), getLocalDate());
     }
 
     public boolean isUseCommandCircuitForContract(AbstractContract abstractContract) {
@@ -2231,7 +2268,8 @@ public class Campaign implements ITechManager {
         }
 
         // standard acquisition is not tied to a system, so the only place to look is "no system"
-        reportItemsOutOfReach(currentList, outOfReachItems, logisticsPersonnel, Collections.singletonList(null));
+        reportItemsOutOfReach(currentList, outOfReachItems, logisticsPersonnel,
+              shoppingItem -> Collections.singletonList(null));
 
         return new ForceShoppingList(currentList);
     }
@@ -2248,14 +2286,15 @@ public class Campaign implements ITechManager {
      * @param remainingItems     the items still on the shopping list after this period's shopping
      * @param outOfReachItems    the items someone looked at and could not reach, and nobody rolled for
      * @param logisticsPersonnel everyone who could shop this period, sorted worst first
-     * @param systems            the systems shopped in; a {@code null} entry stands for shopping not tied to a system
+     * @param systemsFor         the systems each item was shopped for in; a {@code null} entry stands for shopping
+     *                           not tied to a system
      */
     private void reportItemsOutOfReach(List<IAcquisitionWork> remainingItems, Set<IAcquisitionWork> outOfReachItems,
-          List<Person> logisticsPersonnel, List<PlanetarySystem> systems) {
+          List<Person> logisticsPersonnel, Function<IAcquisitionWork, List<PlanetarySystem>> systemsFor) {
         for (IAcquisitionWork shoppingItem : remainingItems) {
             if (outOfReachItems.contains(shoppingItem) &&
                       (shoppingItem.getDaysToWait() <= 0) &&
-                      !canAnyoneReach(shoppingItem, logisticsPersonnel, systems)) {
+                      !canAnyoneReach(shoppingItem, logisticsPersonnel, systemsFor.apply(shoppingItem))) {
                 shoppingItem.resetDaysToWait();
                 addReport(ACQUISITIONS, getFormattedTextAt(RESOURCE_BUNDLE, "goShopping.outOfReach.format",
                       ReportingUtilities.getNegativeColor(), shoppingItem.getAcquisitionName()));
@@ -2303,36 +2342,48 @@ public class Campaign implements ITechManager {
      * Shops for items on the {@link ForceShoppingList}, where each acquisition is attempted on nearby planets by
      * available logistics personnel.
      *
-     * @param sList The shopping list to use when shopping.
+     * <p>Each item is searched for on the worlds around the place it will be delivered to (see
+     * {@link #getPlanetaryAcquisitionOrigin}). Each person, least skilled first, tries every world in range for every
+     * item until they run out of acquisition attempts. Finding a contact costs no attempt; buying does.</p>
+     *
+     * <p>An item someone searched for on every world in range, and rolled for or was refused somewhere, starts its
+     * waiting period like any other failure. An item nobody finished searching for, because they ran out of
+     * acquisition attempts first, stays due and is tried again the next day.</p>
+     *
+     * @param shoppingList The shopping list to use when shopping.
      *
      * @return The new shopping list containing the items that were not acquired.
      */
-    private ForceShoppingList goShoppingByPlanet(ForceShoppingList sList) {
+    private ForceShoppingList goShoppingByPlanet(ForceShoppingList shoppingList) {
         List<Person> logisticsPersonnel = getPlayerForce().getHumanResources()
                                                 .getLogisticsPersonnel(getCampaignOptions(),
                                                       getPlayerForce().isClanForce(),
                                                       getLocalDate());
         if (logisticsPersonnel.isEmpty()) {
             addReport(ACQUISITIONS, "Your force has no one capable of acquiring equipment.");
-            return sList;
+            return shoppingList;
         }
 
-        // we are shopping by planets, so more involved
-        List<IAcquisitionWork> currentList = sList.getShoppingList();
+        List<IAcquisitionWork> currentList = shoppingList.getShoppingList();
         LocalDate currentDate = getLocalDate();
 
-        // a list of items than can be taken out of the search and put back on the
-        // shopping list
+        // items taken out of the search for the day (impossible anywhere, or unaffordable) and put back afterward
         List<IAcquisitionWork> shelvedItems = new ArrayList<>();
         // items whose target number was out of someone's reach on some planet
         Set<IAcquisitionWork> outOfReachItems = new HashSet<>();
+        // items someone searched for on every world in range, rolling for them or being refused somewhere
+        Set<IAcquisitionWork> searchedItems = Collections.newSetFromMap(new IdentityHashMap<>());
 
-        // find planets within a certain radius - the function will weed out dead
-        // planets
-        List<PlanetarySystem> systems = this.systemsInstance
-                                              .getShoppingSystems(getCurrentSystem(),
-                                                    getCampaignOptions().get(CampaignOption.MAX_JUMPS_PLANETARY_ACQUISITION),
-                                                    currentDate);
+        // each item is searched for around the place it is delivered to; the same origin shares one search area
+        Map<IAcquisitionWork, PlanetarySystem> originByItem = new IdentityHashMap<>();
+        Map<PlanetarySystem, List<PlanetarySystem>> systemsByOrigin = new LinkedHashMap<>();
+        for (IAcquisitionWork shoppingItem : currentList) {
+            PlanetarySystem origin = getPlanetaryAcquisitionOrigin(shoppingItem);
+            originByItem.put(shoppingItem, origin);
+            if (origin != null) {
+                systemsByOrigin.computeIfAbsent(origin, this::getPlanetaryAcquisitionSystems);
+            }
+        }
 
         for (Person person : logisticsPersonnel) {
             if (currentList.isEmpty()) {
@@ -2341,125 +2392,180 @@ public class Campaign implements ITechManager {
             }
 
             String personTitle = person.getHyperlinkedFullTitle() + ' ';
+            List<IAcquisitionWork> dueItems = currentList.stream()
+                                                    .filter(shoppingItem -> shoppingItem.getDaysToWait() <= 0)
+                                                    .toList();
+            Set<IAcquisitionWork> rolledOrRefusedItems = Collections.newSetFromMap(new IdentityHashMap<>());
+            boolean hasRunOutOfAttempts = false;
 
-            for (PlanetarySystem system : systems) {
-                if (currentList.isEmpty()) {
-                    // Nothing left to shop for!
-                    break;
-                }
-
-                List<IAcquisitionWork> remainingItems = new ArrayList<>();
-
-                // loop through shopping list. If it's time to check, then check as appropriate.
-                // Items not
-                // found get added to the remaining item list. Rotate through personnel
-                boolean done = false;
-                for (IAcquisitionWork shoppingItem : currentList) {
-                    if (!canAcquireParts(person)) {
-                        remainingItems.add(shoppingItem);
-                        done = true;
-                        continue;
+            searchAreas:
+            for (Map.Entry<PlanetarySystem, List<PlanetarySystem>> searchArea : systemsByOrigin.entrySet()) {
+                PlanetarySystem origin = searchArea.getKey();
+                for (PlanetarySystem system : searchArea.getValue()) {
+                    if (currentList.isEmpty()) {
+                        // Nothing left to shop for!
+                        break searchAreas;
                     }
 
-                    if (shoppingItem.getDaysToWait() <= 0) {
-                        AcquisitionContactResult contact = findContactForAcquisition(shoppingItem, person, system);
-                        PartAcquisitionResult result = contact.result();
-                        if (result == PartAcquisitionResult.Success) {
-                            int transitTime = calculatePartTransitTime(system);
-
-                            PersonnelOptions options = person.getOptions();
-                            double logisticianModifier = options.booleanOption(ADMIN_LOGISTICIAN) ? 0.9 : 1.0;
-                            transitTime = (int) Math.round(transitTime * logisticianModifier);
-
-                            String deliveryReport = "";
-                            if (getCampaignOptions().get(CampaignOption.USE_MARGIN_OF_SUCCESS_DELIVERY)) {
-                                int deliveryMargin = contact.deliveryMarginOfSuccess();
-                                int reducedTransitTime = AcquisitionDeliveryTime.applyMarginOfSuccess(transitTime,
-                                      deliveryMargin);
-                                // Rounding can leave short deliveries unchanged, so only report a real reduction
-                                if (reducedTransitTime < transitTime) {
-                                    deliveryReport = AcquisitionDeliveryTime.getDeliveryReport(deliveryMargin);
-                                }
-                                transitTime = reducedTransitTime;
-                            }
-
-                            int requestedQuantity = shoppingItem.getQuantity();
-                            int totalQuantity = 0;
-                            // the contact roll used this same target number, so it cannot be out of reach here
-                            while (shoppingItem.getQuantity() > 0 &&
-                                         canAcquireParts(person) &&
-                                         acquireEquipment(shoppingItem, person, system, transitTime)) {
-                                totalQuantity++;
-                            }
-                            // A bulk infantry order is filled by a single roll; report the full amount delivered.
-                            if (shoppingItem.isBulkAcquisition()) {
-                                totalQuantity = requestedQuantity - shoppingItem.getQuantity();
-                            }
-                            if (totalQuantity > 0) {
-                                addReport(ACQUISITIONS, personTitle +
-                                                              "<font color='" +
-                                                              ReportingUtilities.getPositiveColor() +
-                                                              "'><b> found " +
-                                                              shoppingItem.getQuantityName(totalQuantity) +
-                                                              " on " +
-                                                              system.getPrintableName(currentDate) +
-                                                              ". Delivery in " +
-                                                              transitTime +
-                                                              " days.</b></font> " +
-                                                              deliveryReport);
-                            }
-                        } else if (result == PartAcquisitionResult.PartInherentFailure) {
-                            shelvedItems.add(shoppingItem);
-                            continue;
-                        } else if (result == PartAcquisitionResult.OutOfReach) {
-                            // leave the wait alone so a better procurer, or a better planet, can still try
-                            outOfReachItems.add(shoppingItem);
-                        }
-                    }
-
-                    // if we didn't find everything on this planet, then add to the remaining list
-                    if (shoppingItem.getQuantity() > 0 || shoppingItem.getDaysToWait() > 0) {
-                        // if we can't afford it, then don't keep searching for it on other planets
-                        if (!canPayFor(shoppingItem)) {
-                            if (!getCampaignOptions().get(CampaignOption.PLANET_ACQUISITION_VERBOSE)) {
-                                addReport(FINANCES, "<font color='" +
-                                                          ReportingUtilities.getNegativeColor() +
-                                                          "'><b>You cannot afford to purchase another " +
-                                                          shoppingItem.getAcquisitionName() +
-                                                          "</b></font>");
-                            }
-                            shelvedItems.add(shoppingItem);
-                        } else {
+                    List<IAcquisitionWork> remainingItems = new ArrayList<>();
+                    for (IAcquisitionWork shoppingItem : currentList) {
+                        if (!Objects.equals(originByItem.get(shoppingItem), origin)) {
+                            // this world is searched for orders delivered somewhere else
                             remainingItems.add(shoppingItem);
+                            continue;
+                        }
+
+                        if (!canAcquireParts(person)) {
+                            remainingItems.add(shoppingItem);
+                            hasRunOutOfAttempts = true;
+                            continue;
+                        }
+
+                        if (shoppingItem.getDaysToWait() <= 0) {
+                            AcquisitionContactResult contact = findContactForAcquisition(shoppingItem, person, system);
+                            PartAcquisitionResult result = contact.result();
+                            if (result == PartAcquisitionResult.Success) {
+                                rolledOrRefusedItems.add(shoppingItem);
+                                buyFromContact(shoppingItem, person, personTitle, system, origin,
+                                      contact.deliveryMarginOfSuccess(), currentDate);
+                            } else if (result == PartAcquisitionResult.PartInherentFailure) {
+                                shelvedItems.add(shoppingItem);
+                                continue;
+                            } else if (result == PartAcquisitionResult.OutOfReach) {
+                                // leave the wait alone so a better procurer, or a better planet, can still try
+                                outOfReachItems.add(shoppingItem);
+                            } else {
+                                rolledOrRefusedItems.add(shoppingItem);
+                            }
+                        }
+
+                        // if we didn't find everything on this planet, then add to the remaining list
+                        if (shoppingItem.getQuantity() > 0 || shoppingItem.getDaysToWait() > 0) {
+                            // if we can't afford it, then don't keep searching for it on other planets
+                            if (!canPayFor(shoppingItem)) {
+                                if (!getCampaignOptions().get(CampaignOption.PLANET_ACQUISITION_VERBOSE)) {
+                                    addReport(FINANCES, "<font color='" +
+                                                              ReportingUtilities.getNegativeColor() +
+                                                              "'><b>You cannot afford to purchase another " +
+                                                              shoppingItem.getAcquisitionName() +
+                                                              "</b></font>");
+                                }
+                                shelvedItems.add(shoppingItem);
+                            } else {
+                                remainingItems.add(shoppingItem);
+                            }
                         }
                     }
+
+                    // we are done with this planet. replace our current list with the remaining items
+                    currentList = remainingItems;
+
+                    if (hasRunOutOfAttempts) {
+                        break searchAreas;
+                    }
                 }
+            }
 
-                // we are done with this planet. replace our current list with the remaining
-                // items
-                currentList = remainingItems;
-
-                if (done) {
-                    break;
+            // a person who ran out of attempts did not finish searching, so what they left stays due
+            if (!hasRunOutOfAttempts) {
+                for (IAcquisitionWork shoppingItem : dueItems) {
+                    if (rolledOrRefusedItems.contains(shoppingItem)) {
+                        searchedItems.add(shoppingItem);
+                    }
                 }
             }
         }
 
         // shelved items were impossible or unaffordable anyway, so they stay out of the out-of-reach report
-        reportItemsOutOfReach(currentList, outOfReachItems, logisticsPersonnel, systems);
+        reportItemsOutOfReach(currentList, outOfReachItems, logisticsPersonnel,
+              shoppingItem -> getPlanetaryAcquisitionSystems(originByItem.get(shoppingItem)));
 
-        // add shelved items back to the current list
-        currentList.addAll(shelvedItems);
-
-        // loop through and reset waiting time on all items on the remaining shopping
-        // list if they have no waiting time left
+        // an item searched for on every world in range failed there, and one with no inhabited world in range has
+        // nowhere to be found, so both wait out the period; one nobody finished searching for stays due
         for (IAcquisitionWork shoppingItem : currentList) {
+            PlanetarySystem origin = originByItem.get(shoppingItem);
+            boolean hasNoWorldInRange = (origin == null) || systemsByOrigin.get(origin).isEmpty();
+            if ((shoppingItem.getDaysToWait() <= 0) &&
+                      (searchedItems.contains(shoppingItem) || hasNoWorldInRange)) {
+                shoppingItem.resetDaysToWait();
+            }
+        }
+        // shelved items were impossible or unaffordable, which counts as a failure
+        for (IAcquisitionWork shoppingItem : shelvedItems) {
             if (shoppingItem.getDaysToWait() <= 0) {
                 shoppingItem.resetDaysToWait();
             }
         }
+        currentList.addAll(shelvedItems);
 
         return new ForceShoppingList(currentList);
+    }
+
+    /**
+     * Buys as many of {@code shoppingItem} as {@code person} can from a contact they found on {@code system}, and
+     * reports what they found.
+     *
+     * @param shoppingItem            the order
+     * @param person                  who found the contact
+     * @param personTitle             {@code person}'s linked title for the report
+     * @param system                  where the contact is
+     * @param origin                  where the order is delivered to
+     * @param deliveryMarginOfSuccess the Margin of Success of the contact roll
+     * @param currentDate             today
+     */
+    private void buyFromContact(IAcquisitionWork shoppingItem, Person person, String personTitle,
+          PlanetarySystem system, PlanetarySystem origin, int deliveryMarginOfSuccess, LocalDate currentDate) {
+        int transitTime = applyLogistician(person, calculatePartTransitTime(system, origin));
+
+        String deliveryReport = "";
+        if (getCampaignOptions().get(CampaignOption.USE_MARGIN_OF_SUCCESS_DELIVERY)) {
+            int reducedTransitTime = AcquisitionDeliveryTime.applyMarginOfSuccess(transitTime,
+                  deliveryMarginOfSuccess);
+            // Rounding can leave short deliveries unchanged, so only report a real reduction
+            if (reducedTransitTime < transitTime) {
+                deliveryReport = AcquisitionDeliveryTime.getDeliveryReport(deliveryMarginOfSuccess);
+            }
+            transitTime = reducedTransitTime;
+        }
+
+        int requestedQuantity = shoppingItem.getQuantity();
+        int totalQuantity = 0;
+        // the contact roll used this same target number, so it cannot be out of reach here
+        while (shoppingItem.getQuantity() > 0 &&
+                     canAcquireParts(person) &&
+                     acquireEquipment(shoppingItem, person, system, transitTime)) {
+            totalQuantity++;
+        }
+        // A bulk infantry order is filled by a single roll; report the full amount delivered.
+        if (shoppingItem.isBulkAcquisition()) {
+            totalQuantity = requestedQuantity - shoppingItem.getQuantity();
+        }
+        if (totalQuantity > 0) {
+            addReport(ACQUISITIONS, personTitle +
+                                          "<font color='" +
+                                          ReportingUtilities.getPositiveColor() +
+                                          "'><b> found " +
+                                          shoppingItem.getQuantityName(totalQuantity) +
+                                          " on " +
+                                          system.getPrintableName(currentDate) +
+                                          ". Delivery in " +
+                                          transitTime +
+                                          " days.</b></font> " +
+                                          deliveryReport);
+        }
+    }
+
+    /**
+     * @param person      who found the item, or {@code null} for an automatic acquisition
+     * @param transitDays the delivery time, in days
+     *
+     * @return the delivery time, cut by 10% when {@code person} has the Logistician special ability
+     */
+    private static int applyLogistician(@Nullable Person person, int transitDays) {
+        if ((person == null) || !person.getOptions().booleanOption(ADMIN_LOGISTICIAN)) {
+            return transitDays;
+        }
+        return (int) Math.round(transitDays * LOGISTICIAN_DELIVERY_MULTIPLIER);
     }
 
     /**
@@ -2715,7 +2821,7 @@ public class Campaign implements ITechManager {
 
             String deliveryReport = "";
             if (transitDays < 0) {
-                transitDays = calculatePartTransitTime(acquisition.getAvailability());
+                transitDays = applyLogistician(person, calculatePartTransitTime(acquisition.getAvailability()));
                 // Under Planetary Acquisition the contact roll has already set (and shortened) the delivery time
                 if (campaignOptions.get(CampaignOption.USE_MARGIN_OF_SUCCESS_DELIVERY)) {
                     int deliveryMargin = AcquisitionDeliveryTime.getDeliveryMarginOfSuccess(skillCheck,
@@ -5838,18 +5944,31 @@ public class Campaign implements ITechManager {
      * @return the number of days that supplies will take to arrive.
      */
     public int calculatePartTransitTime(PlanetarySystem system) {
+        return calculatePartTransitTime(system, getCurrentSystem());
+    }
+
+    /**
+     * As {@link #calculatePartTransitTime(PlanetarySystem)}, for supplies delivered to {@code destination} rather than
+     * to the force, such as an order for a base.
+     *
+     * @param system      the system the supplies are shipping from
+     * @param destination the system the supplies are delivered to
+     *
+     * @return the number of days that supplies will take to arrive
+     */
+    public int calculatePartTransitTime(PlanetarySystem system, PlanetarySystem destination) {
         // calculate number of jumps by light year distance as the crow flies divided by
         // 30
         // the basic formula assumes 7 days per jump + system transit time on each side
         // + random days equal
         // to (1 + number of jumps) d6
-        double distance = system.getDistanceTo(getCurrentSystem());
+        double distance = system.getDistanceTo(destination);
         // calculate number of jumps by dividing by 30
         int jumps = (int) Math.ceil(distance / 30.0);
         // you need a recharge except for the first jump
         int recharges = max(jumps - 1, 0);
         // if you are delivering from the same planet then no transit times
-        int currentTransitTime = (distance > 0) ? (int) Math.ceil(getCurrentSystem().getTimeToJumpPoint(1.0)) : 0;
+        int currentTransitTime = (distance > 0) ? (int) Math.ceil(destination.getTimeToJumpPoint(1.0)) : 0;
         int originTransitTime = (distance > 0) ? (int) Math.ceil(system.getTimeToJumpPoint(1.0)) : 0;
 
         // CO 51 (errata) has much longer average part times.
