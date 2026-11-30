@@ -1414,6 +1414,28 @@ class StratConRulesManagerTest {
         }
 
         @Test
+        void testBuildScoutMap_TN_EnhancedImaging() {
+            // skill 4, 45t (0), speed 5 (0), Enhanced Imaging (-1)
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, false)), 45, 5, false, false, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
+        void testBuildScoutMap_TN_EnhancedImaging_AP_DoNotStack() {
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, false)), 45, 5, false, true, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
+        void testBuildScoutMap_TN_EagleEyes_EnhancedImaging_DoNotStack() {
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, true)), 45, 5, false, false, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
         void testBuildScoutMap_TN_AllModifiersCombined() {
             // skill 4, 60t (+2), speed 8 (-1), sensors (-1), Eagle Eyes blocked by sensors (0)
             ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, true)), 60, 8, false, true);
@@ -1527,12 +1549,19 @@ class StratConRulesManagerTest {
                   useAgingEffects, isClanCampaign);
         }
 
+        private ScoutRecord getBestScoutForUnit(List<Person> crew, double unitWeight, int unitSpeed,
+              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean useAgingEffects,
+              boolean isClanCampaign) {
+            return getBestScoutForUnit(crew, unitWeight, unitSpeed, hasImprovedSensors, hasActiveProbe, hasReconCamera,
+                  false, useAgingEffects, isClanCampaign);
+        }
+
         /**
          * Mocks a single unit with multiple crew members and gets the best scout
          */
         private ScoutRecord getBestScoutForUnit(List<Person> crew, double unitWeight, int unitSpeed,
-              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean useAgingEffects,
-              boolean isClanCampaign) {
+              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean hasEnhancedImaging,
+              boolean useAgingEffects, boolean isClanCampaign) {
             Formation formation = mock(Formation.class);
             mekhq.campaign.LocalHangar hangar = mock(mekhq.campaign.LocalHangar.class);
             Unit unit = mock(Unit.class);
@@ -1550,6 +1579,7 @@ class StratConRulesManagerTest {
                 entityUtils.when(() -> EntityUtilities.hasImprovedSensors(entity)).thenReturn(hasImprovedSensors);
                 entityUtils.when(() -> EntityUtilities.hasActiveProbe(entity)).thenReturn(hasActiveProbe);
                 entityUtils.when(() -> EntityUtilities.hasReconCamera(entity)).thenReturn(hasReconCamera);
+                entityUtils.when(() -> EntityUtilities.hasEnhancedImaging(entity)).thenReturn(hasEnhancedImaging);
 
                 Campaign campaign = mockCampaign(useAgingEffects, isClanCampaign);
                 List<ScoutRecord> scouts = StratConRulesManager.buildScoutMap(formation, hangar, campaign);
