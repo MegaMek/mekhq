@@ -282,6 +282,7 @@ public class Person implements ILocatable {
     private int fatigue;
     private int permanentFatigue;
     private Boolean isRecoveringFromFatigue;
+    private boolean isOnFatigueLeave;
 
     private Skills skills;
     private PersonnelOptions options;
@@ -631,6 +632,7 @@ public class Person implements ILocatable {
         fatigue = 0;
         permanentFatigue = 0;
         isRecoveringFromFatigue = false;
+        isOnFatigueLeave = false;
         skills = new Skills();
         options = new PersonnelOptions();
         techUnits = new ArrayList<>();
@@ -1892,6 +1894,9 @@ public class Person implements ILocatable {
         }
 
         setStatus(status);
+        // Whatever the new status, this person is no longer on the leave fatigue sent them on. Fatigue leave sets the
+        // flag again after this status change.
+        setIsOnFatigueLeave(false);
 
         if (status.isDead()) {
 
@@ -2937,6 +2942,32 @@ public class Person implements ILocatable {
 
     public void setIsRecoveringFromFatigue(final boolean isRecoveringFromFatigue) {
         this.isRecoveringFromFatigue = isRecoveringFromFatigue;
+    }
+
+    /**
+     * Whether this person was sent on leave because their fatigue reached the campaign's leave threshold. Only this
+     * leave ends by itself once their fatigue has recovered; leave for any other reason is left alone.
+     *
+     * <p>Any change of personnel status clears this flag.</p>
+     *
+     * @return {@code true} if this person is on leave because of fatigue
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isOnFatigueLeave() {
+        return isOnFatigueLeave;
+    }
+
+    /**
+     * @param isOnFatigueLeave {@code true} if this person has just been sent on leave because of fatigue
+     *
+     * @author Illiani
+     * @see #isOnFatigueLeave()
+     * @since 0.51.01
+     */
+    public void setIsOnFatigueLeave(final boolean isOnFatigueLeave) {
+        this.isOnFatigueLeave = isOnFatigueLeave;
     }
 
     /**
@@ -4160,6 +4191,7 @@ public class Person implements ILocatable {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "fatigue", getFatigueDirect());
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "permanentFatigue", getPermanentFatigue());
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "isRecoveringFromFatigue", getIsRecoveringFromFatigue());
+            MHQXMLUtility.writeSimpleXMLTag(pw, indent, "isOnFatigueLeave", isOnFatigueLeave());
             for (Skill skill : skills.getSkills()) {
                 skill.writeToXML(pw, indent);
             }
@@ -4568,6 +4600,7 @@ public class Person implements ILocatable {
             String advantages = null;
             String edge = null;
             String implants = null;
+            boolean hasFatigueLeaveFlag = false;
 
             for (int x = 0; x < nl.getLength(); x++) {
                 Node wn2 = nl.item(x);
@@ -4717,6 +4750,9 @@ public class Person implements ILocatable {
                     person.permanentFatigue = MathUtility.parseInt(wn2.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("isRecoveringFromFatigue")) {
                     person.isRecoveringFromFatigue = Boolean.parseBoolean(wn2.getTextContent().trim());
+                } else if (nodeName.equalsIgnoreCase("isOnFatigueLeave")) {
+                    hasFatigueLeaveFlag = true;
+                    person.isOnFatigueLeave = Boolean.parseBoolean(wn2.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("advantages")) {
                     advantages = wn2.getTextContent();
                 } else if (nodeName.equalsIgnoreCase("edge")) {
@@ -5266,6 +5302,13 @@ public class Person implements ILocatable {
             }
 
             person.setFullName(); // this sets the name based on the loaded values
+
+            // <0.51.01.16 compatibility handler: older saves didn't record why someone was on leave. They returned
+            // from any leave once their fatigue had recovered, so we keep that for anyone already on leave who is
+            // still recovering from fatigue.
+            if (!hasFatigueLeaveFlag && person.getStatus().isOnLeave() && person.getIsRecoveringFromFatigue()) {
+                person.isOnFatigueLeave = true;
+            }
 
             boolean hasLegacyNaturalAptitudeGunnery = false;
             boolean hasLegacyNaturalAptitudePiloting = false;
