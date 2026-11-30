@@ -228,7 +228,10 @@ public class CamOpsSalvageUtilities {
         for (Mounted<?> mounted : entity.getMisc()) {
             if (mounted.getType().hasFlag(F_NAVAL_TUG_ADAPTOR)) {
                 // isOperable doesn't check if the mounted location still exists, so we check for that first.
-                if (!mounted.getEntity().isLocationBad(mounted.getLocation()) && (mounted.isOperable())) {
+                // Equipment at LOC_NONE has no location to lose.
+                int location = mounted.getLocation();
+                boolean isLocationIntact = (location == Entity.LOC_NONE) || !entity.isLocationBad(location);
+                if (isLocationIntact && mounted.isOperable()) {
                     return true;
                 }
             }
