@@ -155,6 +155,15 @@ public class Ranks {
         String year = String.valueOf(LocalDate.now().getYear());
         String legalStatement = getFormattedTextAt(RESOURCE_BUNDLE, "Legal.legalStatement", year).trim();
 
+        // The suite release ships without MekHQ's userdata folders, so the user data rank systems file is often
+        // written into a folder that does not exist yet. Opening it then fails, the user's custom rank systems are
+        // never saved, and on reload the campaign falls back to the default rank system.
+        File parentDirectory = file.getAbsoluteFile().getParentFile();
+        if ((parentDirectory != null) && !parentDirectory.isDirectory() && !parentDirectory.mkdirs()) {
+            LOGGER.error("Unable to create the folder for {} to export rank systems into", file.getName());
+            return;
+        }
+
         int indent = 0;
         try (OutputStream fileOutputStream = new FileOutputStream(file);
               OutputStream outputStream = new BufferedOutputStream(fileOutputStream);
