@@ -166,17 +166,24 @@ public class ContractAutomation {
      * arrives. Only units belonging to {@code detachment} are affected; other detachments of the same force are left
      * untouched.
      *
+     * <p>Newly mothballed units are added to any units the detachment is already holding for automated activation,
+     * never replacing them. Running this again while units are still mothballed from an earlier run (for example,
+     * confirming the mothball prompt when plotting a route by hand after a contract start already mothballed the force)
+     * would otherwise find nothing left to mothball and leave those units mothballed on arrival.</p>
+     *
      * @param campaign   The current campaign.
      * @param detachment The detachment whose units are being mothballed.
      */
     public static void performAutomatedMothballing(Campaign campaign, Detachment detachment) {
-        List<UUID> mothballTargets = new ArrayList<>();
+        List<UUID> mothballTargets = new ArrayList<>(detachment.getAutomatedMothballUnits());
         MothballUnitAction mothballUnitAction = new MothballUnitAction(null, true);
 
         // Gathered before any unit is mothballed, as mothballing takes a unit out of its formation.
         for (Unit unit : getAutomatedMothballingConsideredUnits(campaign, detachment)) {
             if (canBeMothballedNow(unit)) {
-                mothballTargets.add(unit.getId());
+                if (!mothballTargets.contains(unit.getId())) {
+                    mothballTargets.add(unit.getId());
+                }
 
                 mothballUnitAction.execute(campaign, unit);
                 MekHQ.triggerEvent(new UnitChangedEvent(unit));
@@ -308,6 +315,30 @@ public class ContractAutomation {
 
         // We still want to clear out any units
         detachment.setAutomatedMothballUnits(new ArrayList<>());
+    }
+
+    /**
+     * Activates the units the given {@link Detachment} mothballed for a journey that was cancelled before it left the
+     * world. With the trip gone no arrival will ever come to activate them, so they would otherwise stay mothballed
+     * until the detachment next travels somewhere.
+     *
+     * <p>Nothing happens while the detachment is still in space (for example, part-way to the jump point): its units
+     * stay mothballed and are activated as normal when a new course brings it to a world.</p>
+     *
+     * @param campaign   The current campaign.
+     * @param detachment The detachment whose trip was cancelled.
+     */
+    public static void performActivationAfterCancelledTrip(Campaign campaign, Detachment detachment) {
+        if (detachment.getAutomatedMothballUnits().isEmpty()) {
+            return;
+        }
+
+        AbstractLocation currentLocation = detachment.getCurrentLocation();
+        if ((currentLocation == null) || !currentLocation.isOnPlanet()) {
+            return;
+        }
+
+        performAutomatedActivation(campaign, detachment);
     }
 
     private static void fillTempPools(Campaign campaign) {
