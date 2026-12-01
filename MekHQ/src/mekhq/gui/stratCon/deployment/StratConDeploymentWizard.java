@@ -1038,7 +1038,7 @@ public class StratConDeploymentWizard extends JDialog {
         }
 
         int remaining = leadershipBattleValueRemaining();
-        int battleValue = unit.getEntity().calculateBattleValue(true, true);
+        int battleValue = unit.getEntity().calculateBattleValue(true, true, true);
         return (battleValue >= 0) && (battleValue <= remaining);
     }
 
@@ -1211,7 +1211,7 @@ public class StratConDeploymentWizard extends JDialog {
         int remaining = DeploymentEvaluator.leadershipPointsRemaining(leadershipSkill, leadershipPointsUsed);
         for (Unit unit : stagedAuxiliaryUnits) {
             if (unit.getEntity() != null) {
-                remaining -= unit.getEntity().calculateBattleValue(true, true);
+                remaining -= unit.getEntity().calculateBattleValue(true, true, true);
             }
         }
         return remaining;
