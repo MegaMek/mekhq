@@ -64,6 +64,7 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.icons.enums.OperationalStatus;
 import mekhq.campaign.unit.Unit;
+import mekhq.gui.baseComponents.hud.Hud;
 import mekhq.gui.baseComponents.hud.HudStyle;
 
 /**
@@ -162,15 +163,8 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
         }
 
         card.setOpaque(true);
-        card.setBackground(isSelected ? SURFACE : SURFACE_DEEP);
-        card.setBorder(BorderFactory.createCompoundBorder(
-              BorderFactory.createMatteBorder(0, 0, UIUtil.scaleForGUI(1), 0, DIVIDER),
-              BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, UIUtil.scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                    BorderFactory.createEmptyBorder(UIUtil.scaleForGUI(8),
-                          UIUtil.scaleForGUI(isSelected ? 7 : 10),
-                          UIUtil.scaleForGUI(8),
-                          UIUtil.scaleForGUI(10)))));
+        card.setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
+        card.setBorder(Hud.selectableRowBorder(isSelected, 8, 7, 10));
 
         if (value instanceof Formation formation) {
             configureFormation(formation);

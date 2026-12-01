@@ -507,7 +507,7 @@ final class EditorHud {
                   boolean cellHasFocus) {
                 super.getListCellRendererComponent(list, labeler.apply(value), index, isSelected, cellHasFocus);
                 setOpaque(true);
-                setBackground(isSelected ? SURFACE : SURFACE_DEEP);
+                setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
                 setForeground(TEXT);
                 setBorder(BorderFactory.createEmptyBorder(scaleForGUI(3), scaleForGUI(8), scaleForGUI(3),
                       scaleForGUI(8)));

@@ -185,6 +185,9 @@ public class StratConDeploymentWizard extends JDialog {
     // point at the same item.
     private transient Object focusedItem;
     private boolean focusedFromStagedTray;
+    // Every item picked where the focused one is, which Stage or Unstage acts on together. On every page but Primary,
+    // which takes exactly one force, several can be picked on the board; several can always be picked in the tray.
+    private transient List<Object> pickedItems = List.of();
 
     // Budget inputs for the unit pages, gathered from the scenario when its page is loaded.
     private int leadershipSkill;
@@ -334,6 +337,10 @@ public class StratConDeploymentWizard extends JDialog {
         instructionsLabel.setText(getTextAt(RESOURCE_BUNDLE, "deploymentWizard.instructions." + mode.name()));
         closeGuide();
         guideButton.setText("?  " + guideText(guideKey(mode) + ".button").toUpperCase(Locale.ROOT));
+
+        // Only one force can be the primary, so only the other pages let the player pick several at once
+        boardList.setSelectionMode((mode == DeploymentMode.PRIMARY) ? ListSelectionModel.SINGLE_SELECTION :
+                                         ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 
         // The role filter only applies to formation pages; hide it (and drop any stale selection) on the unit pages.
         boolean showRoleFilter = !mode.isUnitTier();
@@ -680,7 +687,8 @@ public class StratConDeploymentWizard extends JDialog {
         String query = searchField.getText().trim().toLowerCase(Locale.ROOT);
         Object roleSelection = roleFilter.getSelectedItem();
         CombatRole roleQuery = (roleSelection instanceof CombatRole role) ? role : null;
-        Object focused = boardList.getSelectedValue();
+        List<Object> picked = boardList.getSelectedValuesList();
+        Object focused = boardLeadItem();
 
         boardModel.clear();
         for (Object item : allItems) {
@@ -698,10 +706,27 @@ public class StratConDeploymentWizard extends JDialog {
             }
         }
 
-        // Keep the focused item selected if it survived the filter, so the dossier does not flicker away mid-search.
-        if ((focused != null) && boardModel.contains(focused)) {
-            boardList.setSelectedValue(focused, true);
+        // Keep the items picked selected if they survived the filter, so the dossier does not flicker away
+        // mid-search. The focused one is picked last, so it stays the one the dossier shows.
+        int[] indices = picked.stream().mapToInt(boardModel::indexOf).filter(index -> index >= 0).toArray();
+        if (indices.length > 0) {
+            boardList.setSelectedIndices(indices);
+            int focusedIndex = (focused == null) ? -1 : boardModel.indexOf(focused);
+            if (focusedIndex >= 0) {
+                boardList.addSelectionInterval(focusedIndex, focusedIndex);
+                boardList.ensureIndexIsVisible(focusedIndex);
+            }
+        } else if ((focusedItem != null) && !focusedFromStagedTray && (pickedItems.size() > 1)) {
+            // Everything picked is hidden now; Stage falls back to the focused item alone, as with a single pick
+            pickedItems = List.of();
+            inspector.setStageButtonStaged(false, 1);
         }
+    }
+
+    /** @return the board item last clicked or reached with the keyboard, if it is selected; otherwise {@code null} */
+    private @Nullable Object boardLeadItem() {
+        int leadIndex = boardList.getLeadSelectionIndex();
+        return ((leadIndex >= 0) && boardList.isSelectedIndex(leadIndex)) ? boardModel.getElementAt(leadIndex) : null;
     }
 
     private static boolean matchesRole(Object item, @Nullable CombatRole roleQuery) {
@@ -730,36 +755,58 @@ public class StratConDeploymentWizard extends JDialog {
 
     // region focus and staging
 
-    /** Focuses the board selection (a candidate to stage), clearing any staged-tray selection. */
+    /**
+     * Focuses the board selection (candidates to stage), clearing any staged-tray selection. The dossier shows the item
+     * last clicked; Stage acts on every item picked.
+     */
     private void focusFromBoard() {
-        Object focused = boardList.getSelectedValue();
-        if (focused == null) {
+        List<Object> picked = boardList.getSelectedValuesList();
+        if (picked.isEmpty()) {
             return;
+        }
+        Object focused = boardLeadItem();
+        if (focused == null) {
+            focused = picked.get(0);
         }
         inspector.clearStagedSelection();
 
         focusedItem = focused;
         focusedFromStagedTray = false;
+        pickedItems = List.copyOf(picked);
         showDossier(focused, mode == DeploymentMode.REINFORCE);
         updateOffBoardOption(focused);
         inspector.setStageButtonEnabled(true);
-        inspector.setStageButtonStaged(false);
+        inspector.setStageButtonStaged(false, pickedItems.size());
     }
 
-    /** Focuses a staged-tray selection (a candidate to unstage), clearing any board selection. Dividers are ignored. */
+    /**
+     * Focuses a staged-tray selection (candidates to unstage), clearing any board selection. Dividers are ignored. The
+     * dossier shows the item last clicked; Unstage acts on every item picked that is not locked.
+     */
     private void focusFromStagedTray() {
-        Object focused = inspector.getSelectedStagedItem();
-        if (focused == null) {
+        List<Object> selected = inspector.getSelectedStagedItems();
+        if (selected.isEmpty()) {
             return;
         }
-        if (focused instanceof DeploymentItemRenderer.SectionHeader) {
+        List<Object> picked = new ArrayList<>();
+        for (Object item : selected) {
+            if (!(item instanceof DeploymentItemRenderer.SectionHeader)) {
+                picked.add(item);
+            }
+        }
+        if (picked.isEmpty()) {
             inspector.clearStagedSelection();
             return;
+        }
+        Object focused = inspector.getLeadStagedItem();
+        if ((focused == null) || (focused instanceof DeploymentItemRenderer.SectionHeader)) {
+            focused = picked.get(0);
         }
         boardList.clearSelection();
 
         focusedItem = focused;
         focusedFromStagedTray = true;
+        pickedItems = List.copyOf(picked);
         // Show the dossier for whatever the item was staged as, regardless of which page is open. Only a newly-staged
         // reinforcement gets the prospective roll/odds/arrival preview; an already-committed force shows its plain
         // formation dossier, since its reinforcement roll is already spent.
@@ -768,9 +815,10 @@ public class StratConDeploymentWizard extends JDialog {
         showDossier(focused, asReinforcement);
         updateOffBoardOption(focused);
         // Forces and units already committed to the scenario are locked: they can only be changed by resetting the
-        // deployment, so the unstage control is disabled for them.
-        inspector.setStageButtonEnabled(isUnlocked(focused));
-        inspector.setStageButtonStaged(true);
+        // deployment, so Unstage passes over them, and is disabled when they are all that is picked.
+        int unlocked = (int) pickedItems.stream().filter(this::isUnlocked).count();
+        inspector.setStageButtonEnabled(unlocked > 0);
+        inspector.setStageButtonStaged(true, Math.max(1, unlocked));
     }
 
     private void showDossier(Object item, boolean asReinforcement) {
@@ -867,17 +915,28 @@ public class StratConDeploymentWizard extends JDialog {
 
         Integer primaryBefore = stagedPrimaryId();
 
+        List<Object> items = pickedItems.isEmpty() ? List.of(focusedItem) : pickedItems;
         if (focusedFromStagedTray) {
-            unstage(focusedItem);
-        } else {
+            for (Object item : items) {
+                if (isUnlocked(item)) {
+                    unstage(item);
+                }
+            }
+        } else if (mode == DeploymentMode.PRIMARY) {
             // Exactly one force may be the primary; any others must be deployed as reinforcements. Staging a new
             // primary force therefore replaces whatever was staged before.
-            if (mode == DeploymentMode.PRIMARY) {
-                stagedPrimaryForces.clear();
+            stagedPrimaryForces.clear();
+            if (!stage(focusedItem)) {
+                return;
             }
-
-            boolean staged = stage(focusedItem);
-            if (!staged) {
+        } else {
+            // In board order; each is checked against the budget the ones before it left, so any that no longer fit
+            // stay on the board
+            boolean isAnyStaged = false;
+            for (Object item : items) {
+                isAnyStaged |= stage(item);
+            }
+            if (!isAnyStaged) {
                 return;
             }
         }
@@ -905,6 +964,7 @@ public class StratConDeploymentWizard extends JDialog {
     private void clearFocus() {
         focusedItem = null;
         focusedFromStagedTray = false;
+        pickedItems = List.of();
         boardList.clearSelection();
         inspector.clearStagedSelection();
         inspector.showEmpty();

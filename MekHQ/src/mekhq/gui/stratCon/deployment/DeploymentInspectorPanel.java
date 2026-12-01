@@ -183,7 +183,7 @@ public class DeploymentInspectorPanel extends JPanel {
         stagedList.setCellRenderer(stagedRenderer);
         stagedList.setBackground(SURFACE_DEEP);
         stagedList.setBorder(null);
-        stagedList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        stagedList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 
         JScrollPane stagedScroll = new JScrollPane(stagedList);
         stagedScroll.setBorder(BorderFactory.createLineBorder(BORDER, UIUtil.scaleForGUI(1)));
@@ -616,13 +616,23 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
-     * Sets the stage button's label to "Stage" or "Unstage" depending on whether the focused force is already staged.
+     * Sets the stage button's label to "Stage" or "Unstage", depending on whether the items picked are already staged,
+     * with how many there are when there are several.
+     *
+     * @param staged {@code true} if the items picked are staged, so the button takes them back
+     * @param count  how many items the button acts on
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public void setStageButtonStaged(boolean staged) {
-        stageButton.setText(getTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage" : "deploymentWizard.stage"));
+    public void setStageButtonStaged(boolean staged, int count) {
+        if (count > 1) {
+            stageButton.setText(getFormattedTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage.many" :
+                                                                          "deploymentWizard.stage.many", count));
+        } else {
+            stageButton.setText(getTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage" :
+                                                                 "deploymentWizard.stage"));
+        }
     }
 
     public void setStageButtonEnabled(boolean enabled) {
@@ -640,14 +650,27 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
-     * @return the item currently selected in the staged tray (a {@link Formation}, a {@link Unit}, or a
-     *       {@link DeploymentItemRenderer.SectionHeader} divider), or {@code null} if nothing is selected
+     * @return the items selected in the staged tray, in tray order: each a {@link Formation}, a {@link Unit}, or a
+     *       {@link DeploymentItemRenderer.SectionHeader} divider; empty if nothing is selected
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public Object getSelectedStagedItem() {
-        return stagedList.getSelectedValue();
+    public List<Object> getSelectedStagedItems() {
+        return stagedList.getSelectedValuesList();
+    }
+
+    /**
+     * @return the item in the staged tray last clicked or reached with the keyboard, if it is selected; otherwise
+     *       {@code null}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable Object getLeadStagedItem() {
+        int leadIndex = stagedList.getLeadSelectionIndex();
+        return ((leadIndex >= 0) && stagedList.isSelectedIndex(leadIndex)) ? stagedModel.getElementAt(leadIndex) :
+                     null;
     }
 
     public void clearStagedSelection() {

@@ -71,6 +71,7 @@ import mekhq.campaign.unit.crewAssignment.AssignmentPlan.StagedAssignment;
 import mekhq.campaign.unit.crewAssignment.AssignmentPlan.StagedTech;
 import mekhq.campaign.unit.crewAssignment.AssignmentPlan.StagedTempCrew;
 import mekhq.campaign.unit.crewAssignment.SeatType;
+import mekhq.gui.baseComponents.hud.Hud;
 import mekhq.gui.baseComponents.hud.HudCheckBox;
 import mekhq.gui.baseComponents.hud.HudLinkList;
 import mekhq.gui.baseComponents.hud.HudToolTip;
@@ -264,14 +265,9 @@ final class CrewRowRenderers {
         }
 
         void paintState(boolean isSelected) {
-            Color background = isSelected ? SURFACE : SURFACE_DEEP;
-            setBackground(background);
+            setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
             // A hairline under every row, and an accent bar on the left of a selected one
-            setBorder(BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-                  BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, scaleForGUI(2), 0, 0, isSelected ? ACCENT : background),
-                        BorderFactory.createEmptyBorder(0, scaleForGUI(8), 0, scaleForGUI(10)))));
+            setBorder(Hud.selectableRowBorder(isSelected, 0, 7, 10));
             checkBox.setSelected(isSelected);
         }
 

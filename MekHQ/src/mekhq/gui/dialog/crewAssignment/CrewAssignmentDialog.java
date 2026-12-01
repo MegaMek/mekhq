@@ -129,8 +129,11 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     private CrewAssignmentPage lastWorkPage = CrewAssignmentPage.ASSIGN;
     /** The units that pass the filters, in the order their cards are listed; the bulk actions work on these. */
     private List<UnitEntry> shownUnits = List.of();
-    /** The people listed while the list is held to a group, in list order, for the seats to take together. */
-    private List<Person> listedGroup = List.of();
+    /**
+     * The people the seats' Assign buttons seat together, in list order: the people selected while there are several,
+     * or, with no one selected, everyone listed while the list is held to the group the dialog was opened for.
+     */
+    private List<Person> seatGroup = List.of();
 
     private final HudModeSelector<CrewAssignmentPage> modeSelector;
     private final JLabel subtitle = new JLabel();
@@ -207,9 +210,9 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
 
     /**
      * Opens the dialog for the location of the given units or people. A single person is opened already selected,
-     * ready to be assigned; several people are opened as the only people listed, so they can be unassigned together,
-     * until the player clears that filter. The units, and the units the people crew, are opened pinned: their cards
-     * come first whatever the filters, until the player unpins them.
+     * ready to be assigned; several people are opened selected, and as the only people listed, so they can be seated
+     * or unassigned together, until the player clears that filter. The units, and the units the people crew, are
+     * opened pinned: their cards come first whatever the filters, until the player unpins them.
      *
      * @param frame    the main window
      * @param campaign the campaign
@@ -258,7 +261,8 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
               this::onPersonRow);
         // A click on a Review row does nothing by itself; its links open the unit or person it names
         reviewPage = new CrewListPage<>(null, text -> {}, new CrewRowRenderers.ReviewRow(plan), REVIEW_ROW_HEIGHT,
-              (item, index, isRange) -> {});
+              (item, index, gesture) -> {});
+        peoplePage.setSelectAllAction(this::selectAllShown);
         peoplePage.setLinkHandler((entry, link) -> openLink(link));
         reviewPage.setLinkHandler((change, link) -> openLink(link));
 
@@ -334,11 +338,10 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
                 peopleHere.add(person);
             }
         }
-        if (peopleHere.size() == 1) {
-            state.selectedPerson = peopleHere.get(0);
-        } else if (!peopleHere.isEmpty()) {
-            // Opened for a group: list only them, assigned or not, so they can be unassigned together. Only one
-            // person is ever selected, so none is, rather than one of the group standing in for the rest
+        state.select(peopleHere);
+        if (peopleHere.size() > 1) {
+            // Opened for a group: list only them, assigned or not, selected together, so they can be seated or
+            // unassigned together
             state.pinnedPeople.addAll(peopleHere);
             state.assignment = state.startingAssignment(state.page);
         }
@@ -711,22 +714,37 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         peoplePage.setRows(shown);
         peoplePage.setCount(getFormattedTextAt(RESOURCE_BUNDLE, isTechsPage() ? "personnel.count.techs" :
                                                                       "personnel.count", shown.size(),
-              (state.selectedPerson == null) ? 0 : 1));
+              state.selectedCount()));
         List<JComponent> links = new ArrayList<>();
-        // Taking the selected person out of their unit and off the units they maintain
-        Person selected = state.selectedPerson;
-        if ((selected != null) && (plan.canUnassign(selected) || !plan.plannedTechUnits(selected).isEmpty())) {
-            JLabel unassign = Hud.link(getTextAt(RESOURCE_BUNDLE, "people.unassign"), this::unassignSelectedPerson);
-            unassign.setToolTipText(getTextAt(RESOURCE_BUNDLE, "people.unassign.toolTipText"));
+        List<Person> shownPeople = shown.stream().map(PersonEntry::person).toList();
+        // Taking the people selected out of their units and off the units they maintain
+        List<Person> selected = state.selectedInListOrder(shownPeople);
+        if (hasAnythingToUnassign(selected, plan)) {
+            JLabel unassign = Hud.link(getTextAt(RESOURCE_BUNDLE, "people.unassign"), () -> unassignPeople(selected));
+            unassign.setToolTipText(getFormattedTextAt(RESOURCE_BUNDLE, "people.unassign.toolTipText",
+                  selected.size()));
             links.add(unassign);
         }
-        if (selected != null) {
+        if ((shownPeople.size() > 1) && !selected.containsAll(shownPeople)) {
+            JLabel selectAll = Hud.link(getTextAt(RESOURCE_BUNDLE, "people.selectAll"), this::selectAllShown);
+            selectAll.setToolTipText(getTextAt(RESOURCE_BUNDLE, "people.selectAll.toolTipText"));
+            links.add(selectAll);
+        }
+        if (!selected.isEmpty()) {
             links.add(Hud.link(getTextAt(RESOURCE_BUNDLE, "people.clear"), this::clearSelection));
         }
+        // The seats' Assign buttons seat the people selected together, or with no one selected, a group opened for;
+        // the Techs page has no seats
+        if (isTechsPage()) {
+            seatGroup = List.of();
+        } else if (state.isGroupSelected()) {
+            seatGroup = selected;
+        } else if (selected.isEmpty() && !state.pinnedPeople.isEmpty()) {
+            seatGroup = shownPeople;
+        } else {
+            seatGroup = List.of();
+        }
         // Taking everyone the filters leave listed out of their units at once, such as a group opened for
-        List<Person> shownPeople = shown.stream().map(PersonEntry::person).toList();
-        // A group opened for can also be seated together; the Techs page has no seats
-        listedGroup = (state.pinnedPeople.isEmpty() || isTechsPage()) ? List.of() : shownPeople;
         if ((shownPeople.size() > 1) && hasAnythingToUnassign(shownPeople, plan)) {
             JLabel unassignListed = Hud.link(getTextAt(RESOURCE_BUNDLE, "people.unassignListed"),
                   () -> unassignPeople(shownPeople));
@@ -963,11 +981,25 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
 
     // region Rows and links
 
-    /** A click selects one person, in place of anyone selected before; a click on the selected person clears it. */
-    private void onPersonRow(PersonEntry entry, int index, boolean isRange) {
-        Person person = entry.person();
-        state.selectedPerson = isSelected(person) ? null : person;
+    /**
+     * A plain click selects one person, in place of anyone selected before, and a click on the only person selected
+     * clears it. A Ctrl-click or Space adds the person to the selection or takes them out of it, and a Shift-click adds
+     * every row from the one last clicked.
+     */
+    private void onPersonRow(PersonEntry entry, int index, SelectionGesture gesture) {
+        state.choosePerson(entry.person(), listedPeople(), gesture);
         refresh();
+    }
+
+    /** Selects everyone listed, as Ctrl+A or the Select all link does. */
+    private void selectAllShown() {
+        state.select(listedPeople());
+        refresh();
+    }
+
+    /** @return the people listed, in list order */
+    private List<Person> listedPeople() {
+        return peoplePage.rows().stream().map(PersonEntry::person).toList();
     }
 
     private void openLink(Object link) {
@@ -1038,10 +1070,8 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         }
         state.page = page;
         if (page == CrewAssignmentPage.TECHS) {
-            // The Techs page lists only techs, so someone else selected on the Assign page is let go
-            if ((state.selectedPerson != null) && !state.selectedPerson.isTech()) {
-                state.selectedPerson = null;
-            }
+            // The Techs page lists only techs, so anyone else selected on the Assign page is let go
+            state.keepSelectedOnly(Person::isTech);
         }
     }
 
@@ -1056,7 +1086,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     @Override
     public void assignToSeat(Unit unit, SeatType seat) {
         AssignmentPlan plan = data.plan();
-        Person person = state.selectedPerson;
+        Person person = state.selectedPerson();
         String seatName = CrewRowRenderers.seatLabel(unit, seat);
         Reason refusal = null;
         if (person != null) {
@@ -1067,7 +1097,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         // The seat is compared as well as the unit, as a second seat on the unit they are already on is refused.
         if ((person != null) && unit.equals(plan.plannedUnitOf(person)) && (seat == plan.plannedSeatOf(person))) {
             // Once seated they are done with, so the selection is cleared for the next person
-            state.selectedPerson = null;
+            state.clearSelection();
             setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.seatStaged", person.getFullTitle(), seatName,
                   unit.getName()), false);
         } else if (refusal != null) {
@@ -1080,25 +1110,27 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     }
 
     @Override
-    public void assignListedToSeat(Unit unit, SeatType seat) {
-        StageResult result = data.plan().fillSeats(listedGroup, List.of(unit), seat);
+    public void assignGroupToSeat(Unit unit, SeatType seat) {
+        StageResult result = data.plan().fillSeats(seatGroup, List.of(unit), seat);
+        // Those seated are done with; the rest stay selected, to be seated somewhere else
+        state.deselect(result.staged().stream().map(StagedAssignment::person).toList());
         reportStaged(result.staged().size(), 0);
         refresh();
     }
 
     @Override
-    public List<Person> listedGroup() {
-        return listedGroup;
+    public List<Person> seatGroup() {
+        return seatGroup;
     }
 
     @Override
     public void assignTech(Unit unit) {
         AssignmentPlan plan = data.plan();
-        Person person = state.selectedPerson;
+        Person person = state.selectedPerson();
         // Once given the unit they are deselected, as someone seated is
         if ((person != null) && person.isTech() && !person.equals(plan.plannedTechOf(unit))
                   && plan.stageTech(person, unit)) {
-            state.selectedPerson = null;
+            state.clearSelection();
             setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.techStaged", person.getFullTitle(),
                   unit.getName()), false);
         } else {
@@ -1189,7 +1221,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         AssignmentPlan plan = data.plan();
         Unit unit = plan.plannedUnitOf(occupant);
         if ((unit != null) && plan.stageReplacement(newcomer, occupant)) {
-            state.selectedPerson = null;
+            state.clearSelection();
             Unit swapUnit = plan.plannedUnitOf(occupant);
             if (swapUnit == null) {
                 setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.replaced", occupant.getFullTitle(),
@@ -1206,7 +1238,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
 
     @Override
     public void clearSelection() {
-        state.selectedPerson = null;
+        state.clearSelection();
         refresh();
     }
 
@@ -1221,12 +1253,6 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     public void chooseTargetTech() {
         state.targetTech = true;
         refresh();
-    }
-
-    /** Takes the selected person out of their unit and off every unit they maintain. */
-    private void unassignSelectedPerson() {
-        Person person = state.selectedPerson;
-        unassignPeople((person == null) ? List.of() : List.of(person));
     }
 
     /** Takes each person out of their unit and off every unit they maintain, as one step of history. */
@@ -1454,7 +1480,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     }
 
     private boolean isSelected(Person person) {
-        return person.equals(state.selectedPerson);
+        return state.isSelected(person);
     }
 
     // endregion Board actions
@@ -1512,7 +1538,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
      */
     private void reload() {
         data = new CrewAssignmentData(campaign, location);
-        state.selectedPerson = null;
+        state.clearSelection();
         state.selectedUnit = null;
         state.targetTech = false;
         state.unitType = null;

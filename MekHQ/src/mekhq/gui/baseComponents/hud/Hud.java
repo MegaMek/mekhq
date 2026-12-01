@@ -44,6 +44,7 @@ import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Locale;
 import javax.swing.*;
+import javax.swing.border.Border;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.JTableHeader;
 
@@ -545,6 +546,33 @@ public final class Hud {
         JPanel column = transparentPanel(null);
         column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
         return column;
+    }
+
+    /**
+     * The border of a row in a list the player selects from: a hairline divider beneath, the {@link HudStyle#ACCENT}
+     * bar down the left edge of the selected row, and padding inside. The bar's width is kept clear on every row, so
+     * the content does not shift when the selection moves. Paint the selected row's background
+     * {@link HudStyle#SELECTED_SURFACE} to go with it.
+     *
+     * @param isSelected      {@code true} for the selected row
+     * @param verticalPadding the padding above and below the content, before GUI scaling
+     * @param leftPadding     the padding between the bar and the content, before GUI scaling
+     * @param rightPadding    the padding right of the content, before GUI scaling
+     *
+     * @return the border
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static Border selectableRowBorder(boolean isSelected, int verticalPadding, int leftPadding,
+          int rightPadding) {
+        return BorderFactory.createCompoundBorder(
+              BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
+              BorderFactory.createCompoundBorder(
+                    BorderFactory.createMatteBorder(0, scaleForGUI(SELECTION_BAR_WIDTH), 0, 0,
+                          isSelected ? ACCENT : translucent(ACCENT, 0)),
+                    BorderFactory.createEmptyBorder(scaleForGUI(verticalPadding), scaleForGUI(leftPadding),
+                          scaleForGUI(verticalPadding), scaleForGUI(rightPadding))));
     }
 
     /**
