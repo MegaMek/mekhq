@@ -34,8 +34,12 @@ package mekhq.campaign.work;
 
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.common.TargetRollModifier;
@@ -45,6 +49,7 @@ import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.personnel.skills.SkillCheck;
+import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.PlanetarySystem;
 
 /**
@@ -71,10 +76,18 @@ public final class PlanetaryAcquisitionModifiers {
         if (system == null) {
             return List.of();
         }
-        boolean isClanItem = acquisition.getTechBase() == TechBase.CLAN;
+        return forSystem(campaign, acquisition, system, campaign.getActiveContractEnemyFactions());
+    }
+
+    private static List<TargetRollModifier> forSystem(Campaign campaign, IAcquisitionWork acquisition,
+          PlanetarySystem system, Set<Faction> contractEnemyFactions) {
         return system.getPrimaryPlanet()
                      .getAcquisitionMods(campaign.getLocalDate(), campaign.getCampaignOptions(),
-                           campaign.getPlayerForce().getFaction(), isClanItem);
+                           campaign.getPlayerForce().getFaction(), contractEnemyFactions, isClanItem(acquisition));
+    }
+
+    private static boolean isClanItem(IAcquisitionWork acquisition) {
+        return acquisition.getTechBase() == TechBase.CLAN;
     }
 
     /**
@@ -88,7 +101,22 @@ public final class PlanetaryAcquisitionModifiers {
      * @return the same check, with the best world's modifiers when they apply
      */
     public static SkillCheck addForSearchArea(Campaign campaign, IAcquisitionWork acquisition, SkillCheck check) {
-        return check.withExternalModifiers(forSearchArea(campaign, acquisition));
+        return addForSearchArea(new SearchAreaCache(campaign), acquisition, check);
+    }
+
+    /**
+     * As {@link #addForSearchArea(Campaign, IAcquisitionWork, SkillCheck)}, reusing the search areas already worked
+     * out in {@code searchAreaCache}.
+     *
+     * @param searchAreaCache the search areas worked out so far
+     * @param acquisition     what is being bought
+     * @param check           the check to show
+     *
+     * @return the same check, with the best world's modifiers when they apply
+     */
+    public static SkillCheck addForSearchArea(SearchAreaCache searchAreaCache, IAcquisitionWork acquisition,
+          SkillCheck check) {
+        return check.withExternalModifiers(searchAreaCache.getModifiers(acquisition));
     }
 
     /**
@@ -104,24 +132,78 @@ public final class PlanetaryAcquisitionModifiers {
      */
     public static TargetRoll addForSearchArea(Campaign campaign, IAcquisitionWork acquisition,
           TargetRoll modifiers) {
+        return addForSearchArea(new SearchAreaCache(campaign), acquisition, modifiers);
+    }
+
+    /**
+     * As {@link #addForSearchArea(Campaign, IAcquisitionWork, TargetRoll)}, reusing the search areas already worked
+     * out in {@code searchAreaCache}.
+     *
+     * @param searchAreaCache the search areas worked out so far
+     * @param acquisition     what is being bought
+     * @param modifiers       the modifiers to show
+     *
+     * @return the same modifiers, with the best world's modifiers when they apply
+     */
+    public static TargetRoll addForSearchArea(SearchAreaCache searchAreaCache, IAcquisitionWork acquisition,
+          TargetRoll modifiers) {
         if (modifiers.needsRoll()) {
-            forSearchArea(campaign, acquisition).forEach(modifiers::addModifier);
+            searchAreaCache.getModifiers(acquisition).forEach(modifiers::addModifier);
         }
         return modifiers;
     }
 
-    private static List<TargetRollModifier> forSearchArea(Campaign campaign, IAcquisitionWork acquisition) {
-        if (!campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_ACQUISITION)) {
-            return List.of();
+    /**
+     * The best world's modifiers for each search area, worked out once and then reused. Finding the worlds in range
+     * and checking each of them is slow, and a screen that shows odds for many items at once would otherwise do it
+     * for every row, though most rows share the same search area.
+     *
+     * <p>The best world depends only on where the search starts and whether the item is Clan tech, so items that share
+     * both share one entry. Entries are dropped when the campaign's day changes. They are not dropped when its
+     * options or contracts change, so a screen should make a new cache whenever it refreshes.</p>
+     */
+    public static final class SearchAreaCache {
+        private final Campaign campaign;
+        private final Map<SearchAreaKey, List<TargetRollModifier>> modifiersBySearchArea = new HashMap<>();
+        private LocalDate cachedDate;
+
+        /**
+         * @param campaign the campaign whose search areas are cached
+         */
+        public SearchAreaCache(Campaign campaign) {
+            this.campaign = campaign;
+            this.cachedDate = campaign.getLocalDate();
         }
-        // an order is searched for around where it is delivered: its base, or the force
-        PlanetarySystem origin = campaign.getPlanetaryAcquisitionOrigin(acquisition);
-        if (origin == null) {
-            LOGGER.trace("[Acquisition] {}: no system to search around, so the shown odds leave out planet modifiers",
-                  acquisition.getAcquisitionName());
-            return List.of();
+
+        /**
+         * @param acquisition what is being bought
+         *
+         * @return the modifiers of the best world in the daily search's range for {@code acquisition}, or none when
+         *       Planetary Acquisition is not in effect or there is no system to search around
+         */
+        List<TargetRollModifier> getModifiers(IAcquisitionWork acquisition) {
+            if (!campaign.isPlanetaryAcquisitionInEffect()) {
+                return List.of();
+            }
+            // an order is searched for around where it is delivered: its base, or the force
+            PlanetarySystem origin = campaign.getPlanetaryAcquisitionOrigin(acquisition);
+            if (origin == null) {
+                LOGGER.trace("[Acquisition] {}: no system to search around, so the shown odds leave out planet "
+                                   + "modifiers", acquisition.getAcquisitionName());
+                return List.of();
+            }
+
+            LocalDate today = campaign.getLocalDate();
+            if (!today.equals(cachedDate)) {
+                modifiersBySearchArea.clear();
+                cachedDate = today;
+            }
+            return modifiersBySearchArea.computeIfAbsent(new SearchAreaKey(origin, isClanItem(acquisition)),
+                  searchArea -> List.copyOf(forBestSystem(campaign, acquisition,
+                        campaign.getPlanetaryAcquisitionSystems(origin))));
         }
-        return forBestSystem(campaign, acquisition, campaign.getPlanetaryAcquisitionSystems(origin));
+
+        private record SearchAreaKey(PlanetarySystem origin, boolean isClanItem) {}
     }
 
     /**
@@ -145,11 +227,12 @@ public final class PlanetaryAcquisitionModifiers {
                   getFormattedTextAt(RESOURCE_BUNDLE, "acquisition.modifier.noInhabitedWorld", maxJumps)));
         }
 
+        Set<Faction> contractEnemyFactions = campaign.getActiveContractEnemyFactions();
         PlanetarySystem bestSystem = null;
         List<TargetRollModifier> bestModifiers = List.of();
         int bestTotal = Integer.MAX_VALUE;
         for (PlanetarySystem system : systems) {
-            List<TargetRollModifier> modifiers = forSystem(campaign, acquisition, system);
+            List<TargetRollModifier> modifiers = forSystem(campaign, acquisition, system, contractEnemyFactions);
             if (findImpossibleModifier(modifiers) != null) {
                 continue;
             }
@@ -164,7 +247,7 @@ public final class PlanetaryAcquisitionModifiers {
         if (bestSystem == null) {
             PlanetarySystem nearestSystem = systems.getFirst();
             TargetRollModifier nearestRefusal = findImpossibleModifier(forSystem(campaign, acquisition,
-                  nearestSystem));
+                  nearestSystem, contractEnemyFactions));
             String reason = (nearestRefusal == null) ? "" : nearestRefusal.getDesc();
             return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
                   getFormattedTextAt(RESOURCE_BUNDLE, "acquisition.modifier.noWorldCanSupply", maxJumps,
@@ -172,8 +255,8 @@ public final class PlanetaryAcquisitionModifiers {
         }
 
         String bestSystemName = bestSystem.getPrintableName(campaign.getLocalDate());
-        LOGGER.trace("[Acquisition] {}: shown odds use {}, the best of {} systems in range",
-              acquisition.getAcquisitionName(), bestSystemName, systems.size());
+        LOGGER.trace("[Acquisition] {} tech: shown odds use {}, the best of {} systems in range",
+              isClanItem(acquisition) ? "Clan" : "non-Clan", bestSystemName, systems.size());
         List<TargetRollModifier> namedModifiers = new ArrayList<>(bestModifiers.size());
         for (TargetRollModifier modifier : bestModifiers) {
             namedModifiers.add(new TargetRollModifier(modifier.value(),
