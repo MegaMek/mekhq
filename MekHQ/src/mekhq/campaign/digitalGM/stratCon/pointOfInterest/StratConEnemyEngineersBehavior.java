@@ -43,6 +43,7 @@ import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityTier;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityFactory;
+import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilitySupply;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
 
@@ -54,7 +55,8 @@ import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
  * one, the formation is ambushed by their escort: winning drives them off, and anything else lets them finish.
  * Engineers left alone until they leave finish too. Finishing leaves an enemy Outpost, of a type picked as for any
  * facility that turns up mid-contract, on their hex, which the player already knows the position of - unless the
- * sector has reached its facility cap by then.</p>
+ * sector has reached its facility cap by then. While supply lines are in use, engineers in a sector where the enemy
+ * has no Supply Depot, Base of Operations or Space Port always build one of those.</p>
  *
  * <p>Driving them off pays no combat bonus.</p>
  *
@@ -123,7 +125,9 @@ public class StratConEnemyEngineersBehavior extends StratConContestedPointOfInte
     }
 
     /**
-     * Replaces the engineers with an enemy Outpost of a random type, at full garrison.
+     * Replaces the engineers with an enemy Outpost of a random type, at full garrison. Where the enemy has no Supply
+     * Depot, Base of Operations or Space Port in the sector, and supply lines are in use, the Outpost is always one of
+     * those, so the enemy's supply there has somewhere to start from.
      *
      * @param pointOfInterest the engineers
      * @param track           the sector they are in
@@ -149,13 +153,23 @@ public class StratConEnemyEngineersBehavior extends StratConContestedPointOfInte
         }
 
         // Made like any other facility that turns up mid-contract, so the contract's profile picks the type and it
-        // rolls traits; only the tier differs, as engineers raise no more than an Outpost.
+        // rolls traits; only the tier differs, as engineers raise no more than an Outpost. Where the enemy has no source
+        // of supply in the sector, they build one instead of a type the profile picks.
         AbstractContract contract = StratConPointOfInterestRules.getContract(track, campaign);
-        StratConFacility facility = (contract == null) ?
-                                          StratConFacilityFactory.getRandomHostileFacility() :
-                                          StratConContractInitializer.createMidContractFacility(campaign,
-                                                contract,
-                                                ForceAlignment.Opposing);
+        StratConFacility facility;
+        if (isSupplySourceNeeded(track, campaign)) {
+            facility = (contract == null) ?
+                             StratConContractInitializer.createRandomSupplySource(ForceAlignment.Opposing) :
+                             StratConContractInitializer.createMidContractSupplySource(campaign,
+                                   contract,
+                                   ForceAlignment.Opposing);
+        } else {
+            facility = (contract == null) ?
+                             StratConFacilityFactory.getRandomHostileFacility() :
+                             StratConContractInitializer.createMidContractFacility(campaign,
+                                   contract,
+                                   ForceAlignment.Opposing);
+        }
         if (facility == null) {
             return null;
         }
@@ -167,5 +181,19 @@ public class StratConEnemyEngineersBehavior extends StratConContestedPointOfInte
 
         addReport(BATTLE, "built.report", pointOfInterest, track, campaign);
         return facility;
+    }
+
+    /**
+     * @param track    the sector the engineers are in
+     * @param campaign the current campaign
+     *
+     * @return {@code true} if supply lines are in use and the enemy holds no Supply Depot, Base of Operations or Space
+     *       Port in the sector, so the engineers build one
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static boolean isSupplySourceNeeded(StratConTrackState track, Campaign campaign) {
+        return StratConFacilitySupply.isSupplyLinesActive(campaign) && !StratConFacilitySupply.hasSource(track, false);
     }
 }
