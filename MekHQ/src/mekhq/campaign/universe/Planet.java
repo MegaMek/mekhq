@@ -900,13 +900,20 @@ public class Planet {
      * <p>A world no one lives in, or one whose tech is Regressed or whose industry or output is F, supplies nothing.
      * The returned impossible modifier says which.</p>
      *
-     * @param when    - a LocalDate object for the campaign to retrieve information from the planet
-     * @param options - the campaign options from which important values need to be determined
+     * <p>The enemies of the force's active contracts count as being at war with it, whatever the faction hints say.
+     * Without this, a mercenary force (which the hints put at war with almost no one) would count every faction that
+     * hires mercenaries as its own, including the one it is fighting.</p>
+     *
+     * @param when                  - a LocalDate object for the campaign to retrieve information from the planet
+     * @param options               - the campaign options from which important values need to be determined
+     * @param faction               the buyer's faction
+     * @param contractEnemyFactions the enemy factions of the buyer's active contracts
+     * @param clanPart              whether the item is Clan tech
      *
      * @return an updated TargetRoll with planet specific mods
      */
     public @Nonnull List<TargetRollModifier> getAcquisitionMods(LocalDate when, CampaignOptions options,
-          Faction faction, boolean clanPart) {
+          Faction faction, Set<Faction> contractEnemyFactions, boolean clanPart) {
         // an abandoned world's data is all X, which would otherwise read as a Regressed world
         if (isEmpty(when)) {
             return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
@@ -924,9 +931,10 @@ public class Planet {
             boolean clanCrossover = true;
             boolean noClansPresent = true;
             for (Faction planetFaction : planetFactions) {
-                boolean isAtWar = RandomFactionGenerator.getInstance()
-                                        .getFactionHints()
-                                        .isAtWarWith(faction, planetFaction, when);
+                boolean isAtWar = contractEnemyFactions.contains(planetFaction) ||
+                                        RandomFactionGenerator.getInstance()
+                                              .getFactionHints()
+                                              .isAtWarWith(faction, planetFaction, when);
                 // a mercenary force buys freely from anyone who hires mercenaries and is not at war with it
                 boolean isMercenaryEmployer = faction.isMercenary() &&
                                                     !isAtWar &&

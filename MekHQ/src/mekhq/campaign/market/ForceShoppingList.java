@@ -261,7 +261,7 @@ public class ForceShoppingList {
 
         if (newWork.getQuantity() > 0) {
             // A new order is not searched for until the next new day, so say where that search will look
-            if (campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_ACQUISITION)) {
+            if (campaign.isPlanetaryAcquisitionInEffect()) {
                 campaign.addReport(ACQUISITIONS, getFormattedTextAt(RESOURCE_BUNDLE,
                       "ForceShoppingList.planetarySearchScheduled.report", newWork.getAcquisitionName(),
                       campaign.getCampaignOptions().get(CampaignOption.MAX_JUMPS_PLANETARY_ACQUISITION)));

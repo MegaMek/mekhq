@@ -85,6 +85,7 @@ class PlanetSupplyRulesTest {
 
     private final Set<Faction> enemies = new HashSet<>();
     private final Set<Faction> allies = new HashSet<>();
+    private final Set<Faction> contractEnemies = new HashSet<>();
     private Faction playerFaction;
 
     @BeforeEach
@@ -164,11 +165,11 @@ class PlanetSupplyRulesTest {
     }
 
     private List<TargetRollModifier> buyIsPart(Planet planet, CampaignOptions options) {
-        return planet.getAcquisitionMods(TODAY, options, playerFaction, false);
+        return planet.getAcquisitionMods(TODAY, options, playerFaction, contractEnemies, false);
     }
 
     private List<TargetRollModifier> buyClanPart(Planet planet, CampaignOptions options) {
-        return planet.getAcquisitionMods(TODAY, options, playerFaction, true);
+        return planet.getAcquisitionMods(TODAY, options, playerFaction, contractEnemies, true);
     }
 
     private static boolean sells(List<TargetRollModifier> modifiers) {
@@ -360,6 +361,41 @@ class PlanetSupplyRulesTest {
         when(enemy.isUsesMercenaries(anyInt())).thenReturn(true);
 
         assertFalse(sells(buyIsPart(workableWorldHeldBy(enemy), options(PlanetaryAcquisitionFactionLimit.SELF))));
+    }
+
+    /**
+     * The faction hints put mercenaries at war with almost no one, so without the contract a mercenary company would
+     * treat the faction it is fighting as its own, simply because that faction hires mercenaries.
+     */
+    @Test
+    void aMercenaryCompanyCannotBuyOnTheWorldsOfItsContractEnemy() {
+        playerFaction = mercenaryCompany();
+        Faction contractEnemy = ownerWith(Relation.NEUTRAL, "ENM");
+        when(contractEnemy.isUsesMercenaries(anyInt())).thenReturn(true);
+        contractEnemies.add(contractEnemy);
+
+        assertEquals(getTextAt(UNIVERSE_BUNDLE, "Planet.acquisition.enemyPlanet"),
+              refusal(buyIsPart(workableWorldHeldBy(contractEnemy), options(PlanetaryAcquisitionFactionLimit.SELF))));
+    }
+
+    @Test
+    void aContractEnemyWorldCountsAsAnEnemyWorldRatherThanANeutralOne() {
+        Faction contractEnemy = ownerWith(Relation.NEUTRAL, "ENM");
+        contractEnemies.add(contractEnemy);
+
+        assertEquals(getTextAt(UNIVERSE_BUNDLE, "Planet.acquisition.enemyPlanet"),
+              refusal(buyIsPart(workableWorldHeldBy(contractEnemy),
+                    options(PlanetaryAcquisitionFactionLimit.NEUTRAL))));
+    }
+
+    @Test
+    void aMercenaryCompanyStillBuysFromItsEmployerWhileFightingSomeoneElse() {
+        playerFaction = mercenaryCompany();
+        Faction employer = ownerWith(Relation.NEUTRAL, "EMP");
+        when(employer.isUsesMercenaries(anyInt())).thenReturn(true);
+        contractEnemies.add(ownerWith(Relation.NEUTRAL, "ENM"));
+
+        assertTrue(sells(buyIsPart(workableWorldHeldBy(employer), options(PlanetaryAcquisitionFactionLimit.SELF))));
     }
 
     // endregion Mercenaries

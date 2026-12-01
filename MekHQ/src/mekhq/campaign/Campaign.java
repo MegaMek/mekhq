@@ -680,6 +680,30 @@ public class Campaign implements ITechManager {
     }
 
     /**
+     * @return {@code true} if orders are searched for on the worlds around where they are delivered. Planetary
+     *       Acquisition has no effect under Automatic acquisitions, where every order simply arrives.
+     */
+    public boolean isPlanetaryAcquisitionInEffect() {
+        return getCampaignOptions().get(CampaignOption.USE_PLANETARY_ACQUISITION) &&
+                     (getCampaignOptions().get(CampaignOption.ACQUISITIONS_TYPE) != AcquisitionsType.AUTOMATIC);
+    }
+
+    /**
+     * @return the enemy factions of the force's active contracts. Planetary Acquisition treats their worlds as enemy
+     *       worlds, whatever the faction hints say.
+     */
+    public Set<Faction> getActiveContractEnemyFactions() {
+        Set<Faction> enemyFactions = new HashSet<>();
+        for (AbstractContract contract : getActiveContracts()) {
+            Faction enemyFaction = contract.getEnemyFaction();
+            if (enemyFaction != null) {
+                enemyFactions.add(enemyFaction);
+            }
+        }
+        return enemyFactions;
+    }
+
+    /**
      * Under Planetary Acquisition an order is searched for around the place it will be delivered to: the base it was
      * ordered for, or else the force.
      *
@@ -2375,9 +2399,12 @@ public class Campaign implements ITechManager {
             }
 
             String personTitle = person.getHyperlinkedFullTitle() + ' ';
-            List<IAcquisitionWork> dueItems = currentList.stream()
-                                                    .filter(shoppingItem -> shoppingItem.getDaysToWait() <= 0)
-                                                    .toList();
+            List<IAcquisitionWork> dueItems = new ArrayList<>();
+            for (IAcquisitionWork shoppingItem : currentList) {
+                if (shoppingItem.getDaysToWait() <= 0) {
+                    dueItems.add(shoppingItem);
+                }
+            }
             Set<IAcquisitionWork> rolledOrRefusedItems = Collections.newSetFromMap(new IdentityHashMap<>());
             boolean hasRunOutOfAttempts = false;
 
@@ -2461,7 +2488,10 @@ public class Campaign implements ITechManager {
 
         // shelved items were impossible or unaffordable anyway, so they stay out of the out-of-reach report
         reportItemsOutOfReach(currentList, outOfReachItems, logisticsPersonnel,
-              shoppingItem -> getPlanetaryAcquisitionSystems(originByItem.get(shoppingItem)));
+              shoppingItem -> {
+                  PlanetarySystem origin = originByItem.get(shoppingItem);
+                  return (origin == null) ? List.of() : systemsByOrigin.get(origin);
+              });
 
         // an item searched for on every world in range failed there, and one with no inhabited world in range has
         // nowhere to be found, so both wait out the period; one nobody finished searching for stays due

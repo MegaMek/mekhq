@@ -45,6 +45,7 @@ import java.util.List;
 import megamek.common.TargetRollModifier;
 import megamek.common.rolls.TargetRoll;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.AcquisitionsType;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.parts.equipment.EquipmentPart;
@@ -54,6 +55,7 @@ import mekhq.campaign.universe.Planet;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.PlanetarySystem.PlanetarySophistication;
 import mekhq.campaign.universe.TestSystems;
+import mekhq.campaign.work.PlanetaryAcquisitionModifiers.SearchAreaCache;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import testUtilities.parts.PartsScenario;
@@ -124,6 +126,40 @@ class PlanetaryAcquisitionModifiersTest {
         assertEquals(modifiersWithoutThePlanet(), shownModifiers());
     }
 
+    /**
+     * Under Automatic acquisitions every order simply arrives, so Planetary Acquisition has no effect and the shown
+     * odds must not say an order is impossible for want of a world in range.
+     */
+    @Test
+    void theShownModifiersIgnoreThePlanetUnderAutomaticAcquisitions() {
+        campaign.getCampaignOptions().set(CampaignOption.ACQUISITIONS_TYPE, AcquisitionsType.AUTOMATIC);
+
+        assertEquals(modifiersWithoutThePlanet(), shownModifiers());
+    }
+
+    private int planetModifiersShownBy(SearchAreaCache searchAreaCache) {
+        return PlanetaryAcquisitionModifiers.addForSearchArea(searchAreaCache, missingLaser,
+              campaign.getAcquisitionModifiers(missingLaser)).getValue() - modifiersWithoutThePlanet();
+    }
+
+    @Test
+    void aSearchAreaCacheReusesTheBestWorldUntilTheDayChanges() {
+        SearchAreaCache searchAreaCache = new SearchAreaCache(campaign);
+        int planetModifiersBefore = planetModifiersShownBy(searchAreaCache);
+
+        for (PlanetarySophistication sophistication : PlanetarySophistication.values()) {
+            campaign.getCampaignOptions().setPlanetTechAcquisitionBonus(PLANET_TECH_PENALTY + 3, sophistication);
+        }
+        assertEquals(planetModifiersBefore, planetModifiersShownBy(searchAreaCache),
+              "The same day, the cache reuses the search area it already worked out");
+        assertEquals(planetModifiersBefore + 3, planetModifiersShownBy(new SearchAreaCache(campaign)),
+              "A new cache works the search area out again");
+
+        campaign.setLocalDate(campaign.getLocalDate().plusDays(1));
+        assertEquals(planetModifiersBefore + 3, planetModifiersShownBy(searchAreaCache),
+              "On a new day, the cache works the search area out again");
+    }
+
     @Test
     void aPurchaseNotTiedToASystemHasNoPlanetModifiers() {
         assertTrue(PlanetaryAcquisitionModifiers.forSystem(campaign, missingLaser, null).isEmpty());
@@ -134,7 +170,7 @@ class PlanetaryAcquisitionModifiersTest {
      */
     private static PlanetarySystem systemWithModifiers(String name, TargetRollModifier... modifiers) {
         Planet planet = mock(Planet.class);
-        when(planet.getAcquisitionMods(any(), any(), any(), anyBoolean())).thenReturn(List.of(modifiers));
+        when(planet.getAcquisitionMods(any(), any(), any(), any(), anyBoolean())).thenReturn(List.of(modifiers));
         PlanetarySystem system = mock(PlanetarySystem.class);
         when(system.getPrimaryPlanet()).thenReturn(planet);
         when(system.getPrintableName(any())).thenReturn(name);
