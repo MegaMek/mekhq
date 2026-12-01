@@ -156,6 +156,34 @@ class AwayFromMainForceTest {
     }
 
     @Test
+    void aStudentHomeSchooledWithTheMainForceIsWithIt() {
+        AcademyCampusLocation homeSchool = new AcademyCampusLocation("Set", "Home School");
+        assertTrue(homeSchool.setParent(campaign.getPlayerForce().getForceDetachment()),
+              "the home school should hang under the detachment");
+
+        assertFalse(LocationUtils.isAwayFromMainForce(homeSchool.getPersonnel(), campaign));
+    }
+
+    @Test
+    void aStudentHomeSchooledAtABaseIsAway() {
+        AcademyCampusLocation homeSchool = new AcademyCampusLocation("Set", "Home School");
+        assertTrue(homeSchool.setParent(base), "the home school should hang under the base");
+
+        assertTrue(LocationUtils.isAwayFromMainForce(homeSchool.getPersonnel(), campaign));
+    }
+
+    @Test
+    void aUnitTravellingBackToTheMainForceIsAway() {
+        GroundTransitLocation wayBack = new GroundTransitLocation(mock(PlanetarySystem.class), 2d);
+        assertTrue(wayBack.setParent(campaign.getPlayerForce().getForceDetachment()),
+              "travel node should attach under the detachment");
+        Unit unit = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        assertTrue(unit.setParent(wayBack), "unit should board the travel node");
+
+        assertTrue(LocationUtils.isAwayFromMainForce(unit, campaign));
+    }
+
+    @Test
     void aUnitWithTheMainForceIsNotHeldBackByItsLocation() {
         String problem = unitWithTheMainForce().checkDeployment();
 
