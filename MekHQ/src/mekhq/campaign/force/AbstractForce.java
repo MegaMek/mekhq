@@ -713,9 +713,14 @@ public abstract class AbstractForce {
 
                 hasAnyUnit = true;
 
+                // Conventional fighters count as aerospace (isAerospace() is true for them), but cannot fly in space
+                if (entity.isConventionalFighter()) {
+                    continue;
+                }
+
                 if (entity.isAerospace()) {
                     hasSpaceCapable = true;
-                } else if (!entity.isConventionalFighter()) {
+                } else {
                     // A single ground unit lifts every restriction, so there is nothing more to learn.
                     return FleetAltitudeCapability.UNRESTRICTED;
                 }
