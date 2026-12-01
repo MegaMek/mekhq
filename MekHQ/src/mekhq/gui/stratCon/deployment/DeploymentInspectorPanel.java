@@ -407,8 +407,9 @@ public class DeploymentInspectorPanel extends JPanel {
 
         Entity entity = unit.getEntity();
         if (entity != null && entity.getCrew() != null) {
+                // Chassis familiarity is left out: it is applied in MegaMek, but showing it here confused players
                 details.append(getFormattedTextAt(RESOURCE_BUNDLE, "deploymentWizard.inspector.crew.skills",
-                      entity.getCrew().getGunnery(), entity.getCrew().getPiloting()));
+                      unit.getCrewGunneryWithoutFamiliarity(), unit.getCrewPilotingWithoutFamiliarity()));
 
                 if (campaign.getCampaignOptions().get(CampaignOption.USE_ADVANCED_SCOUTING)) {
                     appendScoutingSkill(unit, details);
