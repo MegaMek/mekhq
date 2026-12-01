@@ -35,6 +35,7 @@ package mekhq.campaign.parts.missing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import mekhq.campaign.parts.BattleArmorSuit;
+import mekhq.campaign.parts.PartInventory;
 import mekhq.campaign.unit.Unit;
 import org.junit.jupiter.api.Test;
 import testUtilities.parts.PartsScenario;
@@ -76,6 +77,17 @@ class BattleArmorSuitInTransitTest {
 
         assertEquals(1, missingSuit.getReplacementInventory().getSupply());
         assertEquals(0, missingSuit.getReplacementInventory().getTransit());
+    }
+
+    @Test
+    void aSuitOnItsWayIsDueWhenItArrives() {
+        MissingBattleArmorSuit missingSuit = destroyOneSuit(UnitFixture.IS_STANDARD_BATTLE_ARMOR_LASER);
+
+        scenario.getCampaign().getQuartermaster().addPart(missingSuit.getNewPart(), TRANSIT_DAYS, true);
+
+        // The repair line said a suit on its way was due today (issue #11371)
+        PartInventory inventory = missingSuit.getReplacementInventory();
+        assertEquals(TRANSIT_DAYS, inventory.getDaysToFirstArrival());
     }
 
     @Test
