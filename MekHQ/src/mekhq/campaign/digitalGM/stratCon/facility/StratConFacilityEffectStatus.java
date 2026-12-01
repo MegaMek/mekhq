@@ -34,6 +34,7 @@ package mekhq.campaign.digitalGM.stratCon.facility;
 
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
+import static mekhq.utilities.MHQInternationalization.isResourceKeyValid;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -68,6 +69,7 @@ public final class StratConFacilityEffectStatus {
     private static final String STRATCON_BUNDLE = "mekhq.resources.AtBStratCon";
     private static final String MODIFIER_FILE_SUFFIX = ".json";
     private static final String LIST_SEPARATOR = ", ";
+    private static final String MODIFIER_NAME_KEY_PREFIX = "modifier.name.";
 
     private StratConFacilityEffectStatus() {}
 
@@ -533,12 +535,19 @@ public final class StratConFacilityEffectStatus {
     /**
      * @param modifierId a scenario modifier ID, such as {@code AlliedAirSupport.json}
      *
+     * <p>A name that can't be rebuilt from the file name, such as one with an apostrophe, is read from the
+     * {@code modifier.name.} keys in the resource bundle instead.</p>
+     *
      * @return the ID as words, such as {@code Allied Air Support}
      */
     static String describeModifier(String modifierId) {
         String name = modifierId.endsWith(MODIFIER_FILE_SUFFIX) ?
                             modifierId.substring(0, modifierId.length() - MODIFIER_FILE_SUFFIX.length()) :
                             modifierId;
+        String overrideName = getTextAt(RESOURCE_BUNDLE, MODIFIER_NAME_KEY_PREFIX + name);
+        if (isResourceKeyValid(overrideName)) {
+            return overrideName;
+        }
         StringBuilder words = new StringBuilder();
         for (int index = 0; index < name.length(); index++) {
             char character = name.charAt(index);
