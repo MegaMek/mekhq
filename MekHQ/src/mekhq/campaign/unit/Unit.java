@@ -7043,7 +7043,7 @@ public class Unit implements ITechnology, ILocatable {
 
     /**
      * The entity crew's gunnery without the combat chassis familiarity bonus. The entity's crew carries the bonus so
-     * MegaMek uses it, but showing it in the TO&E confused players, so the TO&E shows this instead.
+     * MegaMek uses it, but showing it in the TOE confused players, so the TOE shows this instead.
      *
      * @return the crew's gunnery as MegaMek reports it, less any chassis familiarity bonus
      *
