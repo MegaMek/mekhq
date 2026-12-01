@@ -32,6 +32,7 @@
  */
 package mekhq.campaign.digitalGM.stratCon;
 
+import static mekhq.campaign.enums.DailyReportType.SKILL_CHECKS;
 import static mekhq.campaign.personnel.skills.SkillType.S_SENSOR_OPERATIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1595,9 +1596,10 @@ class StratConRulesManagerTest {
 
     /**
      * Covers how a deployed force scans the hexes around it: scan range, the advanced scouting single roll per scout,
-     * light scouts' extra range, failed rolls, already-revealed hexes, and the early exit when the deployment hex holds
-     * a scenario. Also covers patrols told to Remain Deployed, which scout again instead of returning until their whole
-     * area is scouted.
+     * light scouts' extra range, failed rolls, already-revealed hexes, and the circumstances that stop a formation
+     * scouting at all - a scenario or hostile facility on its hex, a facility action, an engagement, or no scan range -
+     * along with the report saying why. Also covers patrols told to Remain Deployed, which scout again instead of
+     * returning until their whole area is scouted.
      */
     @Nested
     class ScanNeighboringCoords {
@@ -1866,6 +1868,150 @@ class StratConRulesManagerTest {
             scan(mockScout(HEAVY_SCOUT_WEIGHT));
 
             assertEquals(1, revealedCount());
+        }
+
+        // -- Circumstances that stop a formation scouting --
+
+        private StratConFacility hostileFacility() {
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Opposing);
+            return facility;
+        }
+
+        @Test
+        void hostileFacilityOnDeploymentHex_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            doReturn(hostileFacility()).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void alliedFacilityOnDeploymentHex_doesNotStopScanning() throws Exception {
+            setUp(false, 1);
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Allied);
+            doReturn(facility).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(7, revealedCount());
+        }
+
+        @Test
+        void performingFacilityAction_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            doReturn(mock(StratConFacilityOrder.class)).when(track).getFacilityOrder(FORCE_ID);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void engagedInScenario_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            Formation formation = campaign.getPlayerForce().getFormation(FORCE_ID);
+            when(formation.isDeployed()).thenReturn(true);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void advancedScouting_blockedOnArrival_reportsWhy() throws Exception {
+            setUp(true, 2);
+            doReturn(mock(StratConScenario.class)).when(track).getScenario(CENTER);
+            ScoutRecord scout = mockScout(LIGHT_SCOUT_WEIGHT, true);
+            scan(scout);
+
+            verify(campaign).addReport(eq(SKILL_CHECKS), contains("proximity to a combat engagement"));
+            verify(scout.skillCheck(), never()).resolve(anyBoolean(), any());
+        }
+
+        @Test
+        void advancedScouting_blockedWhileAlreadyOnTheHex_reportsNothing() throws Exception {
+            setUp(true, 2);
+            track.assignForce(FORCE_ID, CENTER, LocalDate.of(3050, 1, 1), false);
+            doReturn(mock(StratConScenario.class)).when(track).getScenario(CENTER);
+            scan(mockScout(LIGHT_SCOUT_WEIGHT, true));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), anyString());
+        }
+
+        @Test
+        void standardScouting_blockedOnArrival_reportsNothing() throws Exception {
+            setUp(false, 2);
+            doReturn(hostileFacility()).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), anyString());
+        }
+
+        @Test
+        void advancedScouting_zeroScanRange_reportsWhy() throws Exception {
+            setUp(true, 0);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT, true), mockScout(HEAVY_SCOUT_WEIGHT, true));
+
+            verify(campaign, times(1)).addReport(eq(SKILL_CHECKS), contains("scan range of 0"));
+        }
+
+        @Test
+        void advancedScouting_oneScoutWithReach_reportsNoZeroScanRange() throws Exception {
+            setUp(true, 0);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT, true), mockScout(LIGHT_SCOUT_WEIGHT, true));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), contains("scan range of 0"));
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+              // engagement outranks everything else
+              "true, true, true, true, StratConRulesManager.scoutingBlockedByEngagement",
+              "false, true, true, true, StratConRulesManager.scoutingBlockedByFacilityAction",
+              "false, false, true, true, StratConRulesManager.scoutingBlockedByCombatProximity",
+              "false, false, false, true, StratConRulesManager.scoutingBlockedByFacilityProximity",
+              "false, false, false, false, "
+        })
+        void getBlockedScoutingReportKey_followsPrecedence(boolean isEngagedInScenario,
+              boolean isPerformingFacilityAction, boolean hasScenarioOnHex, boolean hasHostileFacilityOnHex,
+              String expectedKey) {
+            StratConScenario scenario = hasScenarioOnHex ? mock(StratConScenario.class) : null;
+            StratConFacility facility = hasHostileFacilityOnHex ? hostileFacility() : null;
+
+            assertEquals(expectedKey, StratConRulesManager.getBlockedScoutingReportKey(isEngagedInScenario,
+                  isPerformingFacilityAction, scenario, facility));
+        }
+
+        @Test
+        void getBlockedScoutingReportKey_alliedFacilityDoesNotBlock() {
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Allied);
+
+            assertNull(StratConRulesManager.getBlockedScoutingReportKey(false, false, null, facility));
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+              // a heavy scout with no patrol and no track bonus has no reach
+              "50.0, 0, 0, true",
+              // a light scout reaches one hex under Advanced Scouting
+              "35.0, 0, 0, false",
+              // a heavy patrol scout reaches one hex
+              "50.0, 1, 0, false",
+              // a heavy patrol scout jammed down to 0 is reported as jammed instead
+              "50.0, 0, -1, false"
+        })
+        void isFormationOutOfScoutingReach_onlyWhenNoScoutReachesAndNoneIsJammed(double unitWeight,
+              int scanRangeIncrease, int trackScanRangeIncrease, boolean expectedOutOfReach) {
+            List<ScoutRecord> scouts = List.of(new ScoutRecord(mock(Person.class), mock(SkillCheck.class), unitWeight));
+
+            assertEquals(expectedOutOfReach, StratConRulesManager.isFormationOutOfScoutingReach(scouts,
+                  scanRangeIncrease, trackScanRangeIncrease));
+        }
+
+        @Test
+        void isFormationOutOfScoutingReach_noScouts_isFalse() {
+            assertFalse(StratConRulesManager.isFormationOutOfScoutingReach(List.of(), 0, 0));
         }
 
         // -- Remain Deployed patrols --
