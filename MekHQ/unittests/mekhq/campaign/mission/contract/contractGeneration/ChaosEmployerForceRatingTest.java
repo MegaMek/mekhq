@@ -167,8 +167,8 @@ class ChaosEmployerForceRatingTest {
     void resolveEquipmentRisesForClansAndImportance() {
         assertEquals(DragoonRating.DRAGOON_A.getRating(),
               ChaosEmployerForceRating.resolveEquipment(clan(), RENAISSANCE_END_YEAR, ContractImportance.STANDARD));
-        // Clan +2 and CRITICAL +2 pushes past A and clamps at A*.
-        assertEquals(DragoonRating.DRAGOON_ASTAR.getRating(),
+        // Clan +2 and CRITICAL +2 pushes past A and clamps at A; A* is never a contract rating.
+        assertEquals(DragoonRating.DRAGOON_A.getRating(),
               ChaosEmployerForceRating.resolveEquipment(clan(), RENAISSANCE_END_YEAR, ContractImportance.CRITICAL));
     }
 
