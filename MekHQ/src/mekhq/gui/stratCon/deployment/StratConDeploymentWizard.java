@@ -970,6 +970,14 @@ public class StratConDeploymentWizard extends JDialog {
         return true;
     }
     private boolean canStage(Object item) {
+        // Second line of defense behind the locked Primary tab: a scenario whose primary is already committed takes no
+        // second primary. Committing one here would add it straight to the primary list, skipping the reinforcement
+        // cost and rolls.
+        if ((item instanceof Formation) && (mode == DeploymentMode.PRIMARY) && hasCommittedPrimary()) {
+            LOGGER.warn("[Deployment] Refused to stage a second primary force on a scenario with a committed primary");
+            return false;
+        }
+
         if (item instanceof Unit unit) {
             if (mode == DeploymentMode.AUXILIARIES) {
                 return canStageAuxiliary(unit);
@@ -1157,20 +1165,33 @@ public class StratConDeploymentWizard extends JDialog {
     /**
      * Reinforce, Auxiliaries, and Utility only make sense once a primary force is present, so their tabs are locked
      * until a primary is assigned - either already committed on the scenario, or staged in this session.
+     *
+     * <p>Primary is the reverse: a scenario takes exactly one primary force, so once it has been committed the Primary
+     * tab is locked and any further forces must go in through Reinforce, paying its support cost and making its
+     * reinforcement and interception rolls.</p>
      */
     private void updateTabLocks() {
         boolean hasPrimary = hasPrimary();
+        modeSelector.setModeEnabled(DeploymentMode.PRIMARY, !hasCommittedPrimary());
         modeSelector.setModeEnabled(DeploymentMode.REINFORCE, hasPrimary);
         modeSelector.setModeEnabled(DeploymentMode.AUXILIARIES, hasPrimary);
         modeSelector.setModeEnabled(DeploymentMode.UTILITY, hasPrimary);
     }
 
     private boolean hasPrimary() {
-         // When reinforcing an already-committed scenario, its committed primary counts. When assigning a fresh primary
-        // (the Primary page), an unresolved scenario may already carry an auto-assigned primary from generation, so
-        // ignore that and key the lock purely off what the player has staged in the Primary tab this session.
-        boolean committedPrimary = !assignToScenario && (scenario != null) && !scenario.getPrimaryForceIDs().isEmpty();
-        return committedPrimary || !stagedPrimaryForces.isEmpty();
+        return hasCommittedPrimary() || !stagedPrimaryForces.isEmpty();
+    }
+
+    /**
+     * Whether the scenario being managed already has its primary force committed. When reinforcing an
+     * already-committed scenario, its committed primary counts. When assigning a fresh primary (an unresolved
+     * scenario), the scenario may already carry an auto-assigned primary from generation, which is only a suggestion,
+     * so it does not count.
+     *
+     * @return {@code true} if a primary force is already locked in on the scenario
+     */
+    private boolean hasCommittedPrimary() {
+        return !assignToScenario && (scenario != null) && !scenario.getPrimaryForceIDs().isEmpty();
     }
 
     private Integer stagedPrimaryId() {
