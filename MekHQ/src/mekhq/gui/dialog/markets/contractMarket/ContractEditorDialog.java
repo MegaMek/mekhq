@@ -2002,7 +2002,8 @@ public class ContractEditorDialog extends JDialog {
     }
 
     private HudSegmentedControl<DragoonRating> equipmentPicker(int rating) {
-        return segments(DragoonRating.values(), DragoonRating::getLabel, DragoonRating.fromRating(rating));
+        return segments(DragoonRating.contractRatings(), DragoonRating::getLabel,
+              DragoonRating.fromRating(DragoonRating.clampToContractRating(rating)));
     }
 
     /** A force's skill, equipment rating and hide-from-player pill on one line. */
