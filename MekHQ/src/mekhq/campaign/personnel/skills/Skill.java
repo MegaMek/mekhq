@@ -947,7 +947,7 @@ public class Skill {
      * @author Illiani
      * @since 0.50.06
      */
-    public int getExperienceLevel(SkillModifierData skillModifierData) {
+    public int getExperienceLevel(@Nullable SkillModifierData skillModifierData) {
         int totalSkillLevel = getTotalSkillLevel(skillModifierData);
         return type.getExperienceLevel(totalSkillLevel);
     }

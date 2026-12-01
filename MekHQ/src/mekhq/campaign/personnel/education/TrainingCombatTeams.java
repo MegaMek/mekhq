@@ -38,6 +38,7 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.enums.DailyReportType.PERSONNEL;
 import static mekhq.campaign.enums.DailyReportType.SKILL_CHECKS;
 import static mekhq.campaign.personnel.PersonnelOptions.EDGE_TRAINING;
+import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.personnel.skills.SkillType.S_TRAINING;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
@@ -276,24 +277,7 @@ public class TrainingCombatTeams {
                     continue;
                 }
 
-                List<Skill> skillsBeingTrained = new ArrayList<>();
-                for (String commanderSkill : educatorSkills.keySet()) {
-                    Skill traineeSkill = trainee.getSkill(commanderSkill);
-
-                    if (traineeSkill != null) {
-                        SkillType skillType = traineeSkill.getType();
-                        int targetLevel = skillType.getRegularLevel();
-
-                        int traineeExperienceLevel = traineeSkill.getExperienceLevel(null);
-                        if (traineeExperienceLevel >= targetLevel) {
-                            continue;
-                        }
-
-                        if (traineeExperienceLevel < educatorSkills.get(commanderSkill)) {
-                            skillsBeingTrained.add(traineeSkill);
-                        }
-                    }
-                }
+                List<Skill> skillsBeingTrained = getSkillsBeingTrained(trainee, educatorSkills);
 
                 if (educatorSkills.isEmpty() || skillsBeingTrained.isEmpty()) {
                     campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "notLearningAnything.text",
@@ -562,6 +546,43 @@ public class TrainingCombatTeams {
         int baseCostToImprove = trainee.getCostToImprove(skillName, useReasoningXPChanges, targetSkillLevel);
         baseCostToImprove = (int) round(baseCostToImprove * xpCostMultiplier);
         return baseCostToImprove;
+    }
+
+    /**
+     * Collects the trainee's skills that the training formation's curriculum can currently improve.
+     *
+     * <p>A skill qualifies when the trainee has it, its experience level is below Regular, and its experience level
+     * is below the matching value in {@code educatorSkills}. Those values already sit one level below the trainers'
+     * real experience levels, so a trainee must be more than one level behind the trainer.</p>
+     *
+     * @param trainee        the {@link Person} being trained
+     * @param educatorSkills the curriculum, mapping each skill name to the trainers' best experience level in it, after
+     *                       the one-level reduction
+     *
+     * @return the trainee's {@link Skill}s that can be trained this week; empty if none qualify
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static List<Skill> getSkillsBeingTrained(Person trainee, Map<String, Integer> educatorSkills) {
+        List<Skill> skillsBeingTrained = new ArrayList<>();
+        for (Map.Entry<String, Integer> educatorSkill : educatorSkills.entrySet()) {
+            Skill traineeSkill = trainee.getSkill(educatorSkill.getKey());
+            if (traineeSkill == null) {
+                continue;
+            }
+
+            // Training Combat Teams can only train personnel up to Regular
+            int traineeExperienceLevel = traineeSkill.getExperienceLevel(null);
+            if (traineeExperienceLevel >= EXP_REGULAR) {
+                continue;
+            }
+
+            if (traineeExperienceLevel < educatorSkill.getValue()) {
+                skillsBeingTrained.add(traineeSkill);
+            }
+        }
+        return skillsBeingTrained;
     }
 
     /**
