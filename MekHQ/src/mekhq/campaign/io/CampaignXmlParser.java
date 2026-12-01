@@ -98,6 +98,7 @@ import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.campaignOptions.CampaignOptionsUnmarshaller;
+import mekhq.campaign.digitalGM.stratCon.StratConContractInitializer;
 import mekhq.campaign.enums.CampaignTransportType;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.force.CombatTeam;
@@ -2905,6 +2906,9 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         MissionCompletionManager.releaseCompletedContractDeployments(campaign);
         // Has to come after everyone has been reconnected to their location, so nobody is reconnected after removal
         removeDeadPrisoners(campaign);
+        // Sectors saved while supply could still come in by road from beyond the sector may leave a side with
+        // facilities but nowhere on the map for their supply to start from; give each such side a source.
+        StratConContractInitializer.addMissingSupplySourcesOnLoad(campaign);
         LOGGER.info("Load of campaign file complete!");
 
         return campaign;

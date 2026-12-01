@@ -111,6 +111,9 @@ public class StratConTrackState {
     private StratConSupplyNetwork enemySupplyNetwork;
     // whether the player's side was without any source of supply when last checked, so it is warned only once
     private boolean playerSupplyUnsourced;
+    // whether each side with facilities here but no source of supply has been given one; done once per sector, when
+    // its contract is accepted, or on load for a sector from before supply came only from facilities on the map
+    private boolean supplySourcesChecked;
 
     // don't serialize this
     private transient Map<Integer, StratConScenario> backingScenarioMap;
@@ -1044,6 +1047,23 @@ public class StratConTrackState {
 
     public void setPlayerSupplyUnsourced(boolean playerSupplyUnsourced) {
         this.playerSupplyUnsourced = playerSupplyUnsourced;
+    }
+
+    /**
+     * @return {@code true} once each side with facilities in this sector but no source of supply has been given one
+     *       (see {@code StratConContractInitializer#addMissingSupplySources}). This is done once, when the contract is
+     *       accepted, so a side that later loses its last source is not given another. A sector saved before this was
+     *       done has it done when loaded.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isSupplySourcesChecked() {
+        return supplySourcesChecked;
+    }
+
+    public void setSupplySourcesChecked(boolean supplySourcesChecked) {
+        this.supplySourcesChecked = supplySourcesChecked;
     }
 
     /**
