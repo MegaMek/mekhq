@@ -623,7 +623,9 @@ public class PodSpace implements IPartWork {
             PartInventory inventory = missing.getPartInventory(missing.getNewPart());
             if (inventory.getTransit() > 0) {
                 podsWithOneInTransit++;
-                coming.recordArrival(inventory.getDaysToFirstArrival());
+                if (inventory.hasArrivals()) {
+                    coming.recordArrival(inventory.getDaysToFirstArrival());
+                }
             }
             if (inventory.getOrdered() > 0) {
                 podsWithOneOnOrder++;
