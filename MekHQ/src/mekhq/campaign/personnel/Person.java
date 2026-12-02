@@ -320,14 +320,14 @@ public class Person implements ILocatable {
     private Phenotype phenotype;
     private String bloodname;
     /**
-     * The Bloodname House this warrior was bred from. Every trueborn has one; only those who win a
-     * Trial of Bloodright earn the right to carry its name, which is what {@link #bloodname} records.
+     * The Bloodname House this warrior was bred from. Every trueborn has one; only those who win a Trial of Bloodright
+     * earn the right to carry its name, which is what {@link #bloodname} records.
      */
     private String bloodhouse;
 
     /**
-     * How this warrior's genetic legacy is used in their Clan's breeding program. Only a Bloodnamed
-     * trueborn's legacy is ever in use, and the role does not follow from the warrior's own sex.
+     * How this warrior's genetic legacy is used in their Clan's breeding program. Only a Bloodnamed trueborn's legacy
+     * is ever in use, and the role does not follow from the warrior's own sex.
      */
     private GeneticLegacyRole geneticLegacyRole;
     private Faction originFaction;
@@ -747,8 +747,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The Bloodname House this warrior descends from, which every trueborn has whether or not they
-     * have won the right to use its name.
+     * The Bloodname House this warrior descends from, which every trueborn has whether or not they have won the right
+     * to use its name.
      *
      * <p>Unlike {@link #getBloodname()} this does not form part of the warrior's name. A warrior of the
      * Ward House is not called Ward until they win a Trial of Bloodright.</p>
@@ -771,8 +771,7 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @param geneticLegacyRole the role to record; {@code null} is stored as
-     *                          {@link GeneticLegacyRole#NONE}
+     * @param geneticLegacyRole the role to record; {@code null} is stored as {@link GeneticLegacyRole#NONE}
      */
     public void setGeneticLegacyRole(final @Nullable GeneticLegacyRole geneticLegacyRole) {
         this.geneticLegacyRole = (geneticLegacyRole == null) ? GeneticLegacyRole.NONE : geneticLegacyRole;
@@ -847,9 +846,15 @@ public class Person implements ILocatable {
                 setLastRankChangeDate(null);
                 if (log) {
                     if (isPrisoner) {
-                        ServiceLogger.madePrisoner(this, campaign.getLocalDate(), campaign.getPlayerForce().getName(), "");
+                        ServiceLogger.madePrisoner(this,
+                              campaign.getLocalDate(),
+                              campaign.getPlayerForce().getName(),
+                              "");
                     } else {
-                        ServiceLogger.madeBondsman(this, campaign.getLocalDate(), campaign.getPlayerForce().getName(), "");
+                        ServiceLogger.madeBondsman(this,
+                              campaign.getLocalDate(),
+                              campaign.getPlayerForce().getName(),
+                              "");
                     }
                 }
                 break;
@@ -1365,8 +1370,8 @@ public class Person implements ILocatable {
      * belongs to rather than at the end, so a Mek Tech with a secondary profession reads
      * {@code Mek Tech (Myomer)/Medic}.
      *
-     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an empty
-     *                             string if there is none
+     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an
+     *                             empty string if there is none
      *
      * @return the role description with the suffix following the technician profession
      *
@@ -1388,8 +1393,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The senior posts this person holds, abbreviated for display alongside their name - "CMO", "HT",
-     * "CA". A person may hold more than one, in which case they are comma separated.
+     * The senior posts this person holds, abbreviated for display alongside their name - "CMO", "HT", "CA". A person
+     * may hold more than one, in which case they are comma separated.
      *
      * @return the abbreviations, or an empty string if this person holds no senior post
      */
@@ -1400,9 +1405,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The senior posts this person holds, written out in full - "Chief Medical Officer", "Head
-     * Technician", "Chief Administrator". A person may hold more than one, in which case they are
-     * comma separated.
+     * The senior posts this person holds, written out in full - "Chief Medical Officer", "Head Technician", "Chief
+     * Administrator". A person may hold more than one, in which case they are comma separated.
      *
      * @return the post names, or an empty string if this person holds no senior post
      */
@@ -1413,8 +1417,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Joins the resource strings for whichever senior posts this person holds, in a fixed order so the
-     * display does not reorder itself between refreshes.
+     * Joins the resource strings for whichever senior posts this person holds, in a fixed order so the display does not
+     * reorder itself between refreshes.
      *
      * @param chiefMedicalOfficerKey resource key used when this person is the chief medical officer
      * @param headTechnicianKey      resource key used when this person is the head technician
@@ -1441,8 +1445,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The department head title for this person, built from the department their primary role names -
-     * a Mek Tech becomes "Head Mek Tech".
+     * The department head title for this person, built from the department their primary role names - a Mek Tech
+     * becomes "Head Mek Tech".
      *
      * @return the derived title, or an empty string if this person heads no department
      */
@@ -1505,8 +1509,8 @@ public class Person implements ILocatable {
      * technician profession it applies to - the primary role if that is a tech role, otherwise the secondary role.
      *
      * @param today                the current in-campaign date
-     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an empty
-     *                             string if there is none
+     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an
+     *                             empty string if there is none
      *
      * @return the formatted role description
      *
@@ -1819,7 +1823,10 @@ public class Person implements ILocatable {
                     ServiceLogger.returnedFromLeave(this, campaign.getLocalDate());
                 } else if (getStatus().isStudent()) {
                     campaign.addReport(PERSONNEL, String.format(resources.getString("returnedFromEducation.report"),
-                          getHyperlinkedFullTitle(), getEduAcademyName(), getEduAcademyNameInSet(), getEduAcademyFaction()));
+                          getHyperlinkedFullTitle(),
+                          getEduAcademyName(),
+                          getEduAcademyNameInSet(),
+                          getEduAcademyFaction()));
                     ServiceLogger.returnedFromEducation(this, campaign.getLocalDate());
                 } else if (getStatus().isMissing()) {
                     campaign.addReport(PERSONNEL, String.format(resources.getString("returnedFromMissing.report"),
@@ -2071,8 +2078,8 @@ public class Person implements ILocatable {
      * their lethal wounds if successful.
      *
      * <p>This is called automatically by {@link #changeStatus(Campaign, LocalDate, PersonnelStatus)}. Call it
-     * directly only when death has to be announced before the status is changed; in that case, if it fails, change
-     * the status with {@code canCheatDeath} set to {@code false} so a second attempt is not made.</p>
+     * directly only when death has to be announced before the status is changed; in that case, if it fails, change the
+     * status with {@code canCheatDeath} set to {@code false} so a second attempt is not made.</p>
      *
      * @param campaign     the current campaign
      * @param causeOfDeath the {@link PersonnelStatus} the person is about to die with
@@ -2101,7 +2108,7 @@ public class Person implements ILocatable {
 
             String report = getFormattedTextAt(RESOURCE_BUNDLE, "twistOfFate.escapedDeath",
                   getHyperlinkedFullTitle(),
-                  getAmazingColor(),
+                  spanOpeningWithCustomColor(getAmazingColor()),
                   CLOSING_SPAN_TAG,
                   choiceEnumeration);
 
@@ -2120,8 +2127,8 @@ public class Person implements ILocatable {
      * Determines whether this person could survive a death of the given cause through Twist of Fate.
      *
      * <p>Voluntary deaths, deaths of people who are already dead, have left the unit, or are prisoners cannot be
-     * averted. Nor can deaths where the person's unhealable (permanent) injuries would still be lethal on their
-     * own; in that case no Edge is spent.</p>
+     * averted. Nor can deaths where the person's unhealable (permanent) injuries would still be lethal on their own; in
+     * that case no Edge is spent.</p>
      *
      * @param causeOfDeath the {@link PersonnelStatus} the person is about to die with
      *
@@ -2157,8 +2164,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Heals this person's lethal wounds after they have cheated death, so that they are no longer dead by the
-     * standards of any death check.
+     * Heals this person's lethal wounds after they have cheated death, so that they are no longer dead by the standards
+     * of any death check.
      *
      * <p>Also used when a person has already cheated death, but further injuries were applied afterward (for
      * example, combat hits being converted into injuries under Advanced Medical once the scenario is resolved).</p>
@@ -2227,8 +2234,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Reduces this person's hits so that, combined with their injuries, they are below the death threshold. Hits
-     * are healed before injuries, so that no injury is healed when healing hits alone would suffice.
+     * Reduces this person's hits so that, combined with their injuries, they are below the death threshold. Hits are
+     * healed before injuries, so that no injury is healed when healing hits alone would suffice.
      */
     private boolean healExcessHits(Campaign campaign) {
         int injurySeverity = getTotalInjurySeverity() - hits;
@@ -3796,9 +3803,9 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Whether this person heads the department their primary role names - the head Mek Tech, the head
-     * logistics administrator, and so on. Which department is not stored: it is whichever their primary
-     * role identifies, so the two can never disagree.
+     * Whether this person heads the department their primary role names - the head Mek Tech, the head logistics
+     * administrator, and so on. Which department is not stored: it is whichever their primary role identifies, so the
+     * two can never disagree.
      *
      * @return {@code true} if this person heads their department
      */
@@ -5559,7 +5566,9 @@ public class Person implements ILocatable {
     /** Use {@link #getSalary(CampaignOptions, boolean, LocalDate)} instead */
     @Deprecated(since = "0.51.01")
     public Money getSalary(final Campaign campaign) {
-        return getSalary(campaign.getCampaignOptions(), campaign.getPlayerForce().isClanForce(), campaign.getLocalDate());
+        return getSalary(campaign.getCampaignOptions(),
+              campaign.getPlayerForce().isClanForce(),
+              campaign.getLocalDate());
     }
 
     /**
@@ -6206,12 +6215,12 @@ public class Person implements ILocatable {
     /**
      * Retrieves the skills associated with the character's profession. The skills returned depend on whether the
      * personnel's primary or secondary role is being queried and may also vary based on the campaign's configuration
-     * settings, such as whether artillery skills are enabled. When artillery is enabled, the better of the
-     * profession's gunnery skill and Artillery is used in place of the gunnery skill.
+     * settings, such as whether artillery skills are enabled. When artillery is enabled, the better of the profession's
+     * gunnery skill and Artillery is used in place of the gunnery skill.
      *
-     * @param campaignOptions  the current {@link CampaignOptions}
-     * @param secondary a boolean indicating whether to retrieve skills for the secondary ({@code true}) or primary
-     *                  ({@code false}) profession of the character
+     * @param campaignOptions the current {@link CampaignOptions}
+     * @param secondary       a boolean indicating whether to retrieve skills for the secondary ({@code true}) or
+     *                        primary ({@code false}) profession of the character
      *
      * @return a {@link List} of skill identifiers ({@link String}) associated with the personnel's role, possibly
      *       modified by campaign settings
@@ -6516,11 +6525,11 @@ public class Person implements ILocatable {
      * with those subtypes, then adds to the result only those skills that the object is known to have (i.e., those for
      * which {@code hasSkill(skillName)} returns true).</p>
      *
-     * @param skillSubTypes the list of {@link SkillSubType} to use for filtering skills
-     *
-     * @return a {@link List} of skill names that are both of the specified subtypes and known to the object
+     * @param skillSubTypes            the list of {@link SkillSubType} to use for filtering skills
      * @param treatAllTechSkillsAsTech Whether to treat all tech skills as tech skills, instead of their individual
      *                                 classifications
+     *
+     * @return a {@link List} of skill names that are both of the specified subtypes and known to the object
      *
      * @author Illiani
      * @since 0.50.06
@@ -6717,9 +6726,9 @@ public class Person implements ILocatable {
     }
 
     /**
-     * <51.01 compatibility handler. Converts the retired Natural Aptitude SPAs into per-skill Natural Aptitudes, free of
-     * charge: the Gunnery SPA gives an aptitude in every Combat Gunnery skill the person has, and the Piloting SPA in
-     * every Combat Piloting skill. If the person has no such skill, the SPA can't be converted and is flagged so the
+     * <51.01 compatibility handler. Converts the retired Natural Aptitude SPAs into per-skill Natural Aptitudes, free
+     * of charge: the Gunnery SPA gives an aptitude in every Combat Gunnery skill the person has, and the Piloting SPA
+     * in every Combat Piloting skill. If the person has no such skill, the SPA can't be converted and is flagged so the
      * player can be told; see {@link #reportUnresolvedLegacyNaturalAptitudes(Campaign)}.
      *
      * @param hasLegacyNaturalAptitudeGunnery  whether the person had the retired Gunnery SPA
@@ -6763,8 +6772,8 @@ public class Person implements ILocatable {
 
     /**
      * pre-51.01 compatibility handler. Tells the player, with an important report, about any retired Natural Aptitude
-     * SPA this person had that couldn't be converted, so they can give the person a Natural Aptitude by hand. Each
-     * is only reported once.
+     * SPA this person had that couldn't be converted, so they can give the person a Natural Aptitude by hand. Each is
+     * only reported once.
      *
      * @param campaign the campaign to report to
      *
@@ -6931,8 +6940,8 @@ public class Person implements ILocatable {
      * Every implant this person carries, across the groups that hold them.
      *
      * <p>The Manei Domini implants and enhanced imaging sit in separate option groups but are one
-     * thing to a reader and to the save file alike, so they are gathered here rather than at each of
-     * the two call sites that would otherwise have to remember both.</p>
+     * thing to a reader and to the save file alike, so they are gathered here rather than at each of the two call sites
+     * that would otherwise have to remember both.</p>
      *
      * @return the implants as a delimited list, empty if this person carries none
      */
@@ -7476,8 +7485,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @return the id of the unit this person was crewing when they went off active duty, or {@code null} if there
-     *       is none to return to
+     * @return the id of the unit this person was crewing when they went off active duty, or {@code null} if there is
+     *       none to return to
      *
      * @author Illiani
      * @since 0.51.01
@@ -7487,8 +7496,7 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @return the crew seat this person held in their last assigned unit, or {@code null} if there is none to return
-     *       to
+     * @return the crew seat this person held in their last assigned unit, or {@code null} if there is none to return to
      *
      * @author Illiani
      * @since 0.51.01
@@ -7523,8 +7531,7 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Remembers the unit and seat this person is crewing, so they can return to it when they come back to active
-     * duty.
+     * Remembers the unit and seat this person is crewing, so they can return to it when they come back to active duty.
      *
      * @param currentUnit the unit this person is about to be removed from
      *
@@ -8489,8 +8496,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The kit this person is meant to carry in their secondary slot but has not yet been issued; {@code null} once
-     * they have it or were never waiting on one.
+     * The kit this person is meant to carry in their secondary slot but has not yet been issued; {@code null} once they
+     * have it or were never waiting on one.
      *
      * @return the internal name of the awaited secondary-slot kit, or {@code null}
      *
@@ -10412,7 +10419,8 @@ public class Person implements ILocatable {
             // The berserker hurts themselves
             victims.add(this);
 
-            boolean isUseAltAdvancedMedical = campaign.getCampaignOptions().get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL);
+            boolean isUseAltAdvancedMedical = campaign.getCampaignOptions()
+                                                    .get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL);
             for (Person victim : victims) {
                 if (useAdvancedMedical) {
                     if (isUseAltAdvancedMedical) {

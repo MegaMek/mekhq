@@ -63,7 +63,9 @@ import megamek.client.ui.enums.DialogResult;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.CampaignNewDayManager;
+import mekhq.campaign.FixedLocation;
 import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
@@ -73,7 +75,6 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Detachment;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
-import mekhq.campaign.location.IPlace;
 import mekhq.campaign.market.personnelMarket.markets.NewPersonnelMarket;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ShellContract;
@@ -91,6 +92,7 @@ import mekhq.campaign.randomEvents.prisoners.PrisonerMissionEndEvent;
 import mekhq.campaign.reputation.chaosReputation.ChaosReputation;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.Faction;
+import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.factionStanding.FactionStandings;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogNotification;
@@ -520,7 +522,8 @@ public class MissionCompletionManagerTest {
             Campaign campaign = mock(Campaign.class);
             PlayerForce playerForce = mock(PlayerForce.class);
             ForceHumanResources humanResources = mock(ForceHumanResources.class);
-            Detachment mainForce = mock(Detachment.class);
+            Detachment mainForce = new Detachment();
+            PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
             when(campaign.getPlayerForce()).thenReturn(playerForce);
             when(playerForce.getHumanResources()).thenReturn(humanResources);
             when(playerForce.getForceDetachment()).thenReturn(mainForce);
@@ -528,8 +531,8 @@ public class MissionCompletionManagerTest {
 
             Person present = mock(Person.class);
             Person atABase = mock(Person.class);
-            when(present.getPlace()).thenReturn(mainForce);
-            when(atABase.getPlace()).thenReturn(mock(IPlace.class));
+            when(present.getLocationNode()).thenReturn(mainForce.getPersonnel().getLocationNode());
+            when(atABase.getLocationNode()).thenReturn(base.getBasePersonnel().getLocationNode());
             when(humanResources.getActivePersonnel(false, false)).thenReturn(List.of(present, atABase));
 
             MissionCompletionManager.awardMissionExperience(campaign, campaignOptions, mission, MissionStatus.SUCCESS);

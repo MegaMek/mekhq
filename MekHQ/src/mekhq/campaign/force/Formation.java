@@ -322,8 +322,8 @@ public class Formation {
                   "SupportCarrierDeployment.stayHome.report", stayedHome, getName()));
         }
         if (stayedAway > 0) {
-            LOGGER.info("[Location] Assigned {} to scenario {}: {} unit(s) away from the main force stay behind",
-                  getName(), scenarioId, stayedAway);
+            LOGGER.info("[Location] Assigned formation {} to scenario {}: {} unit(s) away from the main force stay "
+                  + "behind", getId(), scenarioId, stayedAway);
             campaign.addReport(DailyReportType.BATTLE, getFormattedTextAt("mekhq.resources.Campaign",
                   "Formation.awayUnitsStayBehind.report", stayedAway, getName()));
         }

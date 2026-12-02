@@ -41,18 +41,29 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import java.util.HashMap;
+import java.util.Set;
 import java.util.Vector;
 
+import mekhq.MHQConstants;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.FixedLocation;
 import mekhq.campaign.GroundTransitLocation;
+import mekhq.campaign.ResolveScenarioTracker;
 import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConPlayType;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.Scenario;
+import mekhq.campaign.mission.scenarios.ScenarioDeploymentLimit;
+import mekhq.campaign.mission.scenarios.ScenarioDeploymentLimit.CountType;
+import mekhq.campaign.mission.scenarios.ScenarioDeploymentLimit.QuantityType;
+import mekhq.campaign.mission.scenarios.ScenarioObjective;
+import mekhq.campaign.mission.scenarios.ScenarioObjectiveProcessor;
 import mekhq.campaign.mission.utilities.MissionCompletionManager;
 import mekhq.campaign.parts.meks.MekSensor;
 import mekhq.campaign.parts.missing.MissingPart;
@@ -142,6 +153,34 @@ class AwayFromMainForceTest {
 
         assertFalse(LocationUtils.isAwayFromMainForce(unplacedSpare, campaign));
         assertFalse(LocationUtils.isOnTheWay(unplacedSpare));
+    }
+
+    @Test
+    void aStudentHomeSchooledWithTheMainForceIsWithIt() {
+        AcademyCampusLocation homeSchool = new AcademyCampusLocation("Set", "Home School");
+        assertTrue(homeSchool.setParent(campaign.getPlayerForce().getForceDetachment()),
+              "the home school should hang under the detachment");
+
+        assertFalse(LocationUtils.isAwayFromMainForce(homeSchool.getPersonnel(), campaign));
+    }
+
+    @Test
+    void aStudentHomeSchooledAtABaseIsAway() {
+        AcademyCampusLocation homeSchool = new AcademyCampusLocation("Set", "Home School");
+        assertTrue(homeSchool.setParent(base), "the home school should hang under the base");
+
+        assertTrue(LocationUtils.isAwayFromMainForce(homeSchool.getPersonnel(), campaign));
+    }
+
+    @Test
+    void aUnitTravellingBackToTheMainForceIsAway() {
+        GroundTransitLocation wayBack = new GroundTransitLocation(mock(PlanetarySystem.class), 2d);
+        assertTrue(wayBack.setParent(campaign.getPlayerForce().getForceDetachment()),
+              "travel node should attach under the detachment");
+        Unit unit = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        assertTrue(unit.setParent(wayBack), "unit should board the travel node");
+
+        assertTrue(LocationUtils.isAwayFromMainForce(unit, campaign));
     }
 
     @Test
@@ -270,6 +309,72 @@ class AwayFromMainForceTest {
         MissionCompletionManager.releaseCompletedContractDeployments(campaign);
 
         assertEquals(NO_ASSIGNED_SCENARIO, atTheBase.getScenarioId());
+    }
+
+    @Test
+    void cleanupOnLoadUndeploysUnitsAtABaseFromAScenarioStillBeingFought() {
+        Scenario battle = new Scenario("Battle");
+        campaign.addScenario(battle, mock(AbstractContract.class), true);
+        Unit withTheForce = unitWithTheMainForce();
+        Unit atTheBase = unitAtTheBase();
+        for (Unit unit : new Unit[] { withTheForce, atTheBase }) {
+            battle.addUnit(unit.getId());
+            unit.setScenarioId(battle.getId());
+        }
+
+        MissionCompletionManager.releaseCompletedContractDeployments(campaign);
+
+        assertEquals(NO_ASSIGNED_SCENARIO, atTheBase.getScenarioId(), "an older save's unit at a base is undeployed");
+        assertFalse(battle.containsPlayerUnit(atTheBase.getId()));
+        assertEquals(battle.getId(), withTheForce.getScenarioId(), "the unit with the main force stays deployed");
+        assertTrue(battle.containsPlayerUnit(withTheForce.getId()));
+    }
+
+    @Test
+    void aDeploymentLimitCountsOnlyUnitsWithTheMainForce() {
+        ScenarioDeploymentLimit limit = new ScenarioDeploymentLimit();
+        limit.setCountType(CountType.UNIT);
+        limit.setQuantityType(QuantityType.ABSOLUTE);
+        limit.setQuantityLimit(1);
+        Scenario battle = new Scenario("Battle");
+        battle.setDeploymentLimit(limit);
+        Formation lance = new Formation("Lance");
+        lance.addUnit(unitWithTheMainForce().getId());
+        lance.addUnit(unitAtTheBase().getId());
+        Vector<Formation> formations = new Vector<>();
+        formations.add(lance);
+
+        assertEquals(1, limit.getForceQuantity(lance, campaign));
+        assertTrue(battle.canDeployForces(formations, campaign), "only one unit would deploy, which fits the limit");
+    }
+
+    @Test
+    void objectivesLeaveOutUnitsThatStayedBehind() {
+        Unit withTheForce = unitWithTheMainForce();
+        Unit atTheBase = unitAtTheBase();
+        assertNotEquals(withTheForce.getEntity().getExternalIdAsString(), atTheBase.getEntity().getExternalIdAsString());
+        Formation lance = registeredLance();
+        lance.addUnit(withTheForce.getId());
+        lance.addUnit(atTheBase.getId());
+        Scenario battle = new Scenario("Battle");
+        battle.addForces(lance.getId());
+        ScenarioObjective everyoneDeployed = new ScenarioObjective();
+        everyoneDeployed.addForce(MHQConstants.EGO_OBJECTIVE_NAME);
+        ScenarioObjective theLance = new ScenarioObjective();
+        theLance.addForce(lance.getName());
+        battle.getScenarioObjectives().add(everyoneDeployed);
+        battle.getScenarioObjectives().add(theLance);
+        ResolveScenarioTracker tracker = mock(ResolveScenarioTracker.class);
+        when(tracker.getScenario()).thenReturn(battle);
+        when(tracker.getCampaign()).thenReturn(campaign);
+        when(tracker.getAllInvolvedUnits()).thenReturn(new HashMap<>());
+        ScenarioObjectiveProcessor processor = new ScenarioObjectiveProcessor();
+
+        processor.evaluateScenarioObjectives(tracker);
+
+        Set<String> expected = Set.of(withTheForce.getEntity().getExternalIdAsString());
+        assertEquals(expected, processor.getPotentialObjectiveUnits().get(everyoneDeployed));
+        assertEquals(expected, processor.getPotentialObjectiveUnits().get(theLance));
     }
 
     private Formation registeredLance() {

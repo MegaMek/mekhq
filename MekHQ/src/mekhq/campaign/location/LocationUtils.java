@@ -237,7 +237,8 @@ public final class LocationUtils {
      * Returns {@code true} if the item is somewhere other than with the main force: at a base, at an academy campus,
      * or on its way somewhere, including on its way back to the main force.
      *
-     * <p>An item with no place at all predates locations, and counts as being with the main force.</p>
+     * <p>An item with no place at all predates locations, and counts as being with the main force. So does a student
+     * home-schooled with the main force, whose campus hangs under its detachment (see {@link #findEffectivePlace}).</p>
      *
      * @param item     the item to inspect
      * @param campaign the campaign whose main force to compare against
@@ -248,7 +249,11 @@ public final class LocationUtils {
         if (item == null) {
             return false;
         }
-        IPlace place = item.getPlace();
+        // A travel node under the detachment resolves to the detachment, so travelling is checked on its own
+        if (isOnTheWay(item)) {
+            return true;
+        }
+        IPlace place = findEffectivePlace(item);
         if (place == null) {
             return false;
         }

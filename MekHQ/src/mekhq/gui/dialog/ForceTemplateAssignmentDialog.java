@@ -249,16 +249,20 @@ public class ForceTemplateAssignmentDialog extends JDialog {
         SupportCarrierDeploymentDialogs.showStayingHome(campaignGUI.getCampaign(), List.of(formation),
               currentScenario);
         for (UUID uid : formation.getAllUnits(true)) {
-            Unit u = campaignGUI.getCampaign().getUnit(uid);
+            Unit unit = campaignGUI.getCampaign().getUnit(uid);
+            if (unit == null) {
+                continue;
+            }
             // Carriers were left home by setScenarioId above, and so were units away from the main force; do not
             // assign them here either.
-            if ((null != u) && !SupportCarrierDeployment.staysHome(u, currentScenario)
-                      && !LocationUtils.isAwayFromMainForce(u, campaignGUI.getCampaign())) {
-                u.setScenarioId(currentScenario.getId());
+            boolean isCarrierStayingHome = SupportCarrierDeployment.staysHome(unit, currentScenario);
+            boolean isAwayFromMainForce = LocationUtils.isAwayFromMainForce(unit, campaignGUI.getCampaign());
+            if (!isCarrierStayingHome && !isAwayFromMainForce) {
+                unit.setScenarioId(currentScenario.getId());
                 // If your force includes transports with units assigned,
                 // prompt the player to also deploy any units transported by this one
-                if (u.hasShipTransportedUnits()) {
-                    deployTransportedUnitsDialog(u);
+                if (unit.hasShipTransportedUnits()) {
+                    deployTransportedUnitsDialog(unit);
                 }
             }
         }
