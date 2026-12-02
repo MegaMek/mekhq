@@ -247,7 +247,7 @@ class StratConFacilityEffectStatusTest {
               knownStation.getDisplayableName(),
               "-1")
                                + ", "
-                               + getFormattedTextAt(RESOURCE_BUNDLE, "sector.source.unknown", "-1");
+                               + getFormattedTextAt(RESOURCE_BUNDLE, "sector.source.unknown", "-1", 1);
         assertTrue(lines.contains(getFormattedTextAt(RESOURCE_BUNDLE, "sector.scanRange", "-2", sources)),
               lines.toString());
         assertTrue(lines.contains(getFormattedTextAt(RESOURCE_BUNDLE, "sector.scanRadius", 0, 0)));
