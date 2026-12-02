@@ -164,14 +164,16 @@ class OracleActionsTest {
     void rerollingReplacesTheLogOfTheRolledOverPrompts() {
         PlotThread thread = actions.createThread("Hunt", PlotThreadLength.SHORT);
         actions.revealNextStep(thread);
-        String revealText = roleplay.getOracleLog().get(1).getText();
+        String revealHeading = roleplay.getOracleLog().get(1).getText().lines().findFirst().orElseThrow();
 
         assertNotNull(actions.rerollLatestStep(thread));
         assertNotNull(actions.rerollLatestStep(thread));
 
         List<JournalEntry> log = roleplay.getOracleLog();
         assertEquals(2, log.size(), "created, and the reveal with its latest prompts");
-        assertEquals(revealText, log.get(1).getText(), "the new record keeps the reveal's heading");
+        // The prompts' tables are picked at random, so only the heading is the same from roll to roll.
+        assertEquals(revealHeading, log.get(1).getText().lines().findFirst().orElseThrow(),
+              "the new record keeps the reveal's heading");
         assertEquals(Set.of(thread.getId()), log.get(1).getThreads());
     }
 
