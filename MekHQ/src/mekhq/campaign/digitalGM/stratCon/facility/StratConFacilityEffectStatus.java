@@ -467,6 +467,7 @@ public final class StratConFacilityEffectStatus {
     private static int addSources(StratConTrackState track, List<String> sources, FacilityValue value) {
         int total = 0;
         int unknownTotal = 0;
+        int unknownCount = 0;
         for (Map.Entry<StratConCoords, StratConFacility> entry : track.getFacilities().entrySet()) {
             StratConFacility facility = entry.getValue();
             int facilityValue = value.get(facility);
@@ -482,11 +483,15 @@ public final class StratConFacilityEffectStatus {
                       formatSigned(facilityValue)));
             } else {
                 unknownTotal += facilityValue;
+                unknownCount++;
             }
         }
 
         if (unknownTotal != 0) {
-            sources.add(getFormattedTextAt(RESOURCE_BUNDLE, "sector.source.unknown", formatSigned(unknownTotal)));
+            sources.add(getFormattedTextAt(RESOURCE_BUNDLE,
+                  "sector.source.unknown",
+                  formatSigned(unknownTotal),
+                  unknownCount));
         }
         return total;
     }
