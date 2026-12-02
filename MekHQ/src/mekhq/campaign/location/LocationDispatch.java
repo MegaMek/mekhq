@@ -77,9 +77,9 @@ public final class LocationDispatch {
      * Moves a person directly to the same effective location as {@code anchor}, with no travel time.
      *
      * <p>Used when a person is created or recruited with the main force but is immediately meant to serve with
-     * something elsewhere, such as crew hired for a unit at a player base or in transit. The person is placed in the
-     * anchor's base personnel when it is at a base, onto the anchor's travel node when it is in transit, and otherwise
-     * with the main force's personnel.</p>
+     * something elsewhere, such as crew hired for a unit at a player base or in transit. The person boards the
+     * anchor's travel node when the anchor is on its way somewhere, so they arrive together. Otherwise they join the
+     * personnel of the anchor's effective place, such as its base, or, failing that, the main force's personnel.</p>
      *
      * @param campaign the current campaign
      * @param person   the person to move
@@ -98,12 +98,13 @@ public final class LocationDispatch {
 
         IPlace anchorPlace = LocationUtils.findEffectivePlace(anchor);
         ILocation personnelDestination;
-        if ((anchorPlace instanceof AbstractBase) || (anchorPlace instanceof AcademyCampusLocation)) {
+        if (LocationUtils.isOnTheWay(anchor)) {
+            // A travel node hangs under its destination, so the effective place would land the person there early
+            personnelDestination = anchor.getPlace();
+        } else if (anchorPlace != null) {
             personnelDestination = anchorPlace.getPersonnel();
         } else if (LocationUtils.isInTransit(anchor)) {
             personnelDestination = anchor.getCurrentLocation();
-        } else if (anchorPlace != null) {
-            personnelDestination = anchorPlace.getPersonnel();
         } else {
             personnelDestination = campaign.getPlayerForce().getPersonnel();
         }
