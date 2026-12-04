@@ -39,14 +39,10 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.GraphicsConfiguration;
 import java.awt.RenderingHints;
-import java.awt.Transparency;
-import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.function.Consumer;
 import javax.swing.ImageIcon;
 import javax.swing.JComponent;
 import javax.swing.Timer;
@@ -55,10 +51,6 @@ import jakarta.annotation.Nullable;
 
 /**
  * Displays an image as a live video transmission with restrained analog interference.
- *
- * <p>The layers that never change between frames (the tinted portrait and the scanline overlay) are rendered once into
- * cached images at the destination's device scale. Each animation frame then only copies those layers and paints the
- * per-frame interference (glitch band, noise and frame) on top.</p>
  */
 final class TransmissionImagePanel extends JComponent {
     private static final int ANIMATION_DELAY = 125;
@@ -72,14 +64,6 @@ final class TransmissionImagePanel extends JComponent {
     private int glitchOffset;
     private int glitchPosition;
     private int glitchHeight;
-
-    private BufferedImage tintedImageLayer;
-    private BufferedImage scanlineLayer;
-    private int layerWidth;
-    private int layerHeight;
-    private double layerScaleX;
-    private double layerScaleY;
-    private Color layerSignalColor;
 
     TransmissionImagePanel(@Nullable ImageIcon imageIcon) {
         this(imageIcon, TransmissionSignalQuality.REMOTE);
@@ -112,7 +96,6 @@ final class TransmissionImagePanel extends JComponent {
     @Override
     public void removeNotify() {
         animationTimer.stop();
-        releaseLayerCaches();
         super.removeNotify();
     }
 
@@ -123,25 +106,20 @@ final class TransmissionImagePanel extends JComponent {
             return;
         }
 
-        int width = getWidth();
-        int height = getHeight();
-        if ((width <= 0) || (height <= 0)) {
-            return;
-        }
-
         Graphics2D graphics2D = (Graphics2D) graphics.create();
         graphics2D.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
               RenderingHints.VALUE_INTERPOLATION_BILINEAR);
 
-        refreshLayerCaches(graphics2D, width, height);
-        AffineTransform layerToUserSpace = AffineTransform.getScaleInstance(1.0 / layerScaleX, 1.0 / layerScaleY);
-        graphics2D.drawImage(tintedImageLayer, layerToUserSpace, null);
+        int width = getWidth();
+        int height = getHeight();
+        graphics2D.drawImage(sourceImage, 0, 0, width, height, null);
+        paintSignalTint(graphics2D, width, height);
 
         if (glitchFramesRemaining > 0) {
             paintGlitchBand(graphics2D, width, height);
         }
 
-        graphics2D.drawImage(scanlineLayer, layerToUserSpace, null);
+        paintScanlines(graphics2D, width, height);
         paintSignalNoise(graphics2D, width, height);
         paintFrame(graphics2D, width, height);
         graphics2D.dispose();
@@ -169,69 +147,9 @@ final class TransmissionImagePanel extends JComponent {
         repaint();
     }
 
-    /**
-     * Re-renders the cached static layers if the panel size, device scale or theme signal color has changed since they
-     * were last rendered.
-     */
-    private void refreshLayerCaches(Graphics2D destinationGraphics, int width, int height) {
-        AffineTransform deviceTransform = destinationGraphics.getTransform();
-        double scaleX = Math.max(1.0, Math.abs(deviceTransform.getScaleX()));
-        double scaleY = Math.max(1.0, Math.abs(deviceTransform.getScaleY()));
-        Color signalColor = ImmersiveDialogStyle.getSignalColor();
-        boolean layersAreCurrent = (tintedImageLayer != null) &&
-                                         (layerWidth == width) &&
-                                         (layerHeight == height) &&
-                                         (layerScaleX == scaleX) &&
-                                         (layerScaleY == scaleY) &&
-                                         signalColor.equals(layerSignalColor);
-        if (layersAreCurrent) {
-            return;
-        }
-
-        releaseLayerCaches();
-        GraphicsConfiguration graphicsConfiguration = destinationGraphics.getDeviceConfiguration();
-        tintedImageLayer = createLayer(graphicsConfiguration, width, height, scaleX, scaleY, layerGraphics -> {
-            layerGraphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,
-                  RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            layerGraphics.drawImage(sourceImage, 0, 0, width, height, null);
-            paintSignalTint(layerGraphics, width, height, signalColor);
-        });
-        scanlineLayer = createLayer(graphicsConfiguration, width, height, scaleX, scaleY,
-              layerGraphics -> paintScanlines(layerGraphics, width, height));
-
-        layerWidth = width;
-        layerHeight = height;
-        layerScaleX = scaleX;
-        layerScaleY = scaleY;
-        layerSignalColor = signalColor;
-    }
-
-    private static BufferedImage createLayer(GraphicsConfiguration graphicsConfiguration, int width, int height,
-          double scaleX, double scaleY, Consumer<Graphics2D> layerPainter) {
-        BufferedImage layer = graphicsConfiguration.createCompatibleImage((int) Math.ceil(width * scaleX),
-              (int) Math.ceil(height * scaleY), Transparency.TRANSLUCENT);
-        Graphics2D layerGraphics = layer.createGraphics();
-        layerGraphics.scale(scaleX, scaleY);
-        layerPainter.accept(layerGraphics);
-        layerGraphics.dispose();
-        return layer;
-    }
-
-    private void releaseLayerCaches() {
-        if (tintedImageLayer != null) {
-            tintedImageLayer.flush();
-            tintedImageLayer = null;
-        }
-        if (scanlineLayer != null) {
-            scanlineLayer.flush();
-            scanlineLayer = null;
-        }
-        layerSignalColor = null;
-    }
-
-    private void paintSignalTint(Graphics2D graphics2D, int width, int height, Color signalColor) {
+    private void paintSignalTint(Graphics2D graphics2D, int width, int height) {
         graphics2D.setComposite(AlphaComposite.SrcOver.derive(signalQuality.tintOpacity));
-        graphics2D.setColor(signalColor);
+        graphics2D.setColor(ImmersiveDialogStyle.getSignalColor());
         graphics2D.fillRect(0, 0, width, height);
         graphics2D.setComposite(AlphaComposite.SrcOver);
     }
