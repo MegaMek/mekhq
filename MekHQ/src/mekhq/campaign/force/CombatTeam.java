@@ -61,6 +61,7 @@ import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.OrganizationChangedEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBScenario;
 import mekhq.campaign.mission.utilities.CombatRole;
@@ -178,11 +179,10 @@ public class CombatTeam {
         List<AbstractContract> activeContracts = campaign.getActiveContracts();
         AbstractContract defaultContract = activeContracts.isEmpty() ? null : activeContracts.getFirst();
         UUID defaultMissionId = (defaultContract == null) ? NO_MISSION : defaultContract.getId();
-        LocalDate today = campaign.getLocalDate();
         int reassignedTeams = 0;
         for (CombatTeam combatTeam : campaign.getPlayerForce().getCombatTeamsAsMap(campaign).values()) {
             AbstractContract contract = combatTeam.getContract(campaign);
-            boolean hasActiveContract = (contract != null) && contract.isActiveOn(today);
+            boolean hasActiveContract = (contract != null) && activeContracts.contains(contract);
             boolean isAlreadyOnDefault = Objects.equals(combatTeam.getMissionId(), defaultMissionId);
             if (hasActiveContract || isAlreadyOnDefault) {
                 continue;
@@ -230,7 +230,8 @@ public class CombatTeam {
     }
 
     /**
-     * Worker function that calculates the total weight of a formation with the given ID
+     * Worker function that calculates the total weight of a formation with the given ID. Units away from the main
+     * force don't fight with it, so they are not weighed.
      *
      * @param campaign    Campaign in which the formation resides
      * @param formationId Formation for which to calculate weight
@@ -243,6 +244,9 @@ public class CombatTeam {
         for (UUID id : campaign.getPlayerForce().getFormation(formationId).getUnits()) {
             try {
                 Unit unit = campaign.getUnit(id);
+                if ((unit == null) || LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                    continue;
+                }
                 Entity entity = unit.getEntity();
                 long entityType = entity.getEntityType();
 

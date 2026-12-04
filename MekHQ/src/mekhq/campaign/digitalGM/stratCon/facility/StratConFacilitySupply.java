@@ -71,8 +71,9 @@ import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogSimple;
  * Supply lines: the routes that keep each side's facilities supplied.
  *
  * <p>Each side has a supply network on each sector (see {@link StratConSupplyNetwork}): a route from every one of its
- * facilities back to a source of its supply. Its sources are its Supply Depots, Bases of Operations and Space Ports,
- * and every road that leaves the sector. Routes are laid by the same search that lays the roads, at the costs of
+ * facilities back to a source of its supply. Its sources are its Supply Depots, Bases of Operations and Space Ports on
+ * the map; no supply comes in from beyond the sector. Routes are laid by the same search that lays the roads, at the
+ * costs of
  * {@link StratConRoadPlacer#supplyRouteCost}: they keep to the roads where those serve and strike out across country
  * where they don't, but never pass through a facility the other side holds. Each of a side's Supply Depots also links
  * that side's facilities within {@value #DEPOT_RANGE} hexes straight to itself, without a road.</p>
@@ -85,15 +86,17 @@ import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogSimple;
  *
  * <p>A facility whose route reaches a source unblocked is Connected. One whose route is blocked, or that has no route
  * at all, is Cut: it gets no monthly upkeep, and loses a condition step at the start of each month. When the player's
- * side has facilities in a sector but no source there at all - every road out runs through ground the enemy holds,
- * and neither the player nor the employer holds a source facility - all of them are cut off, and the player is told
- * why (see {@link #isPlayerSideWithoutSupply}).</p>
+ * side has facilities in a sector but no source there at all - neither the player nor the employer holds a Supply
+ * Depot, Base of Operations or Space Port there - all of them are cut off, and the player is told why (see
+ * {@link #isPlayerSideWithoutSupply}). So that no side starts a contract that way, a side with facilities but no
+ * source in a sector is given one when the contract is accepted (see
+ * {@code StratConContractInitializer#addMissingSupplySources}).</p>
  *
  * <p>The enemy also sends Supply Interdictions against the player's routes, as one of its attacks on the player's
  * side's facilities (see {@link StratConFacilityAttacks}).</p>
  *
- * <p>Supply lines apply only with the improved sector generator, and only while the "Supply Lines" option is on. A
- * sector with no roads has none either.</p>
+ * <p>Supply lines apply only with the improved sector generator, and only while the "Supply Lines" option is on.
+ * They are laid in every sector, roads or no roads: roads only make them cheaper to lay.</p>
  *
  * @author Illiani
  * @since 0.51.01
@@ -121,8 +124,6 @@ public final class StratConFacilitySupply {
      * @since 0.51.01
      */
     public enum SupplyStatus {
-        /** The sector has no roads, so no supply lines: there is nothing to show. */
-        NONE,
         /** The facility's route to a source is blocked, or it has none. */
         CUT,
         /** The facility is a source of its side's supply, so it is never cut off. */
@@ -135,17 +136,14 @@ public final class StratConFacilitySupply {
      * @param track  the sector
      * @param coords a facility's hex
      *
-     * @return the facility's standing on its side's supply lines: {@link SupplyStatus#NONE} in a sector with no roads,
-     *       which has no supply lines; otherwise cut off, a source of its side's supply, or connected, in that order.
-     *       Does not check whether supply lines are in use; see {@link #isSupplyLinesActive}.
+     * @return the facility's standing on its side's supply lines: cut off, a source of its side's supply, or
+     *       connected, in that order. Does not check whether supply lines are in use; see
+     *       {@link #isSupplyLinesActive}.
      *
      * @author Illiani
      * @since 0.51.01
      */
     public static SupplyStatus getSupplyStatus(StratConTrackState track, StratConCoords coords) {
-        if (track.getRoads().isEmpty()) {
-            return SupplyStatus.NONE;
-        }
         if (isCutOff(track, coords)) {
             return SupplyStatus.CUT;
         }
@@ -230,7 +228,7 @@ public final class StratConFacilitySupply {
      *     <li>every facility of the side left without a route is joined to the network, if a way can be found.</li>
      * </ul>
      *
-     * <p>Cuts are left alone: they block a route without changing it. A sector with no roads keeps no routes.</p>
+     * <p>Cuts are left alone: they block a route without changing it.</p>
      *
      * @param track the sector
      *
@@ -244,11 +242,6 @@ public final class StratConFacilitySupply {
 
     private static void reconcileNetwork(StratConTrackState track, boolean isPlayerSide) {
         StratConSupplyNetwork network = track.getSupplyNetwork(isPlayerSide);
-        if (track.getRoads().isEmpty()) {
-            network.clear();
-            return;
-        }
-
         network.replaceRoots(getSourceHexes(track, isPlayerSide));
         // What the other side now holds is lost to this one for good, so the routes through it are laid again.
         network.removeHexes(coords -> isHeldByOtherSide(track, coords, isPlayerSide));
@@ -259,15 +252,10 @@ public final class StratConFacilitySupply {
     }
 
     /**
-     * @return the hexes a side's supply starts from: its sources, and every road exit the other side doesn't hold
+     * @return the hexes a side's supply starts from: those of its Supply Depots, Bases of Operations and Space Ports
      */
     private static Set<StratConCoords> getSourceHexes(StratConTrackState track, boolean isPlayerSide) {
         Set<StratConCoords> sources = new HashSet<>();
-        for (StratConCoords roadExit : track.getRoadExits()) {
-            if (!isHeldByOtherSide(track, roadExit, isPlayerSide)) {
-                sources.add(roadExit);
-            }
-        }
         for (Map.Entry<StratConCoords, StratConFacility> entry : track.getFacilities().entrySet()) {
             StratConFacility facility = entry.getValue();
             if (isOnSide(facility, isPlayerSide)
@@ -296,17 +284,13 @@ public final class StratConFacilitySupply {
      *
      * @param track the sector
      *
-     * @return the hexes of those facilities, on either side; empty for a sector with no roads
+     * @return the hexes of those facilities, on either side
      *
      * @author Illiani
      * @since 0.51.01
      */
     public static List<StratConCoords> getUnroutedFacilityHexes(StratConTrackState track) {
         List<StratConCoords> unrouted = new ArrayList<>();
-        if (track.getRoads().isEmpty()) {
-            return unrouted;
-        }
-
         for (boolean isPlayerSide : new boolean[] { true, false }) {
             StratConSupplyNetwork network = track.getSupplyNetwork(isPlayerSide);
             for (StratConCoords facilityHex : getFacilityHexes(track, isPlayerSide)) {
@@ -435,17 +419,13 @@ public final class StratConFacilitySupply {
      *
      * @param track the sector
      *
-     * @return the hexes of the facilities that are cut off; empty for a sector with no roads
+     * @return the hexes of the facilities that are cut off
      *
      * @author Illiani
      * @since 0.51.01
      */
     public static Set<StratConCoords> updateCutOffFacilities(StratConTrackState track) {
         Set<StratConCoords> cutOff = new HashSet<>();
-        if (track.getRoads().isEmpty()) {
-            return cutOff;
-        }
-
         for (Map.Entry<StratConCoords, StratConFacility> entry : track.getFacilities().entrySet()) {
             StratConFacility facility = entry.getValue();
             boolean isPlayerSide;
@@ -675,17 +655,68 @@ public final class StratConFacilitySupply {
      * @param track the sector
      *
      * @return {@code true} if the player's side has facilities in the sector but nowhere for its supply to start from:
-     *       no Supply Depot, Base of Operations or Space Port of its own, and no road out of the sector the enemy
-     *       doesn't hold. Every one of those facilities is then cut off. A sector with no roads has no supply lines,
-     *       so it never counts.
+     *       no Supply Depot, Base of Operations or Space Port of its own. Every one of those facilities is then cut off.
      *
      * @author Illiani
      * @since 0.51.01
      */
     static boolean isPlayerSideWithoutSupply(StratConTrackState track) {
-        return !track.getRoads().isEmpty()
-                     && getSourceHexes(track, true).isEmpty()
-                     && !getFacilityHexes(track, true).isEmpty();
+        return isSideWithoutSource(track, true);
+    }
+
+    /**
+     * @param track        the sector
+     * @param isPlayerSide {@code true} for the player's side, {@code false} for the enemy's
+     *
+     * @return {@code true} if the side has facilities in the sector but no Supply Depot, Base of Operations or Space
+     *       Port there for their supply to start from, so every one of them is cut off. A side with no facilities in
+     *       the sector has no need of a source, so it never counts.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static boolean isSideWithoutSource(StratConTrackState track, boolean isPlayerSide) {
+        return !hasSource(track, isPlayerSide) && !getFacilityHexes(track, isPlayerSide).isEmpty();
+    }
+
+    /**
+     * @param track        the sector
+     * @param isPlayerSide {@code true} for the player's side, {@code false} for the enemy's
+     *
+     * @return {@code true} if the side holds a Supply Depot, Base of Operations or Space Port in the sector
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static boolean hasSource(StratConTrackState track, boolean isPlayerSide) {
+        return !getSourceHexes(track, isPlayerSide).isEmpty();
+    }
+
+    /**
+     * @param track        the sector
+     * @param isPlayerSide {@code true} for the player's side, {@code false} for the enemy's
+     *
+     * @return the free hexes a source of the side's supply could stand on and still reach every one of the side's
+     *       facilities in the sector it can: every hex a supply route could be laid to from those facilities, less
+     *       those holding a facility. Empty if the side has no facilities in the sector. Does not check for other
+     *       occupants.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static Set<StratConCoords> getSourceCandidateHexes(StratConTrackState track, boolean isPlayerSide) {
+        List<StratConCoords> facilityHexes = getFacilityHexes(track, isPlayerSide);
+        if (facilityHexes.isEmpty()) {
+            return Set.of();
+        }
+
+        StepCost stepCost = StratConRoadPlacer.supplyRouteCost(track,
+              coords -> isHeldByOtherSide(track, coords, isPlayerSide));
+        Pathing pathing = StratConPathfinder.pathfind(track, facilityHexes, stepCost);
+
+        Set<StratConCoords> candidates = new LinkedHashSet<>(pathing.distance().keySet());
+        candidates.removeIf(coords -> track.getFacility(coords) != null);
+        return candidates;
     }
 
     private static void warnPlayerSideWithoutSupply(Campaign campaign, StratConTrackState track) {

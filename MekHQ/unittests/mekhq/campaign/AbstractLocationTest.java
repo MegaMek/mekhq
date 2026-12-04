@@ -33,6 +33,7 @@
 package mekhq.campaign;
 
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
+import static mekhq.campaign.personnel.PersonnelOptions.FLAW_TRANSIT_DISORIENTATION_SYNDROME;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -40,9 +41,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -50,12 +53,19 @@ import static testUtilities.MHQTestUtilities.mockCampaign;
 
 import java.io.PrintWriter;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Set;
 
+import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.PersonnelOptions;
+import mekhq.campaign.personnel.enums.PersonnelStatus;
+import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 import mekhq.campaign.universe.Planet;
 import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 public class AbstractLocationTest {
 
@@ -258,6 +268,93 @@ public class AbstractLocationTest {
             location.applyRechargeForHours(campaign, today, false, 24.0, true);
 
             verify(campaign, never()).addReport(any(), anyString());
+        }
+    }
+
+    @Nested
+    class CheckForTransitDisorientationSyndrome {
+        private static final int FATIGUE_RATE = 3;
+
+        /** A location whose travellers are fixed by the test rather than read from the location tree. */
+        class TravellingLocation extends ConcreteLocation {
+            private final Set<Person> travellers;
+
+            TravellingLocation(Set<Person> travellers) {
+                super(system);
+                this.travellers = travellers;
+            }
+
+            @Override
+            public Set<Person> fetchPersonnelAtLocation() {
+                return travellers;
+            }
+        }
+
+        private Person mockPerson(boolean hasTransitDisorientationSyndrome, PersonnelStatus status) {
+            Person person = mock(Person.class);
+            PersonnelOptions personnelOptions = mock(PersonnelOptions.class);
+            when(personnelOptions.booleanOption(FLAW_TRANSIT_DISORIENTATION_SYNDROME))
+                  .thenReturn(hasTransitDisorientationSyndrome);
+            when(person.getOptions()).thenReturn(personnelOptions);
+            when(person.getStatus()).thenReturn(status);
+            return person;
+        }
+
+        @Test
+        void onlyFatiguesTravellersAtThisLocation() {
+            Campaign campaign = mockCampaign();
+            Person travellerWithFlaw = mockPerson(true, PersonnelStatus.ACTIVE);
+            Person stayAtHomeWithFlaw = mockPerson(true, PersonnelStatus.ACTIVE);
+            // The stay-at-home is in the campaign roster but sits at another location that is not jumping
+            when(campaign.getPlayerForce().getHumanResources().getPersonnelFilteringOutDepartedAndAbsent())
+                  .thenReturn(List.of(travellerWithFlaw, stayAtHomeWithFlaw));
+            AbstractLocation jumpingLocation = new TravellingLocation(Set.of(travellerWithFlaw));
+
+            try (MockedStatic<Fatigue> ignored = mockStatic(Fatigue.class)) {
+                jumpingLocation.checkForTransitDisorientationSyndrome(campaign, true, FATIGUE_RATE);
+            }
+
+            verify(travellerWithFlaw).changeFatigue(FATIGUE_RATE);
+            verify(stayAtHomeWithFlaw, never()).changeFatigue(anyInt());
+        }
+
+        @Test
+        void skipsTravellersWithoutTheFlaw() {
+            Campaign campaign = mockCampaign();
+            Person travellerWithoutFlaw = mockPerson(false, PersonnelStatus.ACTIVE);
+            AbstractLocation jumpingLocation = new TravellingLocation(Set.of(travellerWithoutFlaw));
+
+            try (MockedStatic<Fatigue> ignored = mockStatic(Fatigue.class)) {
+                jumpingLocation.checkForTransitDisorientationSyndrome(campaign, true, FATIGUE_RATE);
+            }
+
+            verify(travellerWithoutFlaw, never()).changeFatigue(anyInt());
+        }
+
+        @Test
+        void skipsAbsentAndDepartedTravellers() {
+            Campaign campaign = mockCampaign();
+            Person student = mockPerson(true, PersonnelStatus.STUDENT);
+            Person retired = mockPerson(true, PersonnelStatus.RETIRED);
+            AbstractLocation jumpingLocation = new TravellingLocation(Set.of(student, retired));
+
+            try (MockedStatic<Fatigue> ignored = mockStatic(Fatigue.class)) {
+                jumpingLocation.checkForTransitDisorientationSyndrome(campaign, true, FATIGUE_RATE);
+            }
+
+            verify(student, never()).changeFatigue(anyInt());
+            verify(retired, never()).changeFatigue(anyInt());
+        }
+
+        @Test
+        void doesNothingWhenFatigueIsDisabled() {
+            Campaign campaign = mockCampaign();
+            Person travellerWithFlaw = mockPerson(true, PersonnelStatus.ACTIVE);
+            AbstractLocation jumpingLocation = new TravellingLocation(Set.of(travellerWithFlaw));
+
+            jumpingLocation.checkForTransitDisorientationSyndrome(campaign, false, FATIGUE_RATE);
+
+            verify(travellerWithFlaw, never()).changeFatigue(anyInt());
         }
     }
 }

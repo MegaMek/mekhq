@@ -47,7 +47,7 @@ public enum ContractObjectiveType {
           MissionLocationProfile.DEEP_RAID),
     CADRE_DUTY("ContractObjectiveType.CADRE_DUTY.text", "ContractObjectiveType.CADRE_DUTY.toolTipText",
           ChaosObjectiveType.CADRE_DUTY,
-          EnemySelectionProfile.RAIDERS,
+          EnemySelectionProfile.EMPLOYER,
           MissionLocationProfile.REAR_AREA),
     DIVERSIONARY_RAID("ContractObjectiveType.DIVERSIONARY_RAID.text",
           "ContractObjectiveType.DIVERSIONARY_RAID.toolTipText",

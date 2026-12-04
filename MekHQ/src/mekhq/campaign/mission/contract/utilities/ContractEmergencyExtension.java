@@ -35,6 +35,7 @@ package mekhq.campaign.mission.contract.utilities;
 import static java.lang.Math.max;
 import static java.lang.Math.min;
 import static megamek.common.compute.Compute.d6;
+import static megamek.common.compute.Compute.randomInt;
 import static mekhq.campaign.mission.contract.contractData.ContractMoraleLevel.OVERWHELMING;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 
@@ -47,6 +48,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConScenarioTempo;
 import mekhq.campaign.events.missions.MissionChangedEvent;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
+import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogSimple;
 
 public class ContractEmergencyExtension {
@@ -56,6 +58,12 @@ public class ContractEmergencyExtension {
         // A contract whose outcome is already decided (e.g. breached by salvage theft, or canceled when its employer
         // lost the planet) has ended for good, so the employer can't invoke the emergency clause to extend it.
         if (contract.getMandatedCompletionStatus() != null) {
+            return false;
+        }
+
+        // A raid is a strike in and out, not a position the unit holds: there is nowhere for the employer to keep it.
+        ContractObjectiveType objectiveType = contract.getObjectiveType();
+        if (objectiveType.isRaidType()) {
             return false;
         }
 
@@ -103,7 +111,7 @@ public class ContractEmergencyExtension {
         // We spike morale to create a jump in contract difficulty - essentially the reason why the employer is using
         // the emergency clause.
         int moraleOrdinal = contract.getMoraleLevel().ordinal();
-        roll = d6(2) / 2;
+        roll = randomInt(3) + 1; // 1d3
         moraleOrdinal = min(moraleOrdinal + roll, OVERWHELMING.ordinal());
         contract.changeMorale(ContractMoraleLevel.values()[moraleOrdinal]);
         // The enemy surge that prompts the clause ends any peace a garrison-type contract was enjoying. On
@@ -126,16 +134,26 @@ public class ContractEmergencyExtension {
         return true;
     }
 
+    /**
+     * Shows the employer's liaison invoking the emergency clause. In character, the liaison names the enemy and the
+     * planet it is pushing on, so the player knows why the unit cannot leave; out of character, the dialog names the
+     * war that allows the clause, the new end date, and the enemy's raised morale.
+     */
     private static void triggerDialog(Campaign campaign, AbstractContract contract, int extension,
           String warName) {
+        LocalDate today = campaign.getLocalDate();
         String inCharacter = getFormattedTextAt(RESOURCE_BUNDLE,
               "ContractEmergencyExtension.ic",
               campaign.getCommanderAddress(),
-              extension);
+              extension,
+              contract.getEnemyDisplayName(),
+              EmployerLostPlanet.getPlanetName(contract, today));
 
         String outOfCharacter = getFormattedTextAt(RESOURCE_BUNDLE,
               "ContractEmergencyExtension.ooc",
-              warName);
+              warName,
+              MekHQ.getMHQOptions().getDisplayFormattedDate(contract.getEndingDate()),
+              contract.getMoraleLevel().toString());
 
         new ImmersiveDialogSimple(campaign,
               contract.getEmployerLiaison(),

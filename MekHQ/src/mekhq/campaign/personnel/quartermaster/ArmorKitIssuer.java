@@ -536,9 +536,9 @@ public final class ArmorKitIssuer extends AbstractKitIssuer {
     }
 
     /**
-     * Equips every active player aerospace pilot who is not already wearing the Aerospace Fighter Pilot Kit with it,
-     * directly — a one-off convenience granted when the aerospace deployment requirement is first enabled, so the
-     * fighters are not immediately grounded. No stock is consumed and nothing is charged.
+     * Equips every active player aerospace or LAM pilot who is not already wearing the Aerospace Fighter Pilot Kit
+     * with it, directly — a one-off convenience granted when the aerospace deployment requirement is first enabled, so
+     * the fighters and LAMs are not immediately grounded. No stock is consumed and nothing is charged.
      *
      * @param campaign the campaign whose player aerospace pilots are equipped
      *
@@ -547,7 +547,8 @@ public final class ArmorKitIssuer extends AbstractKitIssuer {
      */
     public static void equipAllAerospacePilotsWithKit(Campaign campaign) {
         equipAllWithKit(campaign, ArmorKitCatalog.KIT_AEROSPACE_PILOT,
-              person -> person.getPrimaryRole().isAerospacePilot() || person.getSecondaryRole().isAerospacePilot());
+              person -> person.getPrimaryRole().isAerospaceGrouping()
+                              || person.getSecondaryRole().isAerospaceGrouping());
     }
 
     /** Sets the kit directly on every active person matching the filter who is not already wearing it. */

@@ -110,6 +110,8 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     private static final int RAIL_WIDTH = 300;
     private static final int PERSON_ROW_HEIGHT = 46;
     private static final int REVIEW_ROW_HEIGHT = 46;
+    /** How many units a dock message names before it just says how many more there are, so it fits on one line. */
+    private static final int UNITS_NAMED_IN_MESSAGES = 3;
 
     private final Campaign campaign;
     private final List<LocationFilterItem> locations = new ArrayList<>();
@@ -119,6 +121,8 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     private String message = "";
     private boolean isWarning;
     private boolean closeRequested;
+    /** The units the last commit warned it would leave with no crew; committing them again goes ahead. */
+    private List<Unit> unitsWarnedAsLeftWithoutCrew = List.of();
     /**
      * The units the last temporary crew fill left short because the pool ran out; the dock offers to hire the
      * shortfall and fill them. Any new message withdraws the offer.
@@ -956,6 +960,7 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         this.message = text;
         this.isWarning = isWarning;
         closeRequested = false;
+        unitsWarnedAsLeftWithoutCrew = List.of();
         hireOfferUnits = null;
     }
 
@@ -1541,6 +1546,16 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         if (plan.isEmpty()) {
             return;
         }
+        // A commit that would leave units with no crew at all is held back once, naming them, as it is rarely meant
+        List<Unit> unitsLeftWithoutCrew = plan.unitsLeftWithoutCrew();
+        if (!unitsLeftWithoutCrew.isEmpty() && !unitsLeftWithoutCrew.equals(unitsWarnedAsLeftWithoutCrew)) {
+            setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.commitLeavesUnitsEmpty",
+                  unitsLeftWithoutCrew.size(), describeUnits(unitsLeftWithoutCrew)), true);
+            // Set after the message, which clears it: any other action in between means the next commit warns again
+            unitsWarnedAsLeftWithoutCrew = unitsLeftWithoutCrew;
+            refresh();
+            return;
+        }
         CommitReport report = CrewAssignmentService.commit(plan, data.isUseTransfers(), data.today(),
               campaign::increaseTempCrewPool);
         if (report.skippedCount() == 0) {
@@ -1564,6 +1579,20 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
         reload();
         setMessage(kept, keptWarning);
         refresh();
+    }
+
+    /**
+     * Names the units for a message: the first few by name, then how many more there are.
+     *
+     * @param units the units, at least one
+     *
+     * @return the units' names, joined for a sentence
+     */
+    private static String describeUnits(List<Unit> units) {
+        List<String> names = units.stream().limit(UNITS_NAMED_IN_MESSAGES).map(Unit::getName).toList();
+        String named = String.join(", ", names);
+        int more = units.size() - names.size();
+        return (more > 0) ? getFormattedTextAt(RESOURCE_BUNDLE, "message.unitList.more", named, more) : named;
     }
 
     /** Closes, unless changes are pending: then the first request warns, and a second one discards them. */

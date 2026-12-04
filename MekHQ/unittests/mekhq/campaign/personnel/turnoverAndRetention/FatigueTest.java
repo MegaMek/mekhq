@@ -224,6 +224,20 @@ class FatigueTest {
             Fatigue.processFatigueActions(campaign, person);
 
             verify(person).changeStatus(campaign, TODAY, PersonnelStatus.ON_LEAVE);
+            verify(person).setIsOnFatigueLeave(true);
+        }
+
+        @Test
+        void thresholdBelowTiredStillMarksRecovery() {
+            // Below 5, fatigue actions don't mark the person as recovering, so leave has to
+            when(campaignOptions.get(CampaignOption.FATIGUE_LEAVE_THRESHOLD)).thenReturn(3);
+            Person person = mockPerson(3);
+
+            Fatigue.processFatigueActions(campaign, person);
+
+            verify(person).changeStatus(campaign, TODAY, PersonnelStatus.ON_LEAVE);
+            verify(person).setIsOnFatigueLeave(true);
+            verify(person).setIsRecoveringFromFatigue(true);
         }
 
         @Test
@@ -677,6 +691,7 @@ class FatigueTest {
             Person person = mockPerson(0);
             when(person.getIsRecoveringFromFatigue()).thenReturn(true);
             when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
+            when(person.isOnFatigueLeave()).thenReturn(true);
 
             Fatigue.processFatigueRecovery(campaign, person, false);
 
@@ -724,7 +739,9 @@ class FatigueTest {
         }
 
         @Test
-        void recoveredPersonStaysOnLeaveWhenThresholdDisabled() {
+        void otherLeaveIsNotEndedByRecovery() {
+            // e.g. a spouse travelling with a student, or leave set by hand
+            when(campaignOptions.get(CampaignOption.FATIGUE_LEAVE_THRESHOLD)).thenReturn(LEAVE_THRESHOLD);
             Person person = mockPerson(0);
             when(person.getIsRecoveringFromFatigue()).thenReturn(true);
             when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
@@ -732,7 +749,55 @@ class FatigueTest {
             Fatigue.processFatigueRecovery(campaign, person, false);
 
             verify(person).setIsRecoveringFromFatigue(false);
-            // Without a leave threshold, leave wasn't granted by fatigue, so fatigue shouldn't end it
+            verify(person, never()).changeStatus(any(), any(), any());
+        }
+
+        @Test
+        void fatigueLeaveEndsWithoutRecoveryFlag() {
+            when(campaignOptions.get(CampaignOption.FATIGUE_LEAVE_THRESHOLD)).thenReturn(LEAVE_THRESHOLD);
+            Person person = mockPerson(0);
+            when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
+            when(person.isOnFatigueLeave()).thenReturn(true);
+
+            Fatigue.processFatigueRecovery(campaign, person, false);
+
+            verify(person).changeStatus(campaign, TODAY, PersonnelStatus.ACTIVE);
+        }
+
+        @Test
+        void fatigueLeaveEndsWhenThresholdDisabled() {
+            Person person = mockPerson(0);
+            when(person.getIsRecoveringFromFatigue()).thenReturn(true);
+            when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
+            when(person.isOnFatigueLeave()).thenReturn(true);
+
+            Fatigue.processFatigueRecovery(campaign, person, false);
+
+            verify(person).changeStatus(campaign, TODAY, PersonnelStatus.ACTIVE);
+        }
+
+        @Test
+        void fatigueLeaveEndsWhenFatigueDisabled() {
+            when(campaignOptions.get(CampaignOption.USE_FATIGUE)).thenReturn(false);
+            Person person = mockPerson(0);
+            when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
+            when(person.isOnFatigueLeave()).thenReturn(true);
+
+            Fatigue.processFatigueRecovery(campaign, person, false);
+
+            verify(person).changeStatus(campaign, TODAY, PersonnelStatus.ACTIVE);
+        }
+
+        @Test
+        void fatigueLeaveContinuesWhileFatigued() {
+            when(campaignOptions.get(CampaignOption.FATIGUE_LEAVE_THRESHOLD)).thenReturn(LEAVE_THRESHOLD);
+            Person person = mockPerson(3);
+            when(person.getIsRecoveringFromFatigue()).thenReturn(true);
+            when(person.getStatus()).thenReturn(PersonnelStatus.ON_LEAVE);
+            when(person.isOnFatigueLeave()).thenReturn(true);
+
+            Fatigue.processFatigueRecovery(campaign, person, false);
+
             verify(person, never()).changeStatus(any(), any(), any());
         }
 

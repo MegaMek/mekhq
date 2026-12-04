@@ -1615,10 +1615,10 @@ public class AtBDynamicScenarioFactory {
     /**
      * Applies a player force's chosen off-board deployment to one of its unit entities.
      *
-     * <p>If the unit belongs (directly, or through a parent formation) to a force the player marked to deploy off-board
-     * in the deployment wizard, and the entity carries artillery, the entity is placed off-board a short random distance
-     * and direction. Non-artillery units are left on-board, since a force cannot be split between on- and off-board
-     * deployment.</p>
+     * <p>If the unit was individually marked to deploy off-board (an auxiliary unit), or belongs (directly, or through a
+     * parent formation) to a force the player marked to deploy off-board in the deployment wizard, and the entity carries
+     * artillery, the entity is placed off-board a short random distance and direction. Non-artillery units are left
+     * on-board, since a force cannot be split between on- and off-board deployment.</p>
      *
      * @param scenario the scenario being played (its off-board force selection is read)
      * @param unit     the campaign unit being deployed
@@ -1630,7 +1630,17 @@ public class AtBDynamicScenarioFactory {
      */
     public static void applyPlayerOffBoardDeployment(@Nullable AtBDynamicScenario scenario, Unit unit, Entity entity,
           Campaign campaign) {
-        if ((scenario == null) || (unit == null) || (entity == null) || scenario.getOffBoardForceIDs().isEmpty()) {
+        if ((scenario == null) || (unit == null) || (entity == null)) {
+            return;
+        }
+        if (scenario.getOffBoardForceIDs().isEmpty() && scenario.getOffBoardUnitIDs().isEmpty()) {
+            return;
+        }
+
+        if (scenario.isUnitDeployingOffBoard(unit.getId())) {
+            if (entityHasArtillery(entity)) {
+                deployArtilleryOffBoard(List.of(entity));
+            }
             return;
         }
 
@@ -4250,7 +4260,7 @@ public class AtBDynamicScenarioFactory {
                 Formation formation = campaign.getPlayerForce().getFormation(forceID);
 
                 if (forceTemplate != null && forceTemplate.getContributesToUnitCount() && formation != null) {
-                    unitCount += formation.getTotalUnitCount(campaign, isClanBidding);
+                    unitCount += formation.getUnitCountWithMainForce(campaign, isClanBidding);
                 }
             }
 
@@ -4313,7 +4323,7 @@ public class AtBDynamicScenarioFactory {
 
             Formation formation = combatTeam.getFormation(campaign);
             if (formation != null) {
-                int unitsInForce = formation.getAllUnits(false).size();
+                int unitsInForce = formation.getUnitCountWithMainForce(campaign, false);
                 if (unitsInForce != 0) {
                     forceCount++;
                     unitCount += unitsInForce;
@@ -4378,7 +4388,7 @@ public class AtBDynamicScenarioFactory {
 
             Formation formation = combatTeam.getFormation(campaign);
             if (formation != null) {
-                int unitCount = formation.getAllUnits(false).size();
+                int unitCount = formation.getUnitCountWithMainForce(campaign, false);
                 if (unitCount > 0) {
                     unitCounts.add(unitCount);
                 }
@@ -4422,7 +4432,7 @@ public class AtBDynamicScenarioFactory {
      *
      * @return the difficulty multiplier
      */
-    private static double getDifficultyMultiplier(Campaign campaign) {
+    public static double getDifficultyMultiplier(Campaign campaign) {
         return switch (campaign.getCampaignOptions().get(CampaignOption.SKILL_LEVEL)) {
             case NONE, ULTRA_GREEN -> 0.5;
             case GREEN -> 0.75;

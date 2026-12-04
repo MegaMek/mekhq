@@ -242,6 +242,11 @@ public class StratConScenarioFactory {
             jointList.removeIf(template -> !allowedLocations.contains(template.mapParameters.getMapLocation()));
         }
 
+        // Conventional fighters share the aerospace template pool, but they cannot fly in space
+        if (unitType == UnitType.CONV_FIGHTER) {
+            jointList.removeIf(template -> template.mapParameters.getMapLocation() == MapLocation.Space);
+        }
+
         if (jointList.isEmpty()) {
             logger.warn("No scenarios configured for unit type {}, ({}) and ambushed status {}", unitType,
                   generalUnitType, isAmbushed);

@@ -60,6 +60,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JViewport;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nonnull;
 import megamek.client.ui.util.UIUtil;
@@ -134,6 +135,7 @@ public class StratConTab extends CampaignGuiTab {
     private StratConTrackState currentSectorTrack;
 
     private boolean adjustingSelectors = false;
+    private boolean isDeploymentRefreshPending = false;
 
     //region Constructors
 
@@ -1326,7 +1328,17 @@ public class StratConTab extends CampaignGuiTab {
 
     @Subscribe
     public void handle(StratConDeploymentEvent ev) {
-        updateCampaignState();
+        // The event is fired part-way through a deployment, before the points of interest on the hex react to it (a
+        // Nav Point clearing itself, say) or the deployment escalates the contract. Refreshing now would show the
+        // state from before those, so wait until the deployment has finished.
+        if (isDeploymentRefreshPending) {
+            return;
+        }
+        isDeploymentRefreshPending = true;
+        SwingUtilities.invokeLater(() -> {
+            isDeploymentRefreshPending = false;
+            updateCampaignState();
+        });
     }
 
     /**

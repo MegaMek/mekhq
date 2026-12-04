@@ -67,6 +67,7 @@ import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.personnel.skills.SkillType.S_ADMIN;
 import static mekhq.campaign.personnel.skills.SkillType.S_TACTICS;
 import static mekhq.utilities.EntityUtilities.hasActiveProbe;
+import static mekhq.utilities.EntityUtilities.hasEnhancedImaging;
 import static mekhq.utilities.EntityUtilities.hasImprovedCommunications;
 import static mekhq.utilities.EntityUtilities.hasImprovedSensors;
 import static mekhq.utilities.EntityUtilities.hasReconCamera;
@@ -121,6 +122,7 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.ContractCommandRights;
 import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
@@ -1403,7 +1405,8 @@ public class StratConRulesManager {
                     for (CombatTeam candidate : campaign.getPlayerForce().getCombatTeamsAsList(campaign)) {
                         Formation candidateFormation = candidate.getFormation(campaign);
                         if ((candidateFormation != null)
-                                  && !SupportCarrierDeployment.deploysNothing(campaign, candidateFormation, null)) {
+                                  && !SupportCarrierDeployment.deploysNothing(campaign, candidateFormation, null)
+                                  && !candidateFormation.isAwayFromMainForce(campaign)) {
                             combatTeams.add(candidate);
                         }
                     }
@@ -1677,10 +1680,9 @@ public class StratConRulesManager {
      * <p>With Facility Operations, the scenario's result alone settles what becomes of the facility (see
      * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), so the scenario gets
      * no capture, destroy or extract objectives: only a line in its briefing saying what winning and losing mean. A
-     * fight on an enemy facility that no order started is fought as an {@link FacilityOperation#ASSAULT}. Fights begun
-     * because a {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} went wrong keep their own
-     * objective, as they are about escaping rather than the facility, and caught saboteurs face extra enemy
-     * forces.</p>
+     * fight on an enemy facility that no order started is fought as an {@link FacilityOperation#ASSAULT}. A
+     * {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} that goes wrong is not a facility scenario
+     * at all, but an ambush (see {@link #startFacilityOperationAmbush}).</p>
      *
      * <p>Without Facility Operations, a fight no order started has its objectives rolled as they always were: a defend
      * or evacuate objective for a facility on the player's side, or one of the hostile facility objectives for an
@@ -1747,25 +1749,6 @@ public class StratConRulesManager {
         if ((operation == null) && !facility.isOwnerAlliedToPlayer()) {
             operation = FacilityOperation.ASSAULT;
             scenario.setFacilityOperation(operation);
-        }
-
-        // Fights to escape a failed recon or sabotage keep their own objective; the rest are settled by the result.
-        if (operation != null) {
-            String objectiveModifierId = StratConFacilityOperations.getObjectiveModifierId(operation);
-            AtBScenarioModifier objectiveModifier = (objectiveModifierId == null) ?
-                                                          null :
-                                                          AtBScenarioModifier.getScenarioModifier(objectiveModifierId);
-            if (objectiveModifier != null) {
-                backingScenario.addScenarioModifier(objectiveModifier);
-            }
-        }
-
-        if (operation == FacilityOperation.SABOTAGE) {
-            AtBScenarioModifier disadvantage = AtBScenarioModifier.getScenarioModifier(
-                  StratConFacilityOperations.SABOTAGE_CAUGHT_MODIFIER);
-            if ((disadvantage != null) && !backingScenario.alreadyHasModifier(disadvantage)) {
-                backingScenario.addScenarioModifier(disadvantage);
-            }
         }
 
         backingScenario.setName(StratConFacilityOperations.getFightName(facility, operation));
@@ -1875,6 +1858,78 @@ public class StratConRulesManager {
         scenario.setFacilityOperation(operation);
         setupFacilityScenario(campaign, scenario, facility, operation);
         finalizeBackingScenario(campaign, contract, track, true, scenario);
+        return scenario;
+    }
+
+    /**
+     * Starts the fight a {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} order brings on when it
+     * goes wrong. The formation was spotted rather than attacking, so this is not a battle over the facility: it is an
+     * ambush on the formation's own hex, drawn from the templates suited to ambushing its unit type (a bungled patrol,
+     * if it was patrolling), and, like any ambush, a Crisis and never a Turning Point. Caught saboteurs face extra
+     * enemy forces as well.
+     *
+     * <p>The facility is left as it is whatever the result (see
+     * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), and the briefing
+     * says so.</p>
+     *
+     * @param campaign       the current campaign
+     * @param contract       the contract whose map holds the sector
+     * @param track          the sector
+     * @param facilityCoords the facility's hex
+     * @param formationId    the ID of the spotted formation
+     * @param operation      the order that went wrong
+     *
+     * @return the scenario, or {@code null} if there is no facility there, a scenario is already on the formation's
+     *       hex, or none could be generated
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static @Nullable StratConScenario startFacilityOperationAmbush(Campaign campaign,
+          AbstractContract contract, StratConTrackState track, StratConCoords facilityCoords, int formationId,
+          FacilityOperation operation) {
+        StratConFacility facility = track.getFacility(facilityCoords);
+        if (facility == null) {
+            return null;
+        }
+
+        // The ambush is sprung where the formation stands, which may be the facility's hex or one next to it.
+        StratConCoords formationCoords = track.getAssignedForceCoords().get(formationId);
+        StratConCoords ambushCoords = (formationCoords == null) ? facilityCoords : formationCoords;
+        if (track.getScenario(ambushCoords) != null) {
+            return null;
+        }
+
+        ScenarioTemplate template = getAmbushTemplateForForce(campaign, track, formationId);
+        if (template == null) {
+            return null;
+        }
+
+        StratConScenario scenario = generateScenario(campaign, contract, track, formationId, ambushCoords, template,
+              null);
+        if (scenario == null) {
+            return null;
+        }
+
+        // Fighting clear of a facility decides nothing about it, so the fight is never Essential, even on the hex of
+        // one the contract is about.
+        scenario.setStrategicObjective(false);
+        scenario.setFacilityOperation(operation);
+
+        AtBDynamicScenario backingScenario = scenario.getBackingScenario();
+        if (operation == FacilityOperation.SABOTAGE) {
+            AtBScenarioModifier disadvantage = AtBScenarioModifier.getScenarioModifier(
+                  StratConFacilityOperations.SABOTAGE_CAUGHT_MODIFIER);
+            if ((disadvantage != null) && !backingScenario.alreadyHasModifier(disadvantage)) {
+                backingScenario.addScenarioModifier(disadvantage);
+            }
+        }
+        addStakesBriefing(backingScenario, StratConFacilityOperations.getStakesText(facility, operation, false));
+
+        finalizeBackingScenario(campaign, contract, track, true, scenario);
+
+        backingScenario.setIsCrisis(true);
+        scenario.setTurningPoint(false);
         return scenario;
     }
 
@@ -2185,6 +2240,10 @@ public class StratConRulesManager {
      * marking which coordinates have been visited and ensuring no redundant operations occur. It also increases
      * fatigue, reveals cloaked scenarios, and activates facilities or scenarios in the affected area.</p>
      *
+     * <p>A formation does not scout past its own hex while engaged in a scenario, while performing a facility action,
+     * when its hex holds a scenario or a hostile facility, or when it has no scan range. Under Advanced Scouting, a
+     * formation arriving at its hex in any of these circumstances is told why in the Skill Checks report.</p>
+     *
      * @param coords   The {@link StratConCoords} of the initial deployment location.
      * @param forceID  The unique ID of the force being deployed.
      * @param campaign The current {@link Campaign} instance representing the game's state.
@@ -2244,16 +2303,37 @@ public class StratConRulesManager {
             return;
         }
 
-        if ((scenario != null) || (targetFacility != null && !targetFacility.isOwnerAlliedToPlayer())) {
+        CampaignOptions campaignOptions = campaign.getCampaignOptions();
+
+        // Only a formation arriving at the hex is told why it can't scout - not one already there, such as one being
+        // committed to a scenario that has just spawned on its hex, or a patrol scouting again from where it stands
+        boolean isArriving = !coords.equals(track.getAssignedForceCoords().get(forceID));
+
+        Formation formation = campaign.getPlayerForce().getFormation(forceID);
+        boolean isEngagedInScenario = (formation != null) && formation.isDeployed();
+        boolean isPerformingFacilityAction = track.getFacilityOrder(forceID) != null;
+        String blockedScoutingReportKey = getBlockedScoutingReportKey(isEngagedInScenario, isPerformingFacilityAction,
+              scenario, targetFacility);
+        if (blockedScoutingReportKey != null) {
+            if (isArriving && campaignOptions.get(CampaignOption.USE_ADVANCED_SCOUTING)) {
+                reportFormationCouldNotScout(campaign, forceID, blockedScoutingReportKey);
+            }
             return;
         }
 
         // Build a map of scouts and their information
-        List<ScoutRecord> scouts = buildScoutMap(campaign.getPlayerForce().getFormation(forceID),
-              campaign.getPlayerForce().getHangar(), campaign);
+        List<ScoutRecord> scouts = buildScoutMap(formation, campaign.getPlayerForce().getHangar(), campaign);
 
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean useAdvancedScouting = campaignOptions.get(CampaignOption.USE_ADVANCED_SCOUTING);
+
+        // A formation none of whose scouts can reach past its own hex never rolls, so say why. Jammed scouts are
+        // reported one by one below.
+        if (useAdvancedScouting
+                  && isArriving
+                  && isFormationOutOfScoutingReach(scouts, scanRangeIncrease, trackScanRangeIncrease)) {
+            reportFormationCouldNotScout(campaign, forceID, "StratConRulesManager.scoutingBlockedByScanRange");
+        }
+
         // Each scout may scan up to scanMultiplier hexes
         // Each scout may scan up to a radius of individualScanRange hexes
         for (ScoutRecord scoutData : scouts) {
@@ -2451,8 +2531,8 @@ public class StratConRulesManager {
     /**
      * Generates a {@link TargetRollModifier} representing the effect of unit sensor equipment.
      *
-     * <p>Improved Sensors, Active Probes, Recon Cameras (mounted or carried as a pod), Satellite Imagers, and the
-     * Improved Communications quirk all count as sensor equipment. They do not stack.</p>
+     * <p>Improved Sensors, Active Probes, Recon Cameras (mounted or carried as a pod), Satellite Imagers, Enhanced
+     * Imaging, and the Improved Communications quirk all count as sensor equipment. They do not stack.</p>
      *
      * @param unitHasSensorEquipment flag signifying presence of sensor equipment
      *
@@ -2553,7 +2633,8 @@ public class StratConRulesManager {
                                            || hasActiveProbe(entity)
                                            || hasReconCamera(entity)
                                            || hasSatelliteImager(entity)
-                                           || hasImprovedCommunications(entity);
+                                           || hasImprovedCommunications(entity)
+                                           || hasEnhancedImaging(entity);
 
                 if (unit.isOnlyCommandersMatter(campaign.getCampaignOptions())) {
                     Person commander = unit.getCommander();
@@ -3442,14 +3523,6 @@ public class StratConRulesManager {
         scenario.setBackingScenario(backingScenario);
         scenario.setCoords(coords);
 
-        // A scenario sitting on a strategic-objective facility - one the player must retain, capture, or destroy - is
-        // itself Essential: its outcome decides that facility's fate. Flag it so it is treated like any other
-        // strategic-objective scenario (Essential marker, combat bonus on victory, barred from being a Turning Point).
-        StratConFacility facilityAtCoords = (coords == null) ? null : track.getFacility(coords);
-        if ((facilityAtCoords != null) && facilityAtCoords.isStrategicObjective()) {
-            scenario.setStrategicObjective(true);
-        }
-
         // by default, certain conditions may make this bigger
         scenario.setRequiredPlayerLances(1);
 
@@ -3486,6 +3559,7 @@ public class StratConRulesManager {
         // A fight over a facility takes its forces from the facility and its supporters alone: a random modifier could
         // otherwise put the wrong side's garrison on it, such as enemy turrets around the player's own base. The
         // template is checked too, as a randomly rolled facility scenario has its facility placed only after this.
+        StratConFacility facilityAtCoords = (coords == null) ? null : track.getFacility(coords);
         boolean isFacilityScenario = (facilityAtCoords != null) || template.isFacilityScenario();
         if (!isFacilityScenario) {
             AtBDynamicScenarioFactory.setScenarioModifiers(campaign.getCampaignOptions(), scenario.getBackingScenario(),
@@ -4064,8 +4138,10 @@ public class StratConRulesManager {
             }
 
             // A support company holds only carriers, which never deploy, so StratCon must not generate a scenario
-            // for it. It can sit in the combat-team list between a load and the next recalculation.
-            if (SupportCarrierDeployment.deploysNothing(campaign, formation, null)) {
+            // for it. It can sit in the combat-team list between a load and the next recalculation. Nor can a
+            // formation whose units are all away from the main force.
+            if (SupportCarrierDeployment.deploysNothing(campaign, formation, null)
+                      || formation.isAwayFromMainForce(campaign)) {
                 continue;
             }
 
@@ -4112,7 +4188,8 @@ public class StratConRulesManager {
                 continue;
             }
 
-            if (SupportCarrierDeployment.deploysNothing(campaign, formation, null)) {
+            if (SupportCarrierDeployment.deploysNothing(campaign, formation, null)
+                      || formation.isAwayFromMainForce(campaign)) {
                 continue;
             }
 
@@ -4133,10 +4210,10 @@ public class StratConRulesManager {
      * <p>
      * The criteria ensure that the forces:
      * <ul>
-     *   <li>Are combat-capable (i.e., not auxiliary or in reserve).</li>
-     *   <li>Are not currently assigned to a track (except for the current track if deploying as
-     *   reinforcements).</li>
-     *   <li>Are not already deployed to a scenario.</li>
+     *   <li>Are combat-capable (i.e., not in reserve, and not auxiliary unless deploying as reinforcements).</li>
+     *   <li>Are not assigned to a track, either as a whole or in part (a parent formation or any sub-formation on a
+     *   track counts).</li>
+     *   <li>Are not already deployed to a scenario, either as a whole or in part.</li>
      *   <li>Have not previously failed to deploy (if deploying as reinforcements).</li>
      *   <li>Match the specified unit type.</li>
      * </ul>
@@ -4161,7 +4238,7 @@ public class StratConRulesManager {
           StratConCampaignState campaignState, boolean isCombatChallenge) {
         List<Integer> retVal = new ArrayList<>();
 
-        // assemble a set of all force IDs that are currently assigned to tracks
+        // assemble a set of all force IDs that are currently assigned to tracks (deployed to the AO)
         Set<Integer> forcesInTracks = new HashSet<>();
         for (AbstractContract contract : campaign.getActiveContracts()) {
             StratConCampaignState state = contract.getStratConCampaignState();
@@ -4176,8 +4253,9 @@ public class StratConRulesManager {
 
         // if there's an existing scenario, and we're doing reinforcements,
         // prevent forces that failed to deploy from trying to deploy again
+        Set<Integer> failedReinforcements = new HashSet<>();
         if (reinforcements && (currentScenario != null)) {
-            forcesInTracks.addAll(currentScenario.getFailedReinforcements());
+            failedReinforcements.addAll(currentScenario.getFailedReinforcements());
         }
 
         for (CombatTeam formation : campaign.getPlayerForce().getCombatTeamsAsMap(campaign).values()) {
@@ -4193,16 +4271,23 @@ public class StratConRulesManager {
             }
 
             // A support company holds only carriers, which stay home; offering it would assign a formation that
-            // sends nothing.
+            // sends nothing. So would a formation whose units are all away from the main force.
             if (SupportCarrierDeployment.deploysNothing(campaign, force,
-                  (currentScenario == null) ? null : currentScenario.getBackingScenario())) {
+                  (currentScenario == null) ? null : currentScenario.getBackingScenario())
+                      || force.isAwayFromMainForce(campaign)) {
                 continue;
             }
 
-            // Reserve and Auxiliary Combat Teams are never deployed as formations, either as the primary force or as
-            // reinforcements. Auxiliary teams only supply individual Leadership units.
+            // Reserve Combat Teams are never deployed as formations. Auxiliary Combat Teams can't be the primary force
+            // (they supply individual Leadership units instead), but can be sent in whole as reinforcements.
             CombatRole combatRole = formation.getRole();
-            if (combatRole.isReserve() || combatRole.isAuxiliary()) {
+            if (combatRole.isReserve() || (combatRole.isAuxiliary() && !reinforcements)) {
+                continue;
+            }
+
+            // A formation that is on a track, sits inside a formation on a track, or has any sub-formation on a track
+            // is already (wholly or partly) deployed to the AO, so it can't deploy again from here.
+            if (isAnyPartOfFormationInTracks(force, forcesInTracks)) {
                 continue;
             }
 
@@ -4213,7 +4298,13 @@ public class StratConRulesManager {
                                                              campaign,
                                                              campaignState) != ReinforcementEligibilityType.NONE);
 
-            List<Unit> allUnits = force.getAllUnitsAsUnits(campaign.getPlayerForce().getHangar(), false);
+            List<Unit> allUnits = new ArrayList<>();
+            for (Unit unit : force.getAllUnitsAsUnits(campaign.getPlayerForce().getHangar(), false)) {
+                // A unit on its way back to the main force is filed in its hangar, but stays behind until it lands.
+                if (!LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                    allUnits.add(unit);
+                }
+            }
 
             // In low altitude and space scenarios we need to verify that any units that can't deploy are carried by
             // a unit that can.
@@ -4229,7 +4320,7 @@ public class StratConRulesManager {
 
             if ((force.getScenarioId() <= 0) &&
                       !allUnits.isEmpty() &&
-                      !forcesInTracks.contains(force.getId()) &&
+                      !failedReinforcements.contains(force.getId()) &&
                       compositionMatches &&
                       noReinforcementRestriction &&
                       !subElementsOrSelfDeployed(force, campaign)) {
@@ -4331,6 +4422,42 @@ public class StratConRulesManager {
     }
 
     /**
+     * Checks whether any part of a formation is deployed to the AO: the formation itself, any formation above it, or any
+     * sub-formation below it is assigned to a StratCon track. A formation above takes this one with it; a sub-formation
+     * below means part of this formation is already away.
+     *
+     * @param formation      the formation to check
+     * @param forcesInTracks the IDs of every force assigned to a StratCon track
+     *
+     * @return {@code true} if the formation is wholly or partly deployed to the AO
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static boolean isAnyPartOfFormationInTracks(Formation formation, Set<Integer> forcesInTracks) {
+        if (forcesInTracks.isEmpty()) {
+            return false;
+        }
+
+        for (Formation current = formation; current != null; current = current.getParentFormation()) {
+            if (forcesInTracks.contains(current.getId())) {
+                return true;
+            }
+        }
+
+        List<Formation> subFormations = formation.getAllSubFormations();
+        if (subFormations == null) {
+            return false;
+        }
+        for (Formation subFormation : subFormations) {
+            if (forcesInTracks.contains(subFormation.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns true if any sub-element (unit or sub-force) of this force is deployed.
      */
     private static boolean subElementsOrSelfDeployed(Formation formation, Campaign campaign) {
@@ -4428,6 +4555,7 @@ public class StratConRulesManager {
      * <ul>
      *   <li>The force is not null.</li>
      *   <li>The force has not already been deployed.</li>
+     *   <li>Neither the force nor any formation above it is deployed to the AO (assigned to a StratCon track).</li>
      *   <li>The force is part of a combat team.</li>
      *   <li>The combat team is not assigned a reserve role, or, when {@code auxiliaryOnly} is set, is assigned the
      *   Auxiliary role.</li>
@@ -4450,6 +4578,14 @@ public class StratConRulesManager {
         // If the force is deployed, skip; added check for insurance
         if (formation == null || formation.isDeployed()) {
             return false;
+        }
+
+        // A unit whose formation (or any formation above it) is deployed to the AO is already away on the track.
+        List<AbstractContract> activeContracts = campaign.getActiveContracts();
+        for (Formation current = formation; current != null; current = current.getParentFormation()) {
+            if (isForceDeployedToStratCon(activeContracts, current.getId())) {
+                return false;
+            }
         }
 
         // Check the associated combat team and its role. The combat team may be the unit's own formation or one of
@@ -4631,7 +4767,7 @@ public class StratConRulesManager {
             return false;
         }
 
-        if (entity.calculateBattleValue(true, true) > totalBudget) {
+        if (entity.calculateBattleValue(true, true, true) > totalBudget) {
             return false;
         }
 
@@ -4965,7 +5101,9 @@ public class StratConRulesManager {
                 // Winning an Essential (strategic-objective) scenario pays the contract's combat bonus. Combat pay is a
                 // per-battle figure set at negotiation (divided by Scale, since a contract brings one Essential
                 // scenario a month per point of Scale), so the player earns it each time they secure one of these
-                // objectives. Attacks on facilities of the player's side are never Essential, so never pay it.
+                // objectives. Other fights on a facility, objective or not, are not Essential, so never pay it; an
+                // Objective Raid's revealed facilities pay it once, when their objective is met (see
+                // awardFacilityObjectiveCombatBonus).
                 if (victory && scenario.isStrategicObjective()) {
                     awardCombatBonus(campaign, mission);
                 }
@@ -5029,6 +5167,10 @@ public class StratConRulesManager {
                           victory,
                           backingScenario.getStatus().isDraw());
                 }
+
+                // Taking or destroying a facility whose objective pays the combat bonus pays it now. Checked whatever
+                // the facility rules in use, as a facility destroyed by a scenario objective is already gone by now.
+                awardFacilityObjectiveCombatBonus(campaign, mission, track, scenario.getCoords());
 
                 // Deliberately does not touch the road network. Roads are laid when the sector is generated, and
                 // afterwards only when a GM edits the map - its terrain or its cities. Resolving a scenario is playing
@@ -5098,6 +5240,38 @@ public class StratConRulesManager {
         }
     }
 
+
+    /**
+     * Pays the contract's combat bonus for a facility objective that pays it on completion, such as the destruction of
+     * a facility an Objective Raid's target intelligence revealed (see
+     * {@link StratConContractInitializer#spawnObjectiveFacility}), if that objective is now met. Each such objective
+     * pays once, so a facility the enemy retakes and the player takes again pays nothing more.
+     *
+     * @param campaign the current campaign
+     * @param contract the contract whose map holds the sector
+     * @param track    the sector
+     * @param coords   the hex just fought over or taken, or {@code null}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static void awardFacilityObjectiveCombatBonus(Campaign campaign, AbstractContract contract,
+          StratConTrackState track, @Nullable StratConCoords coords) {
+        if (coords == null) {
+            return;
+        }
+
+        StratConStrategicObjective objective = track.getObjectivesByCoords().get(coords);
+        if ((objective == null)
+                  || !objective.isCombatBonusOnCompletion()
+                  || objective.isCombatBonusPaid()
+                  || !objective.isObjectiveCompleted(track)) {
+            return;
+        }
+
+        objective.setCombatBonusPaid(true);
+        awardCombatBonus(campaign, contract);
+    }
 
     /**
      * Credits the contract's combat bonus to the player for winning an Essential (strategic-objective) scenario, or
@@ -5525,6 +5699,106 @@ public class StratConRulesManager {
 
         int unjammedScanRangeIncrease = scanRangeIncrease - trackScanRangeIncrease;
         return getIndividualScanRange(unitWeight, unjammedScanRangeIncrease, true) > 0;
+    }
+
+    /**
+     * Whether none of a formation's scouts can scout past its own hex under Advanced Scouting, for want of reach
+     * rather than because the track's jamming took it away: a formation not on Patrol, with no unit of 35 tons or less
+     * and nothing on the track extending its scan range.
+     *
+     * @param scouts                 the formation's scouts
+     * @param scanRangeIncrease      the formation's scan range, including the track's changes
+     * @param trackScanRangeIncrease the track's own change to scan range, included in {@code scanRangeIncrease}
+     *
+     * @return {@code true} if the formation has scouts and none of them can reach, or was jammed out of, a hex past
+     *       its own
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static boolean isFormationOutOfScoutingReach(List<ScoutRecord> scouts, int scanRangeIncrease,
+          int trackScanRangeIncrease) {
+        if (scouts.isEmpty()) {
+            return false;
+        }
+
+        for (ScoutRecord scoutRecord : scouts) {
+            double unitWeight = scoutRecord.unitWeight();
+            if ((getIndividualScanRange(unitWeight, scanRangeIncrease, true) > 0)
+                      || isScoutJammed(unitWeight, scanRangeIncrease, trackScanRangeIncrease)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Why, if at all, a formation can't scout past the hex it deploys to, apart from its scan range (see
+     * {@link #isFormationOutOfScoutingReach(List, int, int)}). In order of precedence, a formation does not scout
+     * while:
+     * <ul>
+     *     <li>it is engaged in a scenario;</li>
+     *     <li>it is performing a facility action, such as a recon, build or siege;</li>
+     *     <li>its hex holds a scenario, putting it in proximity to a combat engagement;</li>
+     *     <li>its hex holds an enemy facility, putting it in proximity to a hostile facility.</li>
+     * </ul>
+     *
+     * @param isEngagedInScenario        whether the formation is engaged in a scenario
+     * @param isPerformingFacilityAction whether the formation is carrying out a facility order
+     * @param scenarioOnHex              the scenario on the formation's hex, if any
+     * @param facilityOnHex              the facility on the formation's hex, if any
+     *
+     * @return the resource key of the Skill Checks report saying why the formation can't scout, or {@code null} if
+     *       nothing here stops it
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static @Nullable String getBlockedScoutingReportKey(boolean isEngagedInScenario,
+          boolean isPerformingFacilityAction, @Nullable StratConScenario scenarioOnHex,
+          @Nullable StratConFacility facilityOnHex) {
+        if (isEngagedInScenario) {
+            return "StratConRulesManager.scoutingBlockedByEngagement";
+        }
+
+        if (isPerformingFacilityAction) {
+            return "StratConRulesManager.scoutingBlockedByFacilityAction";
+        }
+
+        if (scenarioOnHex != null) {
+            return "StratConRulesManager.scoutingBlockedByCombatProximity";
+        }
+
+        if ((facilityOnHex != null) && !facilityOnHex.isOwnerAlliedToPlayer()) {
+            return "StratConRulesManager.scoutingBlockedByFacilityProximity";
+        }
+
+        return null;
+    }
+
+    /**
+     * Adds a Skill Checks report saying that a formation could not scout past its own hex, and why.
+     *
+     * @param campaign  the current campaign
+     * @param forceID   the formation's ID
+     * @param reportKey the resource key of the report, which takes the check's name, the formation's name and an
+     *                  opening and closing color span
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    private static void reportFormationCouldNotScout(Campaign campaign, int forceID, String reportKey) {
+        Formation formation = campaign.getPlayerForce().getFormation(forceID);
+        if (formation == null) {
+            return;
+        }
+
+        campaign.addReport(SKILL_CHECKS, getFormattedTextAt(RESOURCE_BUNDLE, reportKey,
+              getTextAt(RESOURCE_BUNDLE, "StratConRulesManager.scoutingSkillCheck"),
+              formation.getName(),
+              spanOpeningWithCustomColor(ReportingUtilities.getNegativeColor()),
+              CLOSING_SPAN_TAG));
     }
 
     /**
