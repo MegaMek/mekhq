@@ -152,7 +152,7 @@ public class ForceHumanResources {
     private int asTechPoolOvertime;
     private int medicPool;
     /**
-     * AsTech time left today at each place away from the main force, keyed as {@link #findAwayAsTechTime} describes.
+     * AsTech time spent today at each place away from the main force, keyed as {@link #findAwayAsTechTime} describes.
      * The main force's time is kept in {@link #asTechPoolMinutes} and {@link #asTechPoolOvertime} instead.
      */
     private final Map<Object, AwayAsTechTime> awayAsTechTime = new IdentityHashMap<>();
@@ -434,7 +434,7 @@ public class ForceHumanResources {
 
     /**
      * Gives the AsTechs a fresh day. The main force's AsTechs, and the temporary AsTechs who stay with it, fill its
-     * pool, while the AsTechs at each other place get their own time again the first time work there needs it.
+     * pool, while no time has been spent yet at any other place.
      *
      * @param campaign the campaign, which decides who is with the main force
      */
@@ -455,7 +455,7 @@ public class ForceHumanResources {
         if (LocationUtils.isWithMainForce(workSite, campaign)) {
             return asTechPoolMinutes;
         }
-        return findAwayAsTechTime(campaign, workSite).minutes;
+        return max(0, getPossibleAsTechPoolMinutes(campaign, workSite) - findAwayAsTechTime(campaign, workSite).minutes);
     }
 
     /**
@@ -467,7 +467,7 @@ public class ForceHumanResources {
         if (LocationUtils.isWithMainForce(workSite, campaign)) {
             asTechPoolMinutes = minutes;
         } else {
-            findAwayAsTechTime(campaign, workSite).minutes = minutes;
+            findAwayAsTechTime(campaign, workSite).minutes = getPossibleAsTechPoolMinutes(campaign, workSite) - minutes;
         }
     }
 
@@ -481,7 +481,7 @@ public class ForceHumanResources {
         if (LocationUtils.isWithMainForce(workSite, campaign)) {
             return asTechPoolOvertime;
         }
-        return findAwayAsTechTime(campaign, workSite).overtime;
+        return max(0, getPossibleAsTechPoolOvertime(campaign, workSite) - findAwayAsTechTime(campaign, workSite).overtime);
     }
 
     /**
@@ -493,38 +493,27 @@ public class ForceHumanResources {
         if (LocationUtils.isWithMainForce(workSite, campaign)) {
             asTechPoolOvertime = overtime;
         } else {
-            findAwayAsTechTime(campaign, workSite).overtime = overtime;
+            findAwayAsTechTime(campaign, workSite).overtime = getPossibleAsTechPoolOvertime(campaign, workSite) - overtime;
         }
     }
 
     /**
-     * Finds the AsTech time left today at a place away from the main force, giving its AsTechs a full day the first
-     * time work there asks. The time is kept by {@link LocationUtils#findPlaceKey}, so on the way somewhere only
-     * those travelling together share it.
+     * Finds the AsTech time spent today at a place away from the main force. What is left is worked out from the full
+     * day of the AsTechs there now, the same as the AsTech time warning weighs it, so AsTechs who arrive, join or leave
+     * change it straight away without giving back time already spent. The time is kept by
+     * {@link LocationUtils#findPlaceKey}, so on the way somewhere only those travelling together share it.
      *
      * <p>This time is not saved, so a place's AsTechs start a loaded campaign afresh.</p>
      */
     private AwayAsTechTime findAwayAsTechTime(Campaign campaign, ILocation workSite) {
-        Object key = LocationUtils.findPlaceKey(workSite, campaign);
-        AwayAsTechTime time = awayAsTechTime.get(key);
-        if (time == null) {
-            int asTechs = getNumberAsTechsAt(campaign, workSite);
-            time = new AwayAsTechTime(Person.PRIMARY_ROLE_SUPPORT_TIME * asTechs,
-                  Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * asTechs);
-            awayAsTechTime.put(key, time);
-        }
-        return time;
+        return awayAsTechTime.computeIfAbsent(LocationUtils.findPlaceKey(workSite, campaign),
+              key -> new AwayAsTechTime());
     }
 
-    /** The AsTech minutes, and overtime minutes, left today at a place away from the main force. */
+    /** The AsTech minutes, and overtime minutes, spent today at a place away from the main force. */
     private static final class AwayAsTechTime {
         private int minutes;
         private int overtime;
-
-        private AwayAsTechTime(int minutes, int overtime) {
-            this.minutes = minutes;
-            this.overtime = overtime;
-        }
     }
 
     public void setAsTechPoolMinutes(int minutes) {

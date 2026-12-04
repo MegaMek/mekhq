@@ -164,12 +164,12 @@ public class BombsDialog extends JDialog implements ActionListener {
     }
 
     /**
-     * Checks if a spare part is bomb ammunition storage.
+     * Checks if a spare part is bomb ammunition storage that is already here, rather than still on its way.
      */
-    private boolean isBombAmmoStorage(Object spare) {
+    static boolean isBombAmmoStorage(Object spare) {
         return (spare instanceof AmmoStorage) &&
                      (((EquipmentPart) spare).getType() instanceof BombType) &&
-                     ((AmmoStorage) spare).isPresent();
+                     ((AmmoStorage) spare).isOnHand();
     }
 
     /**

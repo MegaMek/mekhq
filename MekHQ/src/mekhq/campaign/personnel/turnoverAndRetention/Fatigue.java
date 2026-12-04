@@ -458,7 +458,9 @@ public class Fatigue {
         if (person.getFatigueDirect() > 0) {
             int fatigueAdjustment = FATIGUE_RECOVERY_RATE;
 
-            if (person.getStatus().isOnLeave() || campaign.getActiveContracts().isEmpty()) {
+            // Away from the main force, a person is not on its contract and rests as if off contract
+            if (person.getStatus().isOnLeave() || campaign.getActiveContracts().isEmpty()
+                      || !LocationUtils.isWithMainForce(person, campaign)) {
                 fatigueAdjustment++;
             }
 

@@ -36,7 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -45,6 +47,7 @@ import java.util.UUID;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.FixedLocation;
+import mekhq.campaign.GroundTransitLocation;
 import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.location.LocationNode;
@@ -63,6 +66,7 @@ class NagControllerUntreatedPlaceTest {
     private static final int BEDS_PER_DOCTOR = 25;
 
     private Campaign campaign;
+    private PlayerBase base;
     private LocationNode basePersonnelNode;
     private boolean wasOptimizingMedicalAssignments;
 
@@ -70,7 +74,7 @@ class NagControllerUntreatedPlaceTest {
     void setUp() {
         campaign = mock(Campaign.class);
         when(campaign.getPlayerForce()).thenReturn(mock(PlayerForce.class));
-        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
         basePersonnelNode = base.getBasePersonnel().getLocationNode();
 
         // Weighs patients against doctor capacity, rather than nagging about any unassigned patient
@@ -114,6 +118,20 @@ class NagControllerUntreatedPlaceTest {
 
         assertTrue(NagController.hasUntreatedPersonnel(campaign,
               List.of(doctorWithTheMainForce, firstPatient, secondPatient), BEDS_PER_DOCTOR, false, 1));
+    }
+
+    @Test
+    void aDoctorOnTheWayToABaseCannotTreatItsPatients() {
+        GroundTransitLocation wayToTheBase = new GroundTransitLocation(mock(PlanetarySystem.class), 2d);
+        assertTrue(wayToTheBase.setParent(base), "the journey should hang under the base");
+        Person doctorOnTheWay = spy(new Person("Travelling", "Doctor", null, "MERC"));
+        assertTrue(doctorOnTheWay.setParent(wayToTheBase), "the doctor should be on the way");
+        doReturn(true).when(doctorOnTheWay).isDoctor();
+        doReturn(BEDS_PER_DOCTOR).when(doctorOnTheWay).getDoctorMedicalCapacity(anyBoolean(), anyInt());
+        Person patientAtTheBase = atTheBase(patient());
+
+        assertTrue(NagController.hasUntreatedPersonnel(campaign, List.of(doctorOnTheWay, patientAtTheBase),
+              BEDS_PER_DOCTOR, false, Integer.MAX_VALUE));
     }
 
     private Person atTheBase(Person person) {

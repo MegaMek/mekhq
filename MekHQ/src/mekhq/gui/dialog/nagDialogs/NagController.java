@@ -36,18 +36,14 @@ import static mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionT
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
-import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.utilities.EmployerLostPlanet;
@@ -299,23 +295,12 @@ public class NagController {
      */
     static boolean hasUntreatedPersonnel(Campaign campaign, List<Person> activePersonnel, int doctorCapacity,
           boolean isDoctorsUseAdministration, int mashTheatreCapacity) {
-        List<Person> withMainForce = new ArrayList<>();
-        Map<IPlace, List<Person>> awayByPlace = new HashMap<>();
-        for (Person person : activePersonnel) {
-            if (LocationUtils.isWithMainForce(person, campaign)) {
-                withMainForce.add(person);
-            } else {
-                awayByPlace.computeIfAbsent(LocationUtils.findEffectivePlace(person), place -> new ArrayList<>())
-                      .add(person);
-            }
-        }
-        if (UntreatedPersonnelNagDialog.checkNag(withMainForce, doctorCapacity, isDoctorsUseAdministration,
-              mashTheatreCapacity)) {
-            return true;
-        }
-        for (List<Person> peopleAtPlace : awayByPlace.values()) {
+        // People on their way somewhere are grouped by their journey, not their destination, as they can't be
+        // treated by those already there
+        for (List<Person> peopleAtPlace : LocationUtils.groupByPlace(activePersonnel, campaign)) {
+            boolean isMainForce = LocationUtils.isWithMainForce(peopleAtPlace.get(0), campaign);
             if (UntreatedPersonnelNagDialog.checkNag(peopleAtPlace, doctorCapacity, isDoctorsUseAdministration,
-                  Integer.MAX_VALUE)) {
+                  isMainForce ? mashTheatreCapacity : Integer.MAX_VALUE)) {
                 return true;
             }
         }

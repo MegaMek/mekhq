@@ -171,6 +171,45 @@ class AsTechTimeAtTheirPlaceTest {
     }
 
     @Test
+    void aSecondaryAsTechAtABaseGivesTheTimeTheWarningCounts() {
+        Person secondaryAsTech = asTechAtBase();
+        secondaryAsTech.setPrimaryRoleDirect(PersonnelRole.MEKWARRIOR);
+        secondaryAsTech.setSecondaryRoleDirect(PersonnelRole.ASTECH);
+        humanResources.invalidateActivePersonnelCache();
+
+        assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, locustAtBase),
+              humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+        assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, locustAtBase),
+              humanResources.getAsTechPoolOvertime(campaign, locustAtBase));
+        assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME / 2, humanResources.getAsTechPoolMinutes(campaign, locustAtBase),
+              "a secondary AsTech gives half a day");
+    }
+
+    @Test
+    void anAsTechArrivingAtABaseMidDayAddsTheirTime() {
+        asTechTeamAtBase();
+        humanResources.setAsTechPoolMinutes(campaign, locustAtBase, TEAM_POOL_MINUTES - MINUTES_LEFT_ON_THE_FIRST_DAY);
+
+        asTechAtBase();
+
+        assertEquals(TEAM_POOL_MINUTES - MINUTES_LEFT_ON_THE_FIRST_DAY + Person.PRIMARY_ROLE_SUPPORT_TIME,
+              humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+    }
+
+    @Test
+    void anAsTechLeavingABaseMidDayTakesTheirTimeWithoutRestoringTimeSpent() {
+        asTechTeamAtBase();
+        Person leaving = asTechAtBase();
+        int fullDay = TEAM_POOL_MINUTES + Person.PRIMARY_ROLE_SUPPORT_TIME;
+        humanResources.setAsTechPoolMinutes(campaign, locustAtBase, fullDay - MINUTES_LEFT_ON_THE_FIRST_DAY);
+
+        humanResources.removePerson(campaign, leaving, false);
+
+        assertEquals(TEAM_POOL_MINUTES - MINUTES_LEFT_ON_THE_FIRST_DAY,
+              humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+    }
+
+    @Test
     void anAsTechLeavingTheMainForceShrinksItsPool() {
         Person asTech = asTechWithMainForce();
         humanResources.resetAsTechMinutes(campaign);

@@ -51,6 +51,7 @@ import megamek.common.weapons.infantry.InfantryWeapon;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.FixedLocation;
 import mekhq.campaign.ForceQuartermaster;
+import mekhq.campaign.GroundTransitLocation;
 import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.UnitPartsTransfer;
 import mekhq.campaign.base.PlayerBase;
@@ -227,6 +228,21 @@ class StockAtTheUnitsPlaceTest {
         quartermaster.addPart(orderedAhead, 0, false, baseWarehouse);
 
         assertTrue(RefitPartOrders.isEverythingOrderedAheadHere(campaign, wolverine));
+    }
+
+    @Test
+    void partsOrderedAheadStillOnTheirWayToTheBaseAreNotHereYet() {
+        Unit wolverine = atTheBase(UnitFixture.WOLVERINE_WVR_6M);
+        Part orderedAhead = ammoBin(scenario.withUnit(UnitFixture.WOLVERINE_WVR_6R), "AC/5").getNewPart();
+        orderedAhead.setOrderedAheadForUnitId(wolverine.getId());
+        quartermaster.addPart(orderedAhead, 0, false, baseWarehouse);
+        GroundTransitLocation wayToTheBase = new GroundTransitLocation(mock(PlanetarySystem.class), 2d);
+        assertTrue(wayToTheBase.setParent(base), "the journey should hang under the base");
+        assertTrue(orderedAhead.setParent(wayToTheBase), "the part should be on its way");
+
+        assertTrue(baseWarehouse.getParts().contains(orderedAhead), "the part is filed at the base while travelling");
+        assertFalse(RefitPartOrders.isEverythingOrderedAheadHere(campaign, wolverine),
+              "A part on its way to the base is not there yet");
     }
 
     @Test

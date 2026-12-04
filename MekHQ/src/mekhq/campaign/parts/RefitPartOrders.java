@@ -482,7 +482,8 @@ public final class RefitPartOrders {
                                              .toList();
         for (Part part : partsOrderedAhead) {
             boolean isAtTheUnitsPlace = unitWarehouse.getPart(part.getId()) == part;
-            if (!part.isPresent() || !isAtTheUnitsPlace) {
+            // A spare sent here is filed in this warehouse while it travels, so it must also be on hand
+            if (!part.isOnHand() || !isAtTheUnitsPlace) {
                 return false;
             }
         }
