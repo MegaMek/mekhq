@@ -1168,6 +1168,21 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
+     * Is the given location on the entity blown off? A blown-off limb is still owned by the unit and can be
+     * re-attached, but nothing can be installed in it until it is.
+     *
+     * @param location the location; one the entity does not have is never blown off
+     *
+     * @return {@code true} if the location is blown off
+     */
+    public boolean isLocationBlownOff(int location) {
+        if (!isLocationOnEntity(location)) {
+            return false;
+        }
+        return entity.isLocationBlownOff(location);
+    }
+
+    /**
      * @return {@code true} if the entity has the given location; {@link Entity#LOC_NONE} and numbers past its last
      *       location are not on it
      */
