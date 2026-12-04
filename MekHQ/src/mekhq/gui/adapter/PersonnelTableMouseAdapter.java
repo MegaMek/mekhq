@@ -1229,7 +1229,7 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             case CMD_FAMILY_TREE: {
                 new FamilyTreeDialog(gui.getFrame(),
                       selectedPerson.getGenealogy(),
-                      getCampaign().getPlayerForce().getPersonnel().values(),
+                      getCampaign().getPlayerForce().getHumanResources().getPersonnel(),
                       gui::focusOnPerson);
                 break;
             }
@@ -2416,11 +2416,11 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
 
                 LocalDate today = getCampaign().getLocalDate();
 
-                // Get all safe potential spouses sorted by age and then by surname
+                // Get all safe potential spouses, wherever they are, sorted by age and then by surname
                 final Campaign campaign = getCampaign();
                 final AbstractMarriage marriage = campaign.getPlayerForce().getHumanResources().getMarriage();
 
-                final List<Person> personnel = campaign.getPlayerForce().getPersonnel().values()
+                final List<Person> personnel = campaign.getPlayerForce().getHumanResources().getPersonnel()
                                                      .stream()
                                                      .filter(potentialSpouse -> marriage.safeSpouse(campaign,
                                                            today,
@@ -3499,18 +3499,17 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             miCommander.setName("miCommander");
             miCommander.setSelected(person.isCommander());
             miCommander.addActionListener(evt -> {
-                getCampaign().getPlayerForce()
-                      .getPersonnel()
-                      .values()
-                      .stream()
-                      .filter(Person::isCommander)
-                      .forEach(commander -> {
-                          commander.setCommander(false);
-                          getCampaign().addReport(PERSONNEL,
-                                String.format(resources.getString("removedCommander.format"),
-                                      commander.getHyperlinkedFullTitle()));
-                          MekHQ.triggerEvent(new PersonChangedEvent(commander));
-                      });
+                // The force has one commander wherever they are, so look at everyone, not just the main force
+                for (Person commander : getCampaign().getPlayerForce().getHumanResources().getPersonnel()) {
+                    if (!commander.isCommander()) {
+                        continue;
+                    }
+                    commander.setCommander(false);
+                    getCampaign().addReport(PERSONNEL,
+                          String.format(resources.getString("removedCommander.format"),
+                                commander.getHyperlinkedFullTitle()));
+                    MekHQ.triggerEvent(new PersonChangedEvent(commander));
+                }
                 if (miCommander.isSelected()) {
                     person.setCommander(true);
                     person.setSecondInCommand(false);
@@ -3526,16 +3525,15 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             miSecondInCommand.setName("miSecondInCommand");
             miSecondInCommand.setSelected(person.isSecondInCommand());
             miSecondInCommand.addActionListener(evt -> {
-                getCampaign().getPlayerForce().getPersonnel()
-                      .values()
-                      .stream()
-                      .filter(Person::isSecondInCommand)
-                      .forEach(secondInCommand -> {
-                          secondInCommand.setSecondInCommand(false);
-                          getCampaign().addReport(PERSONNEL, getFormattedText("removedSecondInCommand.format",
-                                secondInCommand.getHyperlinkedFullTitle()));
-                          MekHQ.triggerEvent(new PersonChangedEvent(secondInCommand));
-                      });
+                for (Person secondInCommand : getCampaign().getPlayerForce().getHumanResources().getPersonnel()) {
+                    if (!secondInCommand.isSecondInCommand()) {
+                        continue;
+                    }
+                    secondInCommand.setSecondInCommand(false);
+                    getCampaign().addReport(PERSONNEL, getFormattedText("removedSecondInCommand.format",
+                          secondInCommand.getHyperlinkedFullTitle()));
+                    MekHQ.triggerEvent(new PersonChangedEvent(secondInCommand));
+                }
                 if (miSecondInCommand.isSelected()) {
                     person.setSecondInCommand(true);
                     person.setCommander(false);
@@ -4365,7 +4363,7 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
                 removeSeniorAppointment(person, setter, postTitle);
                 return;
             }
-            for (Person incumbent : getCampaign().getPlayerForce().getPersonnel().values()) {
+            for (Person incumbent : getCampaign().getPlayerForce().getHumanResources().getPersonnel()) {
                 if ((incumbent != person) && holdsPost.test(incumbent)) {
                     removeSeniorAppointment(incumbent, setter, postTitle);
                 }

@@ -362,6 +362,42 @@ class StratConTrackStatePointOfInterestTest {
     }
 
     @Test
+    void facilityObjectiveCombatBonusFlagsSurviveSaveAndLoad() throws Exception {
+        StratConStrategicObjective unpaid = new StratConStrategicObjective();
+        unpaid.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+        unpaid.setObjectiveCoords(new StratConCoords(1, 1));
+        unpaid.setCombatBonusOnCompletion(true);
+        track.addStrategicObjective(unpaid);
+
+        StratConStrategicObjective paid = new StratConStrategicObjective();
+        paid.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+        paid.setObjectiveCoords(new StratConCoords(2, 2));
+        paid.setCombatBonusOnCompletion(true);
+        paid.setCombatBonusPaid(true);
+        track.addStrategicObjective(paid);
+
+        StratConStrategicObjective neverPays = new StratConStrategicObjective();
+        neverPays.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+        neverPays.setObjectiveCoords(new StratConCoords(3, 3));
+        track.addStrategicObjective(neverPays);
+
+        StratConTrackState reloadedTrack = saveAndLoad(track);
+
+        StratConStrategicObjective reloadedUnpaid = reloadedTrack.getObjectivesByCoords().get(new StratConCoords(1, 1));
+        assertTrue(reloadedUnpaid.isCombatBonusOnCompletion());
+        assertFalse(reloadedUnpaid.isCombatBonusPaid());
+
+        StratConStrategicObjective reloadedPaid = reloadedTrack.getObjectivesByCoords().get(new StratConCoords(2, 2));
+        assertTrue(reloadedPaid.isCombatBonusOnCompletion());
+        assertTrue(reloadedPaid.isCombatBonusPaid(), "a paid objective stays paid, so loading never pays it again");
+
+        StratConStrategicObjective reloadedNeverPays = reloadedTrack.getObjectivesByCoords()
+                                                             .get(new StratConCoords(3, 3));
+        assertFalse(reloadedNeverPays.isCombatBonusOnCompletion());
+        assertFalse(reloadedNeverPays.isCombatBonusPaid());
+    }
+
+    @Test
     void escalationAndScheduledPointsOfInterestSurviveSaveAndLoad() throws Exception {
         StratConCampaignState campaignState = new StratConCampaignState();
         campaignState.addTrack(track);

@@ -91,6 +91,9 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
     // Force IDs to flag as deploying off-board (used by the staged tray). Empty on the board renderer.
     private transient Set<Integer> offBoardForceIds = Collections.emptySet();
 
+    // Loose unit IDs (auxiliaries) to flag as deploying off-board (used by the staged tray). Empty on the board renderer.
+    private transient Set<UUID> offBoardUnitIds = Collections.emptySet();
+
     // Force IDs that are already committed to the scenario (locked in the staged tray). Empty on the board renderer.
     private transient Set<Integer> lockedForceIds = Collections.emptySet();
 
@@ -172,7 +175,7 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
             deployedLabel.setVisible(lockedForceIds.contains(formation.getId()));
         } else if (value instanceof Unit unit) {
             configureUnit(unit);
-            offBoardLabel.setVisible(false);
+            offBoardLabel.setVisible(offBoardUnitIds.contains(unit.getId()));
             deployedLabel.setVisible(lockedUnitIds.contains(unit.getId()));
         } else {
             ring.setColor(TEXT_MUTED);
@@ -194,6 +197,17 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
      */
     public void setOffBoardForceIds(Set<Integer> offBoardForceIds) {
         this.offBoardForceIds = (offBoardForceIds == null) ? Collections.emptySet() : offBoardForceIds;
+    }
+
+    /**
+     * Sets the loose unit IDs (auxiliaries) to flag as deploying off-board. The staged tray passes the off-board
+     * selection here so off-board units show an indicator; the board renderer leaves this empty.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setOffBoardUnitIds(Set<UUID> offBoardUnitIds) {
+        this.offBoardUnitIds = (offBoardUnitIds == null) ? Collections.emptySet() : offBoardUnitIds;
     }
 
     /**
@@ -233,7 +247,7 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
         nameLabel.setText(unit.getName());
         nameLabel.setForeground(TEXT);
         roleLabel.setText("");
-        int battleValue = (unit.getEntity() == null) ? 0 : unit.getEntity().calculateBattleValue(true, true);
+        int battleValue = (unit.getEntity() == null) ? 0 : unit.getEntity().calculateBattleValue(true, true, true);
         subLabel.setText(getFormattedTextAt(RESOURCE_BUNDLE, "deploymentWizard.row.unitSub",
               unit.getStatus(), battleValue));
     }

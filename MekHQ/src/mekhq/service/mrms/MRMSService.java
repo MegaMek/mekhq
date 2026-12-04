@@ -239,7 +239,7 @@ public class MRMSService {
 
         List<Person> techs = campaign.getPlayerForce()
                                    .getHumanResources()
-                                   .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                   .getTechs(campaign.getAllUnits(),
                                          campaign.getCampaignOptions(),
                                          campaign.getPlayerForce().isClanForce(),
                                          campaign.getLocalDate());
@@ -450,7 +450,7 @@ public class MRMSService {
         if (!unitActionsByStatus.isEmpty()) {
             List<Person> techs = campaign.getPlayerForce()
                                        .getHumanResources()
-                                       .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                       .getTechs(campaign.getAllUnits(),
                                              campaign.getCampaignOptions(),
                                              campaign.getPlayerForce().isClanForce(),
                                              campaign.getLocalDate());
@@ -501,7 +501,7 @@ public class MRMSService {
         }
         List<Person> techs = campaign.getPlayerForce()
                                    .getHumanResources()
-                                   .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                   .getTechs(campaign.getAllUnits(),
                                          campaign.getCampaignOptions(),
                                          campaign.getPlayerForce().isClanForce(),
                                          campaign.getLocalDate());
@@ -1634,7 +1634,7 @@ public class MRMSService {
     private static List<Person> getTechsWithTimeLeftToday(Campaign campaign) {
         List<Person> techs = campaign.getPlayerForce()
                                    .getHumanResources()
-                                   .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                   .getTechs(campaign.getAllUnits(),
                                          campaign.getCampaignOptions(),
                                          campaign.getPlayerForce().isClanForce(),
                                          campaign.getLocalDate(),

@@ -54,6 +54,8 @@ import mekhq.IconPackage;
 public class RepairTaskInfo extends JPanel {
     private final JLabel lblImage;
     private final JLabel lblSecondaryImage;
+    // Null until the first call to setHighlighted
+    private Boolean highlighted;
 
     public RepairTaskInfo(IconPackage iconPackage) {
         lblImage = new JLabel();
@@ -96,13 +98,25 @@ public class RepairTaskInfo extends JPanel {
         lblImage.setText("<html><font>" + s + "</font></html>");
     }
 
-    public void highlightBorder() {
-        this.setBorder(new LineBorder(
-              UIManager.getColor("Tree.selectionBorderColor"), 4, true));
-    }
-
-    public void unhighlightBorder() {
-        this.setBorder(BorderFactory.createEtchedBorder());
+    /**
+     * Draws the selected border or the plain one. A new border is set only when the choice changes, as setting one
+     * makes the cell lay itself out again.
+     *
+     * @param highlighted whether the task is selected
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setHighlighted(boolean highlighted) {
+        if ((this.highlighted != null) && (this.highlighted == highlighted)) {
+            return;
+        }
+        this.highlighted = highlighted;
+        if (highlighted) {
+            setBorder(new LineBorder(UIManager.getColor("Tree.selectionBorderColor"), 4, true));
+        } else {
+            setBorder(BorderFactory.createEtchedBorder());
+        }
     }
 
     public void setImage(Image img) {

@@ -81,6 +81,7 @@ import megamek.client.ui.dialogs.helpDialogs.AutoResolveSimulationLogDialog;
 import megamek.client.ui.dialogs.releaseNotes.ReleaseNotes;
 import megamek.client.ui.preferences.PreferencesNode;
 import megamek.client.ui.preferences.SuitePreferences;
+import megamek.client.ui.util.FontRenderingDefaults;
 import megamek.client.ui.util.UIUtil;
 import megamek.common.autoResolve.acar.SimulatedClient;
 import megamek.common.autoResolve.converter.SetupForces;
@@ -412,6 +413,8 @@ public class MekHQ implements GameListener {
      * Main method launching the application.
      */
     public static void main(String... args) {
+        // Must run before anything touches fonts or Swing; see FontRenderingDefaults (MekHQ #11387).
+        FontRenderingDefaults.apply();
         Locale.setDefault(Locale.Category.FORMAT, SuiteOptions.getNumberFormatLocale());
         Config.setSerialFilter(sanityInputFilter);
         MegaMek.setOriginProject(MHQConstants.PROJECT_NAME);

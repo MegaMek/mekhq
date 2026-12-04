@@ -70,6 +70,7 @@ import mekhq.gui.baseComponents.JScrollablePanel;
 import mekhq.gui.baseComponents.hud.Hud;
 import mekhq.gui.baseComponents.hud.HudButton;
 import mekhq.gui.baseComponents.hud.HudChip;
+import mekhq.gui.baseComponents.hud.HudConfirmButton;
 import mekhq.gui.baseComponents.hud.HudRing;
 import mekhq.gui.dialog.crewAssignment.CrewAssignmentData.UnitEntry;
 
@@ -177,24 +178,33 @@ final class CrewUnitBoard extends JPanel {
      * units lack a tech, whether temporary crew can be added or removed, and whether there is crew or a tech to take
      * off.
      *
-     * @param openBySeat  the open places on the units shown, by seat type, in seat order
-     * @param sampleOf    a unit that has each of those seats, to name it by: a Driver seat is a Pilot seat on anything
-     *                    but a ground vehicle
-     * @param needTech    how many of the units shown take a tech and have none
-     * @param canFillTemp {@code true} if a unit shown has real crew aboard to lead temporary crew
-     * @param hasTemp     {@code true} if a unit shown has temporary crew
-     * @param hasCrew     {@code true} if a unit shown has crew aboard
-     * @param hasTech     {@code true} if a unit shown has a tech
+     * @param openBySeat      the open places on the units shown, by seat type, in seat order
+     * @param sampleOf        a unit that has each of those seats, to name it by: a Driver seat is a Pilot seat on
+     *                        anything but a ground vehicle
+     * @param needTech        how many of the units shown take a tech and have none
+     * @param canFillTemp     {@code true} if a unit shown has real crew aboard to lead temporary crew
+     * @param hasTemp         {@code true} if a unit shown has temporary crew
+     * @param crewToUnassign  how many crew members on the units shown could be taken out of them now
+     * @param unitsToUnassign how many of the units shown have such crew aboard
+     * @param hasTech         {@code true} if a unit shown has a tech
      */
     record Work(Map<SeatType, Integer> openBySeat, Map<SeatType, Unit> sampleOf, int needTech, boolean canFillTemp,
-          boolean hasTemp, boolean hasCrew, boolean hasTech) {
+          boolean hasTemp, int crewToUnassign, int unitsToUnassign, boolean hasTech) {
+        /**
+         * @return {@code true} if a unit shown has crew aboard that could be taken out of it now
+         */
+        boolean hasCrew() {
+            return crewToUnassign > 0;
+        }
+
         static Work of(List<UnitEntry> shown, AssignmentPlan plan, boolean techsOnly) {
             Map<SeatType, Integer> openBySeat = new EnumMap<>(SeatType.class);
             Map<SeatType, Unit> sampleOf = new EnumMap<>(SeatType.class);
             int needTech = 0;
             boolean canFillTemp = false;
             boolean hasTemp = false;
-            boolean hasCrew = false;
+            int crewToUnassign = 0;
+            int unitsToUnassign = 0;
             boolean hasTech = false;
             for (UnitEntry entry : shown) {
                 Unit unit = entry.unit();
@@ -208,7 +218,14 @@ final class CrewUnitBoard extends JPanel {
                     }
                     canFillTemp |= plan.plannedRealCrew(unit) > 0;
                     hasTemp |= plan.plannedTotalTempCrew(unit) > 0;
-                    hasCrew |= !plan.plannedCrewOf(unit).isEmpty();
+                    // Counted as AssignmentPlan#clearUnits takes them out, so the confirmation names what it will do
+                    if (unit.isAvailable()) {
+                        int unassignable = (int) plan.plannedCrewOf(unit).stream().filter(plan::canUnassign).count();
+                        if (unassignable > 0) {
+                            crewToUnassign += unassignable;
+                            unitsToUnassign++;
+                        }
+                    }
                 }
                 if (plan.plannedTechOf(unit) != null) {
                     hasTech = true;
@@ -216,7 +233,8 @@ final class CrewUnitBoard extends JPanel {
                     needTech++;
                 }
             }
-            return new Work(openBySeat, sampleOf, needTech, canFillTemp, hasTemp, hasCrew, hasTech);
+            return new Work(openBySeat, sampleOf, needTech, canFillTemp, hasTemp, crewToUnassign, unitsToUnassign,
+                  hasTech);
         }
     }
 
@@ -237,7 +255,7 @@ final class CrewUnitBoard extends JPanel {
     private CrewAssignmentState state;
     private CrewAssignmentData data;
     private List<UnitEntry> shown = List.of();
-    private Work work = new Work(Map.of(), Map.of(), 0, false, false, false, false);
+    private Work work = new Work(Map.of(), Map.of(), 0, false, false, 0, 0, false);
     /** The people the seats' Assign buttons seat together; see {@link Actions#seatGroup()}. */
     private List<Person> group = List.of();
 
@@ -489,8 +507,15 @@ final class CrewUnitBoard extends JPanel {
                   actions::fillTempCrewOnShown));
             row.add(bulkButton(text("board.removeTempCrew"), "board.removeTempCrew.shown.toolTipText", work.hasTemp(),
                   actions::removeTempCrewOnShown));
-            row.add(bulkButton(text("board.unassignCrew"), "board.unassignCrew.toolTipText", work.hasCrew(),
-                  actions::removeCrewOnShown));
+            // Taking everyone off every unit shown is easily mistaken for a fill, so it waits for a second click that
+            // names how many people and units it will empty
+            HudConfirmButton unassignCrew = new HudConfirmButton(text("board.unassignCrew").toUpperCase(Locale.ROOT),
+                  getFormattedTextAt(RESOURCE_BUNDLE, "board.unassignCrew.confirm", work.crewToUnassign(),
+                        work.unitsToUnassign()).toUpperCase(Locale.ROOT), true);
+            unassignCrew.setArmed(work.hasCrew());
+            unassignCrew.setToolTipText(text("board.unassignCrew.toolTipText"));
+            unassignCrew.addActionListener(event -> actions.removeCrewOnShown());
+            row.add(unassignCrew);
         } else {
             row.add(bulkButton(text("board.unassignTechs"), "board.unassignTechs.toolTipText", work.hasTech(),
                   actions::removeTechsOnShown));

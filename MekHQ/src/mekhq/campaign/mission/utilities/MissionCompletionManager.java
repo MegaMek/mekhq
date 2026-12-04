@@ -57,6 +57,7 @@ import mekhq.campaign.events.missions.MissionCompletedEvent;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.personnelMarket.markets.NewPersonnelMarket;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ShellContract;
@@ -435,7 +436,8 @@ public class MissionCompletionManager {
     }
 
     /**
-     * Awards mission-completion XP to all eligible active personnel.
+     * Awards mission-completion XP to all eligible active personnel. People away from the main force (at a base, or
+     * travelling) were not on the mission and get nothing.
      *
      * @param campaign        the campaign being updated
      * @param campaignOptions the campaign options controlling XP amounts
@@ -459,6 +461,10 @@ public class MissionCompletionManager {
             }
 
             if (person.isDependent()) {
+                continue;
+            }
+
+            if (LocationUtils.isAwayFromMainForce(person, campaign)) {
                 continue;
             }
 
@@ -576,7 +582,7 @@ public class MissionCompletionManager {
      * @since 0.51.01
      */
     static void undeployUnits(Campaign campaign, AbstractContract mission) {
-        for (Unit unit : campaign.getUnits()) {
+        for (Unit unit : campaign.getAllUnits()) {
             int scenarioAssignment = unit.getScenarioId();
             if (scenarioAssignment != NO_ASSIGNED_SCENARIO) {
                 Scenario scenario = campaign.getScenario(scenarioAssignment);
@@ -592,8 +598,9 @@ public class MissionCompletionManager {
     /**
      * Repairs contracts whose completion was interrupted after the contract had been closed, which earlier versions
      * allowed. Any of their scenarios still current are resolved as a draw, and any formation or unit still deployed to
-     * a scenario that no longer exists, or that belongs to a contract that is no longer active, is undeployed. Called
-     * when a campaign is loaded.
+     * a scenario that no longer exists, or that belongs to a contract that is no longer active, is undeployed. A unit
+     * away from the main force is undeployed too, since older versions could leave one deployed after it was sent
+     * away. Called when a campaign is loaded.
      *
      * @param campaign the loaded campaign
      *
@@ -614,8 +621,15 @@ public class MissionCompletionManager {
         }
 
         int releasedUnits = 0;
-        for (Unit unit : campaign.getUnits()) {
-            if (isDeployedToInactiveContract(campaign, unit.getScenarioId())) {
+        for (Unit unit : campaign.getAllUnits()) {
+            int scenarioId = unit.getScenarioId();
+            boolean isStrandedAway = (scenarioId != NO_ASSIGNED_SCENARIO)
+                                           && LocationUtils.isAwayFromMainForce(unit, campaign);
+            if (isStrandedAway || isDeployedToInactiveContract(campaign, scenarioId)) {
+                Scenario scenario = isStrandedAway ? campaign.getScenario(scenarioId) : null;
+                if (scenario != null) {
+                    scenario.removeUnit(unit.getId());
+                }
                 unit.setScenarioId(NO_ASSIGNED_SCENARIO);
                 releasedUnits++;
             }

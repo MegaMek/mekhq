@@ -154,6 +154,7 @@ class JournalPage implements ConsoleSection {
     private final DefaultListModel<Object> listModel = new DefaultListModel<>();
     private final JList<Object> list = new JList<>(listModel);
     private final JLabel matches = Hud.hint("");
+    private boolean rebuildingList;
 
     // Reader
     private final JPanel reader = column();
@@ -249,7 +250,7 @@ class JournalPage implements ConsoleSection {
         list.setBackground(SURFACE_DEEP);
         list.setCellRenderer(new EntryRenderer());
         list.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
+            if (!event.getValueIsAdjusting() && !rebuildingList) {
                 if (list.getSelectedValue() instanceof String) {
                     list.clearSelection();
                 } else {
@@ -521,28 +522,33 @@ class JournalPage implements ConsoleSection {
         if (!oldestFirst) {
             Collections.reverse(entries);
         }
-        listModel.clear();
-        String month = null;
-        for (JournalEntry entry : entries) {
-            String entryMonth = entry.getDate().getMonth().getDisplayName(TextStyle.FULL,
-                  MekHQ.getMHQOptions().getLocale()) + " " + entry.getDate().getYear();
-            if (!entryMonth.equals(month)) {
-                listModel.addElement(entryMonth);
-                month = entryMonth;
+        JournalEntry selected = (toSelect != null && entries.contains(toSelect)) ? toSelect
+                                      : entries.isEmpty() ? null : entries.get(0);
+        rebuildingList = true;
+        try {
+            listModel.clear();
+            String month = null;
+            for (JournalEntry entry : entries) {
+                String entryMonth = entry.getDate().getMonth().getDisplayName(TextStyle.FULL,
+                      MekHQ.getMHQOptions().getLocale()) + " " + entry.getDate().getYear();
+                if (!entryMonth.equals(month)) {
+                    listModel.addElement(entryMonth);
+                    month = entryMonth;
+                }
+                listModel.addElement(entry);
             }
-            listModel.addElement(entry);
+            if (selected != null) {
+                list.setSelectedValue(selected, true);
+            } else {
+                list.clearSelection();
+            }
+        } finally {
+            rebuildingList = false;
         }
 
         int total = console.roleplay().getJournal().size() + console.roleplay().getOracleLog().size();
         matches.setText(getFormattedTextAt(RESOURCE_BUNDLE, "OracleConsole.journal.matches", entries.size(), total));
 
-        JournalEntry selected = (toSelect != null && entries.contains(toSelect)) ? toSelect
-                                      : entries.isEmpty() ? null : entries.get(0);
-        if (selected != null) {
-            list.setSelectedValue(selected, true);
-        } else {
-            list.clearSelection();
-        }
         showEntry(selected);
     }
 

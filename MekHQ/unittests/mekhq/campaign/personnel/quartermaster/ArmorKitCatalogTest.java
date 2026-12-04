@@ -128,11 +128,11 @@ class ArmorKitCatalogTest {
     }
 
     @Test
-    void vehicleGroupIsTheFiveVehicleKits() {
+    void vehicleGroupIsTheVehicleKits() {
         Set<String> names = availableNames(Category.INFANTRY);
         assertTrue(names.contains(KIT_SNOWSUIT));
         assertTrue(names.contains(KIT_FLAK_STANDARD));
-        assertTrue(names.contains(KIT_SNOWSUIT));
+        assertTrue(names.contains(KIT_PARKA));
         assertFalse(names.contains(KIT_MEKWARRIOR_BASIC));
         assertFalse(names.contains(KIT_AEROSPACE_PILOT));
     }
@@ -149,8 +149,13 @@ class ArmorKitCatalogTest {
     }
 
     @Test
-    void spaceCrewGroupOffersTheSameKitsAsVehicleCrews() {
-        assertEquals(availableNames(Category.INFANTRY), availableNames(Category.SPACE_CREW));
+    void spaceCrewGroupOffersTheShipboardSuits() {
+        assertEquals(Set.of(KIT_ENVIRONMENT_SUIT_LIGHT,
+              KIT_ENGINEERING_SUIT,
+              KIT_ENVIRONMENT_SUIT_HOSTILE,
+              KIT_ENVIRONMENT_SUIT_MARINE,
+              KIT_SPACESUIT,
+              KIT_SPACESUIT_COMBAT), availableNames(Category.SPACE_CREW));
     }
     // endregion availableKits
 

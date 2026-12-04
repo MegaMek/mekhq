@@ -32,16 +32,16 @@
  */
 package mekhq.campaign.personnel.marriage;
 
-import static org.mockito.Mockito.lenient;
-
 import static mekhq.campaign.enums.DailyReportType.PERSONNEL;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.lenient;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -50,8 +50,11 @@ import java.util.stream.Stream;
 
 import megamek.common.enums.Gender;
 import mekhq.campaign.Campaign;
-import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.FixedLocation;
+import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.MergingSurnameStyle;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
@@ -60,6 +63,7 @@ import mekhq.campaign.personnel.familyTree.Genealogy;
 import mekhq.campaign.personnel.ranks.RankSystem;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.universe.Faction;
+import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -499,6 +503,50 @@ public class AbstractMarriageTest {
         assertEquals(origin, spouse.getGenealogy().getSpouse());
         assertEquals(spouse, origin.getGenealogy().getSpouse());
         verify(mockMergingSurnameStyle, times(1)).apply(any(), any(), any(), any());
+    }
+
+    @Test
+    public void testSafeSpouse_randomMarriageNeedsTheSamePlace() {
+        doCallRealMethod().when(mockMarriage).safeSpouse(any(), any(), any(), any(), anyBoolean());
+        when(mockMarriage.canMarry(any(), any(), anyBoolean())).thenReturn(null);
+
+        final Genealogy mockGenealogy = mock(Genealogy.class);
+        when(mockGenealogy.checkMutualAncestors(any(), anyInt())).thenReturn(false);
+        final Person mockPerson = mock(Person.class);
+        when(mockPerson.getGenealogy()).thenReturn(mockGenealogy);
+        lenient().when(mockPerson.getPrisonerStatus()).thenReturn(PrisonerStatus.FREE);
+        final Person spouseAtABase = mock(Person.class);
+        lenient().when(spouseAtABase.getPrisonerStatus()).thenReturn(PrisonerStatus.FREE);
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        when(spouseAtABase.getLocationNode()).thenReturn(base.getBasePersonnel().getLocationNode());
+
+        assertFalse(mockMarriage.safeSpouse(mockCampaign, LocalDate.ofYearDay(3025, 1), mockPerson, spouseAtABase,
+              true));
+        // A manual marriage can still bring them together
+        assertTrue(mockMarriage.safeSpouse(mockCampaign, LocalDate.ofYearDay(3025, 1), mockPerson, spouseAtABase,
+              false));
+    }
+
+    @Test
+    public void testMarry_newSpouseJoinsTheirPartnerAtABase() {
+        doCallRealMethod().when(mockMarriage).marry(any(), any(), any(), any(), any(), anyBoolean());
+        Faction campaignFaction = mock(Faction.class);
+        lenient().when(mockCampaign.getPlayerForce().getFaction()).thenReturn(campaignFaction);
+        lenient().when(campaignFaction.getShortName()).thenReturn("MERC");
+        lenient().when(mockCampaign.getPlayerForce().getRankSystem()).thenReturn(mock(RankSystem.class));
+
+        final Person origin = new Person("Origin", "Origin", mockCampaign);
+        origin.setJoinedCampaign(LocalDate.ofYearDay(3025, 1));
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        origin.setParent(base.getBasePersonnel());
+
+        final Person newSpouse = new Person("Spouse", "Spouse", mockCampaign);
+
+        final MergingSurnameStyle mockMergingSurnameStyle = mock(MergingSurnameStyle.class);
+        mockMarriage.marry(mockCampaign, LocalDate.ofYearDay(3025, 1), origin, newSpouse, mockMergingSurnameStyle,
+              false);
+
+        assertSame(base, LocationUtils.findEffectivePlace(newSpouse));
     }
 
     //region New Week

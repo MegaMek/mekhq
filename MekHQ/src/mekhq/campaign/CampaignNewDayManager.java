@@ -1386,8 +1386,10 @@ public class CampaignNewDayManager {
                 }
 
                 // today-first so an open-ended contract (null end date) is simply "not ending today" rather than a
-                // dereference of null.
-                if (!today.equals(contract.getEndingDate())) {
+                // dereference of null. A contract the employer has extended under the emergency clause runs to its
+                // new end date: its objectives were already met when the clause was invoked, so ending it early again
+                // would undo the extension and let the player re-roll it every day.
+                if (!today.equals(contract.getEndingDate()) && (contract.getEmergencyExtensionStartDate() == null)) {
                     boolean isUseMaplessMode = campaignOptions.isUseStratConMaplessMode();
                     int victoryPoints = ContractScore.getContractScore(isUseMaplessMode, contract);
                     int requiredVictoryPoints = contract.getRequiredVictoryPoints();

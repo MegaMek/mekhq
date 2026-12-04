@@ -220,18 +220,24 @@ public abstract class AbstractLocation implements IPlace {
     }
 
     /**
-     * Checks all personnel in the given campaign for the "Transit Disorientation Syndrome" flaw and applies fatigue
-     * adjustments if specified. Personnel without the flaw are ignored.
+     * Checks the personnel travelling with this location for the "Transit Disorientation Syndrome" flaw and applies
+     * fatigue adjustments if specified. Personnel without the flaw are ignored.
      *
-     * @param campaign     The campaign instance containing the personnel to check.
+     * <p>Only personnel nested under this location's node are affected. A campaign can have several locations
+     * jumping independently (the main force, a detachment, students travelling to or from an academy), and one of
+     * them jumping must not fatigue personnel who are sitting somewhere else.</p>
+     *
+     * @param campaign     The campaign instance, used to process any resulting fatigue actions.
      * @param isUseFatigue If true, applies fatigue adjustments to affected personnel.
      * @param fatigueRate  The rate at which fatigue is applied to the affected personnel.
      */
-    static void checkForTransitDisorientationSyndrome(Campaign campaign, boolean isUseFatigue, int fatigueRate) {
+    void checkForTransitDisorientationSyndrome(Campaign campaign, boolean isUseFatigue, int fatigueRate) {
         if (isUseFatigue) {
-            for (Person person : campaign.getPlayerForce()
-                                       .getHumanResources()
-                                       .getPersonnelFilteringOutDepartedAndAbsent()) {
+            for (Person person : fetchPersonnelAtLocation()) {
+                if (person.getStatus().isDepartedUnit() || person.getStatus().isAbsent()) {
+                    continue;
+                }
+
                 if (!person.getOptions().booleanOption(FLAW_TRANSIT_DISORIENTATION_SYNDROME)) {
                     continue;
                 }

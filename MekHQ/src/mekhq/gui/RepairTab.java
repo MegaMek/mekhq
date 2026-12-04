@@ -119,6 +119,8 @@ import mekhq.service.mrms.MRMSService;
  */
 public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
     private static final int TECH_ROW_HEIGHT = 75;
+    // Tall enough for six lines: a salvage task naming the units that need its part has one more than most
+    private static final int TASK_ROW_HEIGHT = 115;
     private static final MMLogger LOGGER = MMLogger.create(RepairTab.class);
     private static final String PARTS_ACQUISITION_REFRESH = "RepairTab.partsAcquisition";
     private static final List<ReadoutSections> SERVICED_UNIT_READOUT_SECTIONS = List.of(
@@ -426,7 +428,8 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
 
         taskModel = new TaskTableModel(getCampaignGui(), this);
         taskTable = new JTable(taskModel);
-        taskTable.setRowHeight(UIUtil.scaleForGUI(70));
+        // Set once here: setting it from the cell renderer repaints the table on every paint, which never settles
+        taskTable.setRowHeight(UIUtil.scaleForGUI(TASK_ROW_HEIGHT));
         taskTable.getColumnModel().getColumn(0).setCellRenderer(taskModel.getRenderer(getIconPackage()));
         taskTable.getSelectionModel().addListSelectionListener(ev -> {
             if (!ev.getValueIsAdjusting()) {
@@ -894,6 +897,21 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
         }
 
         refreshPartsAcquisition();
+        // The same unit may still be selected, keeping its task list, while its tasks' state has changed
+        redrawTaskCells();
+    }
+
+    /**
+     * Rebuilds the task cells, for when something they show (stock, the AsTech pool, the techs on hand) changed
+     * without the task list being replaced. The task table keeps each task's cell between draws, see
+     * {@link TaskTableModel#clearTaskCells()}.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void redrawTaskCells() {
+        taskModel.clearTaskCells();
+        taskTable.repaint();
     }
 
     public void refreshTaskList() {
@@ -991,7 +1009,7 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
         Campaign campaign = getCampaign();
         List<Person> techs = campaign.getPlayerForce()
                                    .getHumanResources()
-                                   .getSkilledTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                   .getSkilledTechs(campaign.getAllUnits(),
                                          campaign.getCampaignOptions(),
                                          campaign.getPlayerForce().isClanForce(),
                                          campaign.getLocalDate(),
@@ -1025,6 +1043,8 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
         } else {
             techTable.clearSelection(); // Clear selection if there's no valid option
         }
+        // With no tech selected, a task's state is judged against the techs on hand
+        redrawTaskCells();
     }
 
     /**
@@ -1040,6 +1060,8 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
         }
         astechString += " (" + getCampaign().getNumberAsTechs() + " AsTechs)</html>";
         asTechPoolLabel.setText(astechString);
+        // A task's time left counts the AsTechs helping
+        redrawTaskCells();
     }
 
     /**
@@ -1154,6 +1176,7 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
     @Subscribe
     public void handle(ProcurementEvent ev) {
         filterTasks();
+        redrawTaskCells();
         acquireScheduler.schedule();
     }
 
@@ -1171,10 +1194,12 @@ public final class RepairTab extends CampaignGuiTab implements ITechWorkPanel {
     @Subscribe
     public void handle(OvertimeModeEvent ev) {
         filterTechs();
+        redrawTaskCells();
     }
 
     @Subscribe
     public void handle(AsTechPoolChangedEvent ev) {
         filterTechs();
+        redrawTaskCells();
     }
 }

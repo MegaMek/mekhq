@@ -161,6 +161,39 @@ class OracleActionsTest {
     }
 
     @Test
+    void rerollingReplacesTheLogOfTheRolledOverPrompts() {
+        PlotThread thread = actions.createThread("Hunt", PlotThreadLength.SHORT);
+        actions.revealNextStep(thread);
+        String revealHeading = roleplay.getOracleLog().get(1).getText().lines().findFirst().orElseThrow();
+
+        assertNotNull(actions.rerollLatestStep(thread));
+        assertNotNull(actions.rerollLatestStep(thread));
+
+        List<JournalEntry> log = roleplay.getOracleLog();
+        assertEquals(2, log.size(), "created, and the reveal with its latest prompts");
+        // The prompts' tables are picked at random, so only the heading is the same from roll to roll.
+        assertEquals(revealHeading, log.get(1).getText().lines().findFirst().orElseThrow(),
+              "the new record keeps the reveal's heading");
+        assertEquals(Set.of(thread.getId()), log.get(1).getThreads());
+    }
+
+    @Test
+    void rerollingKeepsEditedOrRandomEventLogs() {
+        PlotThread thread = actions.createThread("Hunt", PlotThreadLength.SHORT);
+        actions.revealNextStep(thread);
+        JournalEntry edited = roleplay.getOracleLog().get(1);
+        edited.setText(edited.getText() + "\nThe trail leads to Galax.");
+        actions.rerollLatestStep(thread);
+        assertTrue(roleplay.getOracleLog().contains(edited), "an edited record is the player's, so it is kept");
+        assertEquals(3, roleplay.getOracleLog().size());
+
+        AskOutcome event = actions.ask("", FateChartOdds.FIFTY_FIFTY, YES_WITH_EVENT, MOVE_TOWARD);
+        actions.rerollLatestStep(thread);
+        assertTrue(roleplay.getOracleLog().contains(event.log()), "a random event's record is kept");
+        assertEquals(5, roleplay.getOracleLog().size());
+    }
+
+    @Test
     void conceptsAreLogged() {
         List<Concepts.Concept> concepts = actions.rollConcepts(List.of(OracleTable.THEMES_FEAR));
         assertEquals("themes_fear", concepts.get(0).meaning());

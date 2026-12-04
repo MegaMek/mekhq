@@ -1710,6 +1710,28 @@ public enum ProstheticType {
     }
 
     /**
+     * @return {@code true} if this surgery only mends broken bones, leaving every other injury at the location (and
+     *       any prosthetic there) in place
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isFractureRemoveOnly() {
+        return this == FRACTURE_REPAIR;
+    }
+
+    /**
+     * @return {@code true} if this surgery takes out the prosthetics at a limb, leaving the limb missing only where a
+     *       prosthetic stood in for it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isProstheticRemoval() {
+        return this == REMOVE_ARM || this == REMOVE_HAND || this == REMOVE_LEG || this == REMOVE_FOOT;
+    }
+
+    /**
      * Determines which {@link AvailabilityValue} applies for a given year.
      *
      * @param gameYear the current in-game year

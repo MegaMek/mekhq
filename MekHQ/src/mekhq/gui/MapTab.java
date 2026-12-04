@@ -38,6 +38,7 @@ import static mekhq.MHQConstants.CONFIRMATION_BEGIN_TRANSIT;
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.MEKHQ;
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.outOfContractMothballAutomation;
+import static mekhq.campaign.mission.contract.utilities.ContractAutomation.performActivationAfterCancelledTrip;
 import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.randomEvents.prisoners.RecoverMIAPersonnel.abandonMissingPersonnel;
 
@@ -1654,6 +1655,10 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
             return;
         }
         currentLocation.setJumpPath(null);
+
+        // A trip cancelled before leaving the world will never arrive, so bring back any units mothballed for it now.
+        performActivationAfterCancelledTrip(getCampaign(), getCampaign().getPlayerForce().getForceDetachment());
+
         refreshPlanetView();
         panMap.repaint();
     }

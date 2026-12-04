@@ -32,6 +32,7 @@
  */
 package mekhq.campaign.digitalGM.stratCon;
 
+import static mekhq.campaign.enums.DailyReportType.SKILL_CHECKS;
 import static mekhq.campaign.personnel.skills.SkillType.S_SENSOR_OPERATIONS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1414,6 +1415,28 @@ class StratConRulesManagerTest {
         }
 
         @Test
+        void testBuildScoutMap_TN_EnhancedImaging() {
+            // skill 4, 45t (0), speed 5 (0), Enhanced Imaging (-1)
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, false)), 45, 5, false, false, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
+        void testBuildScoutMap_TN_EnhancedImaging_AP_DoNotStack() {
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, false)), 45, 5, false, true, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
+        void testBuildScoutMap_TN_EagleEyes_EnhancedImaging_DoNotStack() {
+            ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, true)), 45, 5, false, false, false,
+                  true, false, false);
+            assertEquals(3, bestScout.skillCheck().getTargetNumber().getValue());
+        }
+
+        @Test
         void testBuildScoutMap_TN_AllModifiersCombined() {
             // skill 4, 60t (+2), speed 8 (-1), sensors (-1), Eagle Eyes blocked by sensors (0)
             ScoutRecord bestScout = getBestScoutForUnit(List.of(mockPerson(4, true)), 60, 8, false, true);
@@ -1527,12 +1550,19 @@ class StratConRulesManagerTest {
                   useAgingEffects, isClanCampaign);
         }
 
+        private ScoutRecord getBestScoutForUnit(List<Person> crew, double unitWeight, int unitSpeed,
+              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean useAgingEffects,
+              boolean isClanCampaign) {
+            return getBestScoutForUnit(crew, unitWeight, unitSpeed, hasImprovedSensors, hasActiveProbe, hasReconCamera,
+                  false, useAgingEffects, isClanCampaign);
+        }
+
         /**
          * Mocks a single unit with multiple crew members and gets the best scout
          */
         private ScoutRecord getBestScoutForUnit(List<Person> crew, double unitWeight, int unitSpeed,
-              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean useAgingEffects,
-              boolean isClanCampaign) {
+              boolean hasImprovedSensors, boolean hasActiveProbe, boolean hasReconCamera, boolean hasEnhancedImaging,
+              boolean useAgingEffects, boolean isClanCampaign) {
             Formation formation = mock(Formation.class);
             mekhq.campaign.LocalHangar hangar = mock(mekhq.campaign.LocalHangar.class);
             Unit unit = mock(Unit.class);
@@ -1550,6 +1580,7 @@ class StratConRulesManagerTest {
                 entityUtils.when(() -> EntityUtilities.hasImprovedSensors(entity)).thenReturn(hasImprovedSensors);
                 entityUtils.when(() -> EntityUtilities.hasActiveProbe(entity)).thenReturn(hasActiveProbe);
                 entityUtils.when(() -> EntityUtilities.hasReconCamera(entity)).thenReturn(hasReconCamera);
+                entityUtils.when(() -> EntityUtilities.hasEnhancedImaging(entity)).thenReturn(hasEnhancedImaging);
 
                 Campaign campaign = mockCampaign(useAgingEffects, isClanCampaign);
                 List<ScoutRecord> scouts = StratConRulesManager.buildScoutMap(formation, hangar, campaign);
@@ -1595,9 +1626,10 @@ class StratConRulesManagerTest {
 
     /**
      * Covers how a deployed force scans the hexes around it: scan range, the advanced scouting single roll per scout,
-     * light scouts' extra range, failed rolls, already-revealed hexes, and the early exit when the deployment hex holds
-     * a scenario. Also covers patrols told to Remain Deployed, which scout again instead of returning until their whole
-     * area is scouted.
+     * light scouts' extra range, failed rolls, already-revealed hexes, and the circumstances that stop a formation
+     * scouting at all - a scenario or hostile facility on its hex, a facility action, an engagement, or no scan range -
+     * along with the report saying why. Also covers patrols told to Remain Deployed, which scout again instead of
+     * returning until their whole area is scouted.
      */
     @Nested
     class ScanNeighboringCoords {
@@ -1866,6 +1898,150 @@ class StratConRulesManagerTest {
             scan(mockScout(HEAVY_SCOUT_WEIGHT));
 
             assertEquals(1, revealedCount());
+        }
+
+        // -- Circumstances that stop a formation scouting --
+
+        private StratConFacility hostileFacility() {
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Opposing);
+            return facility;
+        }
+
+        @Test
+        void hostileFacilityOnDeploymentHex_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            doReturn(hostileFacility()).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void alliedFacilityOnDeploymentHex_doesNotStopScanning() throws Exception {
+            setUp(false, 1);
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Allied);
+            doReturn(facility).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(7, revealedCount());
+        }
+
+        @Test
+        void performingFacilityAction_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            doReturn(mock(StratConFacilityOrder.class)).when(track).getFacilityOrder(FORCE_ID);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void engagedInScenario_stopsScanningNeighbors() throws Exception {
+            setUp(false, 2);
+            Formation formation = campaign.getPlayerForce().getFormation(FORCE_ID);
+            when(formation.isDeployed()).thenReturn(true);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            assertEquals(1, revealedCount());
+        }
+
+        @Test
+        void advancedScouting_blockedOnArrival_reportsWhy() throws Exception {
+            setUp(true, 2);
+            doReturn(mock(StratConScenario.class)).when(track).getScenario(CENTER);
+            ScoutRecord scout = mockScout(LIGHT_SCOUT_WEIGHT, true);
+            scan(scout);
+
+            verify(campaign).addReport(eq(SKILL_CHECKS), contains("proximity to a combat engagement"));
+            verify(scout.skillCheck(), never()).resolve(anyBoolean(), any());
+        }
+
+        @Test
+        void advancedScouting_blockedWhileAlreadyOnTheHex_reportsNothing() throws Exception {
+            setUp(true, 2);
+            track.assignForce(FORCE_ID, CENTER, LocalDate.of(3050, 1, 1), false);
+            doReturn(mock(StratConScenario.class)).when(track).getScenario(CENTER);
+            scan(mockScout(LIGHT_SCOUT_WEIGHT, true));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), anyString());
+        }
+
+        @Test
+        void standardScouting_blockedOnArrival_reportsNothing() throws Exception {
+            setUp(false, 2);
+            doReturn(hostileFacility()).when(track).getFacility(CENTER);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), anyString());
+        }
+
+        @Test
+        void advancedScouting_zeroScanRange_reportsWhy() throws Exception {
+            setUp(true, 0);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT, true), mockScout(HEAVY_SCOUT_WEIGHT, true));
+
+            verify(campaign, times(1)).addReport(eq(SKILL_CHECKS), contains("scan range of 0"));
+        }
+
+        @Test
+        void advancedScouting_oneScoutWithReach_reportsNoZeroScanRange() throws Exception {
+            setUp(true, 0);
+            scan(mockScout(HEAVY_SCOUT_WEIGHT, true), mockScout(LIGHT_SCOUT_WEIGHT, true));
+
+            verify(campaign, never()).addReport(eq(SKILL_CHECKS), contains("scan range of 0"));
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+              // engagement outranks everything else
+              "true, true, true, true, StratConRulesManager.scoutingBlockedByEngagement",
+              "false, true, true, true, StratConRulesManager.scoutingBlockedByFacilityAction",
+              "false, false, true, true, StratConRulesManager.scoutingBlockedByCombatProximity",
+              "false, false, false, true, StratConRulesManager.scoutingBlockedByFacilityProximity",
+              "false, false, false, false, "
+        })
+        void getBlockedScoutingReportKey_followsPrecedence(boolean isEngagedInScenario,
+              boolean isPerformingFacilityAction, boolean hasScenarioOnHex, boolean hasHostileFacilityOnHex,
+              String expectedKey) {
+            StratConScenario scenario = hasScenarioOnHex ? mock(StratConScenario.class) : null;
+            StratConFacility facility = hasHostileFacilityOnHex ? hostileFacility() : null;
+
+            assertEquals(expectedKey, StratConRulesManager.getBlockedScoutingReportKey(isEngagedInScenario,
+                  isPerformingFacilityAction, scenario, facility));
+        }
+
+        @Test
+        void getBlockedScoutingReportKey_alliedFacilityDoesNotBlock() {
+            StratConFacility facility = new StratConFacility();
+            facility.setOwner(ForceAlignment.Allied);
+
+            assertNull(StratConRulesManager.getBlockedScoutingReportKey(false, false, null, facility));
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+              // a heavy scout with no patrol and no track bonus has no reach
+              "50.0, 0, 0, true",
+              // a light scout reaches one hex under Advanced Scouting
+              "35.0, 0, 0, false",
+              // a heavy patrol scout reaches one hex
+              "50.0, 1, 0, false",
+              // a heavy patrol scout jammed down to 0 is reported as jammed instead
+              "50.0, 0, -1, false"
+        })
+        void isFormationOutOfScoutingReach_onlyWhenNoScoutReachesAndNoneIsJammed(double unitWeight,
+              int scanRangeIncrease, int trackScanRangeIncrease, boolean expectedOutOfReach) {
+            List<ScoutRecord> scouts = List.of(new ScoutRecord(mock(Person.class), mock(SkillCheck.class), unitWeight));
+
+            assertEquals(expectedOutOfReach, StratConRulesManager.isFormationOutOfScoutingReach(scouts,
+                  scanRangeIncrease, trackScanRangeIncrease));
+        }
+
+        @Test
+        void isFormationOutOfScoutingReach_noScouts_isFalse() {
+            assertFalse(StratConRulesManager.isFormationOutOfScoutingReach(List.of(), 0, 0));
         }
 
         // -- Remain Deployed patrols --
@@ -2672,6 +2848,7 @@ class StratConRulesManagerTest {
     class EligibleLeadershipUnits {
         private static final int PRIMARY_ID = 3;
         private static final int AUXILIARY_LANCE_ID = 8;
+        private static final int AUXILIARY_COMPANY_ID = 9;
 
         private Campaign campaign;
         private StratConScenario scenario;
@@ -2681,7 +2858,7 @@ class StratConRulesManagerTest {
         private Unit mockMekUnit(int formationId) {
             Entity entity = mock(Entity.class);
             when(entity.getUnitType()).thenReturn(UnitType.MEK);
-            when(entity.calculateBattleValue(true, true)).thenReturn(500);
+            when(entity.calculateBattleValue(true, true, true)).thenReturn(500);
 
             UUID unitId = UUID.randomUUID();
             Unit unit = mock(Unit.class);
@@ -2734,6 +2911,37 @@ class StratConRulesManagerTest {
             assertEquals(List.of(auxiliaryUnit), eligible);
         }
 
+        /** Marks the given formation as deployed to the AO on an active StratCon contract. */
+        private void deployToTheAO(int formationId) {
+            StratConCampaignState contractState = mock(StratConCampaignState.class);
+            when(contractState.isForceDeployedHere(formationId)).thenReturn(true);
+            AbstractContract contract = mock(AbstractContract.class);
+            when(contract.getStratConCampaignState()).thenReturn(contractState);
+            when(campaign.getActiveContracts()).thenReturn(List.of(contract));
+        }
+
+        @Test
+        void unitWhoseFormationIsDeployedToTheAOIsNotOffered() {
+            setUp();
+            deployToTheAO(AUXILIARY_LANCE_ID);
+
+            assertTrue(StratConRulesManager.getEligibleLeadershipUnits(campaign, scenario, 3, List.of(PRIMARY_ID))
+                             .isEmpty());
+        }
+
+        @Test
+        void unitWhoseParentFormationIsDeployedToTheAOIsNotOffered() {
+            setUp();
+            Formation company = mock(Formation.class);
+            when(company.getId()).thenReturn(AUXILIARY_COMPANY_ID);
+            Formation auxiliaryLance = campaign.getPlayerForce().getFormation(AUXILIARY_LANCE_ID);
+            when(auxiliaryLance.getParentFormation()).thenReturn(company);
+            deployToTheAO(AUXILIARY_COMPANY_ID);
+
+            assertTrue(StratConRulesManager.getEligibleLeadershipUnits(campaign, scenario, 3, List.of(PRIMARY_ID))
+                             .isEmpty());
+        }
+
         @Test
         void emptyScenarioPrimaryOffersNoLeadershipUnits() {
             setUp();
@@ -2757,14 +2965,15 @@ class StratConRulesManagerTest {
     }
 
     /**
-     * Auxiliary Combat Teams only supply individual Leadership units. They must never be offered as a formation, either
-     * as the primary force or as reinforcements, and only Maneuver teams get the improved reinforcement roll.
+     * Auxiliary Combat Teams can't be the primary force (they supply individual Leadership units instead), but can be
+     * sent in whole as reinforcements. Reserve teams are never offered. Only Maneuver teams get the improved
+     * reinforcement roll.
      *
      * @author Illiani
      * @since 0.51.01
      */
     @Nested
-    class AuxiliaryTeamsAreNotDeployable {
+    class AuxiliaryTeamDeployment {
         private static final int FORMATION_ID = 4;
 
         private Campaign campaign;
@@ -2779,29 +2988,12 @@ class StratConRulesManagerTest {
             campaignState = mock(StratConCampaignState.class);
             when(campaignState.getSupportPoints()).thenReturn(1);
 
-            Formation formation = mock(Formation.class);
-            when(formation.getId()).thenReturn(FORMATION_ID);
-            when(formation.getPrimaryUnitType(campaign)).thenReturn(UnitType.MEK);
-            // Mockito returns null, not an empty Vector, for these unstubbed calls.
-            when(formation.getAllUnits(false)).thenReturn(new Vector<>());
-            when(formation.getUnits()).thenReturn(new Vector<>());
-            when(formation.getSubFormations()).thenReturn(new Vector<>());
-            when(formation.getAllUnitsAsUnits(any(mekhq.campaign.LocalHangar.class), eq(false)))
-                  .thenReturn(List.of(mock(Unit.class)));
-            when(campaign.getPlayerForce().getFormation(FORMATION_ID)).thenReturn(formation);
-
-            combatTeam = mock(CombatTeam.class);
-            when(combatTeam.getFormationId()).thenReturn(FORMATION_ID);
-            when(combatTeam.getRole()).thenReturn(combatRole);
-            Hashtable<Integer, CombatTeam> combatTeamsMap = new Hashtable<>();
-            combatTeamsMap.put(FORMATION_ID, combatTeam);
-            when(campaign.getPlayerForce().getCombatTeamsAsMap(campaign)).thenReturn(combatTeamsMap);
+            mockDeployableFormation(campaign, FORMATION_ID);
+            combatTeam = mockCombatTeam(campaign, FORMATION_ID, combatRole);
         }
 
         private List<Integer> availableForceIds(boolean reinforcements) {
-            return StratConRulesManager.getAvailableForceIDsForManualDeployment(
-                  ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_MIX, campaign, currentTrack, reinforcements, null,
-                  campaignState, false);
+            return availableForceIdsForManualDeployment(campaign, currentTrack, campaignState, reinforcements);
         }
 
         @ParameterizedTest
@@ -2812,10 +3004,24 @@ class StratConRulesManagerTest {
             assertEquals(List.of(FORMATION_ID), availableForceIds(reinforcements));
         }
 
+        @Test
+        void auxiliaryTeamIsNotOfferedAsThePrimaryForce() {
+            setUp(CombatRole.AUXILIARY);
+
+            assertTrue(availableForceIds(false).isEmpty());
+        }
+
+        @Test
+        void auxiliaryTeamIsOfferedAsReinforcements() {
+            setUp(CombatRole.AUXILIARY);
+
+            assertEquals(List.of(FORMATION_ID), availableForceIds(true));
+        }
+
         @ParameterizedTest
         @ValueSource(booleans = { false, true })
-        void auxiliaryTeamIsNeverOffered(boolean reinforcements) {
-            setUp(CombatRole.AUXILIARY);
+        void reserveTeamIsNeverOffered(boolean reinforcements) {
+            setUp(CombatRole.RESERVE);
 
             assertTrue(availableForceIds(reinforcements).isEmpty());
         }
@@ -2830,5 +3036,119 @@ class StratConRulesManagerTest {
             assertEquals(StratConRulesManager.ReinforcementEligibilityType.REGULAR,
                   StratConRulesManager.getReinforcementType(FORMATION_ID, currentTrack, campaign, campaignState));
         }
+    }
+
+    /**
+     * A formation that is deployed to the AO - on a track itself, inside a formation on a track, or with any
+     * sub-formation on a track - is wholly or partly away already, so it must not be offered for deployment, either as
+     * the primary force or as reinforcements.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    @Nested
+    class FormationsDeployedToTheAOAreNotOffered {
+        private static final int FORMATION_ID = 4;
+        private static final int PARENT_ID = 2;
+        private static final int CHILD_ID = 6;
+
+        private Campaign campaign;
+        private StratConTrackState currentTrack;
+        private StratConCampaignState campaignState;
+        private Formation formation;
+        private Map<Integer, StratConCoords> assignedForceCoords;
+
+        @BeforeEach
+        void setUp() {
+            campaign = MHQTestUtilities.mockCampaign();
+            currentTrack = mock(StratConTrackState.class);
+            campaignState = mock(StratConCampaignState.class);
+            when(campaignState.getSupportPoints()).thenReturn(1);
+
+            // A track elsewhere in the AO that the tests deploy formations to.
+            assignedForceCoords = new HashMap<>();
+            StratConTrackState areaOfOperationsTrack = mock(StratConTrackState.class);
+            when(areaOfOperationsTrack.getAssignedForceCoords()).thenReturn(assignedForceCoords);
+            StratConCampaignState contractState = mock(StratConCampaignState.class);
+            when(contractState.getTracks()).thenReturn(List.of(areaOfOperationsTrack));
+            AbstractContract contract = mock(AbstractContract.class);
+            when(contract.getStratConCampaignState()).thenReturn(contractState);
+            when(campaign.getActiveContracts()).thenReturn(List.of(contract));
+
+            formation = mockDeployableFormation(campaign, FORMATION_ID);
+            mockCombatTeam(campaign, FORMATION_ID, CombatRole.MANEUVER);
+        }
+
+        private List<Integer> availableForceIds(boolean reinforcements) {
+            return availableForceIdsForManualDeployment(campaign, currentTrack, campaignState, reinforcements);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void formationNotInTheAOIsOffered(boolean reinforcements) {
+            assertEquals(List.of(FORMATION_ID), availableForceIds(reinforcements));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void formationOnATrackIsNotOffered(boolean reinforcements) {
+            assignedForceCoords.put(FORMATION_ID, new StratConCoords(1, 1));
+
+            assertTrue(availableForceIds(reinforcements).isEmpty());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void formationInsideAFormationOnATrackIsNotOffered(boolean reinforcements) {
+            Formation parent = mock(Formation.class);
+            when(parent.getId()).thenReturn(PARENT_ID);
+            when(formation.getParentFormation()).thenReturn(parent);
+            assignedForceCoords.put(PARENT_ID, new StratConCoords(1, 1));
+
+            assertTrue(availableForceIds(reinforcements).isEmpty());
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { false, true })
+        void formationWithASubFormationOnATrackIsNotOffered(boolean reinforcements) {
+            Formation child = mock(Formation.class);
+            when(child.getId()).thenReturn(CHILD_ID);
+            when(formation.getAllSubFormations()).thenReturn(List.of(child));
+            assignedForceCoords.put(CHILD_ID, new StratConCoords(1, 1));
+
+            assertTrue(availableForceIds(reinforcements).isEmpty());
+        }
+    }
+
+    /** A formation mock that passes every deployability check except the combat-role and AO checks under test. */
+    private static Formation mockDeployableFormation(Campaign campaign, int formationId) {
+        Formation formation = mock(Formation.class);
+        when(formation.getId()).thenReturn(formationId);
+        when(formation.getPrimaryUnitType(campaign)).thenReturn(UnitType.MEK);
+        // Mockito returns null, not an empty Vector, for these unstubbed calls.
+        when(formation.getAllUnits(false)).thenReturn(new Vector<>());
+        when(formation.getUnits()).thenReturn(new Vector<>());
+        when(formation.getSubFormations()).thenReturn(new Vector<>());
+        when(formation.getAllUnitsAsUnits(any(mekhq.campaign.LocalHangar.class), eq(false)))
+              .thenReturn(List.of(mock(Unit.class)));
+        when(campaign.getPlayerForce().getFormation(formationId)).thenReturn(formation);
+        return formation;
+    }
+
+    private static CombatTeam mockCombatTeam(Campaign campaign, int formationId, CombatRole combatRole) {
+        CombatTeam combatTeam = mock(CombatTeam.class);
+        when(combatTeam.getFormationId()).thenReturn(formationId);
+        when(combatTeam.getRole()).thenReturn(combatRole);
+        Hashtable<Integer, CombatTeam> combatTeamsMap = new Hashtable<>();
+        combatTeamsMap.put(formationId, combatTeam);
+        when(campaign.getPlayerForce().getCombatTeamsAsMap(campaign)).thenReturn(combatTeamsMap);
+        return combatTeam;
+    }
+
+    private static List<Integer> availableForceIdsForManualDeployment(Campaign campaign,
+          StratConTrackState currentTrack, StratConCampaignState campaignState, boolean reinforcements) {
+        return StratConRulesManager.getAvailableForceIDsForManualDeployment(
+              ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_MIX, campaign, currentTrack, reinforcements, null,
+              campaignState, false);
     }
 }

@@ -33,10 +33,12 @@
 package mekhq.campaign.personnel.procreation;
 
 import static mekhq.campaign.personnel.PersonnelTestUtilities.matchPersonUUID;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,6 +49,7 @@ import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -54,8 +57,11 @@ import megamek.common.compute.Compute;
 import megamek.common.enums.Gender;
 import mekhq.MHQConstants;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.FixedLocation;
+import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.BabySurnameStyle;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
@@ -65,6 +71,7 @@ import mekhq.campaign.personnel.familyTree.Genealogy;
 import mekhq.campaign.personnel.lifeEvents.BirthAnnouncement;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.universe.Faction;
+import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -726,6 +733,42 @@ public class AbstractProcreationTest {
     }
 
     @Test
+    public void testRandomProcreationSpouseIsElsewhere() {
+        // Arrange
+        AbstractProcreation procreation = new RandomProcreation(mockCampaignOptions);
+
+        Person person = mock(Person.class);
+        Person spouse = mock(Person.class);
+        Genealogy genealogy = mock(Genealogy.class);
+        LocalDate date = LocalDate.of(3025, 1, 1);
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+
+        when(person.isWantsChildren()).thenReturn(true);
+        when(person.isPregnant()).thenReturn(false);
+        when(person.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(person.isDeployed()).thenReturn(false);
+        when(person.isChild(date, true)).thenReturn(false);
+        when(person.getAge(date)).thenReturn(21);
+        when(person.isClanPersonnel()).thenReturn(false);
+        when(person.getPrisonerStatus()).thenReturn(PrisonerStatus.FREE);
+        when(person.getGenealogy()).thenReturn(genealogy);
+        when(genealogy.hasSpouse()).thenReturn(true);
+        when(genealogy.getSpouse()).thenReturn(spouse);
+        when(spouse.getGender()).thenReturn(Gender.MALE);
+        when(spouse.isWantsChildren()).thenReturn(true);
+        when(spouse.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(spouse.isDeployed()).thenReturn(false);
+        when(spouse.getLocationNode()).thenReturn(base.getBasePersonnel().getLocationNode());
+
+        // Act
+        String result = procreation.canProcreate(date, person, true);
+
+        // Assert
+        assertEquals(getFormattedTextAt("mekhq.resources.AbstractProcreation", "cannotProcreate.SpouseElsewhere.text"),
+              result);
+    }
+
+    @Test
     public void testAddPregnancy() {
         doCallRealMethod().when(mockProcreation).addPregnancy(any(), any(), any(), eq(false));
         doCallRealMethod().when(mockProcreation).addPregnancy(any(), any(), any(), anyInt(), eq(false));
@@ -908,10 +951,39 @@ public class AbstractProcreationTest {
         when(mockPerson.isPregnant()).thenReturn(true);
         when(mockPerson.getDueDate()).thenReturn(today.plusWeeks(10));
         when(mockPerson.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(mockPerson.getPrisonerStatus()).thenReturn(PrisonerStatus.FREE);
 
         mockProcreation.processNewWeek(mockCampaign, today, mockPerson);
 
         verify(mockPerson, times(1)).changeStatus(mockCampaign, today, PersonnelStatus.ON_MATERNITY_LEAVE);
+    }
+
+    /**
+     * Free personnel and bondsmen go on maternity leave; prisoners, including those becoming bondsmen, do not.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    @ParameterizedTest
+    @EnumSource(value = PrisonerStatus.class)
+    public void testProcessNewWeek_OnlyFreePersonnelAndBondsmenGoOnMaternityLeave(PrisonerStatus prisonerStatus) {
+        doCallRealMethod().when(mockProcreation).processNewWeek(any(), any(), any());
+        doCallRealMethod().when(mockProcreation).processNewWeek(any(), any(), any(), anyBoolean());
+        when(mockCampaignOptions.get(CampaignOption.USE_MATERNITY_LEAVE)).thenReturn(true);
+
+        final LocalDate today = LocalDate.ofYearDay(3025, 1);
+        final Person mockPerson = mock(Person.class);
+        when(mockPerson.getGender()).thenReturn(Gender.FEMALE);
+        when(mockPerson.isPregnant()).thenReturn(true);
+        when(mockPerson.getDueDate()).thenReturn(today.plusWeeks(10));
+        when(mockPerson.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(mockPerson.getPrisonerStatus()).thenReturn(prisonerStatus);
+
+        mockProcreation.processNewWeek(mockCampaign, today, mockPerson);
+
+        int expectedLeaveChanges = prisonerStatus.isFreeOrBondsman() ? 1 : 0;
+        verify(mockPerson, times(expectedLeaveChanges))
+              .changeStatus(mockCampaign, today, PersonnelStatus.ON_MATERNITY_LEAVE);
     }
 
     /**
@@ -1075,6 +1147,31 @@ public class AbstractProcreationTest {
             assertEquals(0, mother.getHits());
             assertTrue(announcements.constructed().isEmpty());
         }
+    }
+
+    /**
+     * A mother at a base has her baby there, not with the main force.
+     */
+    @Test
+    public void testBirth_babyStaysWithAMotherAtABase() {
+        final Person mother = prepareBirth();
+        final List<Person> babies = new ArrayList<>();
+        when(mockCampaign.getPlayerForce().getHumanResources().newDependent(any(), any(), any(), any()))
+              .thenAnswer(invocation -> {
+                  Person baby = new Person(mockCampaign);
+                  babies.add(baby);
+                  return baby;
+              });
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        mother.setParent(base.getBasePersonnel());
+
+        try (MockedConstruction<BirthAnnouncement> ignored = mockConstruction(BirthAnnouncement.class)) {
+            new DisabledRandomProcreation(mockCampaignOptions).birth(mockCampaign, LocalDate.of(3025, 6, 1), mother,
+                  false);
+        }
+
+        assertEquals(1, babies.size());
+        assertSame(base, LocationUtils.findEffectivePlace(babies.get(0)));
     }
 
     /**

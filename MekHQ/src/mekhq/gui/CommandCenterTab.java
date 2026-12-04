@@ -1275,6 +1275,8 @@ public final class CommandCenterTab extends CampaignGuiTab {
 
     @Subscribe
     public void handle(MissionEvent evt) {
+        // a contract's enemy changes where Planetary Acquisition can buy, so the shown odds are worked out again
+        procurementListScheduler.schedule();
         basicInfoScheduler.schedule();
         objectivesScheduler.schedule();
     }

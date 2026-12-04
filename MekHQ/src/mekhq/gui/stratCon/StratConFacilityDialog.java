@@ -208,9 +208,7 @@ public class StratConFacilityDialog extends JDialog {
 
         if (StratConFacilitySupply.isSupplyLinesActive(campaign)) {
             String supplyStatusKey = getSupplyStatusKey(StratConFacilitySupply.getSupplyStatus(track, coords));
-            if (supplyStatusKey != null) {
-                html.append(getTextAt(STRATCON_BUNDLE, supplyStatusKey));
-            }
+            html.append(getTextAt(STRATCON_BUNDLE, supplyStatusKey));
         }
         int besiegerCount = StratConFacilitySiege.getSieges(track, coords).size();
         if (besiegerCount > 0) {
@@ -298,15 +296,13 @@ public class StratConFacilityDialog extends JDialog {
     /**
      * @param supplyStatus a facility's standing on its side's supply lines
      *
-     * @return the {@code AtBStratCon} resource key for the facility's supply line, or {@code null} when there is
-     *       nothing to show, because the sector has no supply lines
+     * @return the {@code AtBStratCon} resource key for the facility's supply line
      *
      * @author Illiani
      * @since 0.51.01
      */
-    private static @Nullable String getSupplyStatusKey(SupplyStatus supplyStatus) {
+    private static String getSupplyStatusKey(SupplyStatus supplyStatus) {
         return switch (supplyStatus) {
-            case NONE -> null;
             case CUT -> "stratConTab.hexInfo.supplyCut";
             case SOURCE -> "stratConTab.hexInfo.supplySource";
             case CONNECTED -> "stratConTab.hexInfo.supplyConnected";

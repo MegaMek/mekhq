@@ -36,6 +36,7 @@ package mekhq.campaign.parts.missing;
 import jakarta.annotation.Nullable;
 import megamek.common.CriticalSlot;
 import megamek.common.TechAdvancement;
+import megamek.common.units.Entity;
 import megamek.common.units.ProtoMek;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.parts.Part;
@@ -92,11 +93,18 @@ public class MissingProtoMekSensor extends MissingPart {
         if (null == unit) {
             return null;
         }
+        final Entity entity = unit.getEntity();
+        if (entity == null) {
+            return null;
+        }
         if (unit.isLocationBreached(ProtoMek.LOC_HEAD)) {
-            return unit.getEntity().getLocationName(ProtoMek.LOC_HEAD) + " is breached.";
+            return entity.getLocationName(ProtoMek.LOC_HEAD) + " is breached.";
         }
         if (unit.isLocationDestroyed(ProtoMek.LOC_HEAD)) {
-            return unit.getEntity().getLocationName(ProtoMek.LOC_HEAD) + " is destroyed.";
+            return entity.getLocationName(ProtoMek.LOC_HEAD) + " is destroyed.";
+        }
+        if (unit.isLocationBlownOff(ProtoMek.LOC_HEAD)) {
+            return entity.getLocationName(ProtoMek.LOC_HEAD) + " is blown off.";
         }
         return null;
     }

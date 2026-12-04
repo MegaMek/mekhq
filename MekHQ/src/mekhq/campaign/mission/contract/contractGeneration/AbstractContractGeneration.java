@@ -61,8 +61,10 @@ import mekhq.campaign.location.ILocation;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosContract;
 import mekhq.campaign.mission.contract.contractData.*;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.PlayerForceStrength;
 import mekhq.campaign.mission.contract.utilities.ContractCharacteristics;
 import mekhq.campaign.mission.contract.utilities.MHQMorale;
+import mekhq.campaign.mission.contract.utilities.NegotiationStepMath.Term;
 import mekhq.campaign.mission.utilities.ContractUtilities;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.reputation.chaosReputation.ChaosReputation;
@@ -94,6 +96,9 @@ public abstract class AbstractContractGeneration {
      */
     private static final int COMSTAR_WOB_FALSE_FLAG_ODDS = 2;
 
+    /** The player's force, measured once for a batch of offers; {@code null} to measure it for each contract. */
+    private @Nullable PlayerForceStrength playerForceStrength;
+
     /**
      * Returns the contract generator appropriate to the search type. Each search type has its own concrete generator,
      * mirroring {@link AbstractContractDeterminationEmployer#forSearchType}: the shared generation skeleton lives here,
@@ -119,6 +124,25 @@ public abstract class AbstractContractGeneration {
      * @since 0.51.01
      */
     protected abstract ContractSearchType getSearchType();
+
+    /**
+     * Rates the contracts this generator creates against an already measured player force, instead of measuring the
+     * force again for each one. Measuring the force is the costly part of the difficulty rating, and it is the same
+     * for every offer generated in one go.
+     *
+     * @param playerForceStrength the player's force, as
+     *                            {@link ChaosContractDeterminationDifficulty#measurePlayerForce} returns it;
+     *                            {@code null} to measure it for each contract
+     *
+     * @return this generator, for chaining
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public AbstractContractGeneration withPlayerForceStrength(@Nullable PlayerForceStrength playerForceStrength) {
+        this.playerForceStrength = playerForceStrength;
+        return this;
+    }
 
     public @Nullable AbstractContract createContract(Campaign campaign, CampaignOptions campaignOptions,
           LocalDate currentDate, Detachment detachment, int contractGenerationModifier,
@@ -206,6 +230,7 @@ public abstract class AbstractContractGeneration {
         }
         // Type-specific fixed/locked terms applied on top of the rolled baseline (e.g. a pirate raid's dictated terms).
         applyTypeSpecificTerms(contract);
+        applyObjectiveSpecificTerms(contract);
 
         // Step 9: Final Tasks
         performFinalTasks(campaign, currentDate, contract, currentLocation);
@@ -217,7 +242,8 @@ public abstract class AbstractContractGeneration {
 
         // Step 10: Difficulty estimate (cached; enemy force and skill are finalized by this point)
         contract.setCachedContractDifficulty(
-              ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract));
+              ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract,
+                    playerForceStrength));
 
         // Step 11: Return the Contract
         return contract;
@@ -680,6 +706,29 @@ public abstract class AbstractContractGeneration {
         // No type-specific terms by default.
     }
 
+    /**
+     * Applies the fixed, non-negotiable terms a particular objective dictates, whatever search type produced it. A
+     * cadre duty carries no salvage - its opposition is the employer's own trainees, so there is nothing to claim - and
+     * that term is locked so it can be neither re-negotiated, lowered, nor raised, regardless of the
+     * non-negotiable-terms campaign option.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static void applyObjectiveSpecificTerms(ChaosContract contract) {
+        if (!contract.getObjectiveType().isCadreDuty()) {
+            return;
+        }
+
+        contract.setContractTerms(contract.getContractTerms().withSalvageRights(ChaosContractStepsTable.STEP_ONE));
+
+        NonNegotiableTermsData locked = contract.getNonNegotiableTermsData();
+        if (locked == null) {
+            locked = NonNegotiableTermsData.none();
+        }
+        contract.setNonNegotiableTermsData(locked.withLocked(Term.SALVAGE));
+    }
+
     private static void determineSchedule(Campaign campaign, boolean useVariableContractLength, LocalDate currentDate,
           AbstractLocation currentLocation, FactionStandings factionStandings,
           boolean overridingCommandCircuitRequirements, boolean isGM, ChaosObjectiveType objectiveType,
@@ -727,7 +776,14 @@ public abstract class AbstractContractGeneration {
     private static @Nonnull EnemyData pickEnemy(Campaign campaign, LocalDate currentDate, ILocation currentLocation,
           EmployerData employerData, ContractObjectiveData objectiveData, ChaosContract contract) {
         EnemyData enemyData;
-        if (employerData.type() == ChaosEmployerType.CIVILIAN_ORGANIZATION_REBELS) {
+        if (objectiveData.playerObjectiveType().isCadreDuty()) {
+            // A cadre trains the employer's own forces, so the opposition is always the employer's own trainees -
+            // never a randomly drawn belligerent, nor mercenaries the employer has hired.
+            enemyData = ChaosContractDeterminationEnemy.generateEnemyForFaction(campaign,
+                  employerData.getFaction(),
+                  currentDate,
+                  false);
+        } else if (employerData.type() == ChaosEmployerType.CIVILIAN_ORGANIZATION_REBELS) {
             // A rebellion is fought against the rebels' own ruling power, not a randomly drawn belligerent, so the
             // enemy is fixed to the employer's territorial anchor (the local government the rebels rise against).
             enemyData = ChaosContractDeterminationEnemy.generateEnemyForFaction(campaign,

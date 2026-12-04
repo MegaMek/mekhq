@@ -579,11 +579,18 @@ public class GlossaryConsole extends JDialog {
         Hud.styleScroll(listScroll, SURFACE_DEEP, false);
         listScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         // Rows wrap to the list's width, so their heights are measured again whenever it changes.
+        // Only a width change re-wraps the rows, so a change of height alone skips measuring every row again.
         listScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            private int measuredWidth = -1;
+
             @Override
             public void componentResized(ComponentEvent event) {
-                list.setFixedCellHeight(10);
-                list.setFixedCellHeight(-1);
+                int width = event.getComponent().getWidth();
+                if (width != measuredWidth) {
+                    measuredWidth = width;
+                    list.setFixedCellHeight(10);
+                    list.setFixedCellHeight(-1);
+                }
             }
         });
 
