@@ -41,7 +41,9 @@ import jakarta.annotation.Nullable;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.units.CrewArmorKitRules;
 import megamek.common.units.Entity;
+import megamek.common.units.Jumpship;
 import megamek.common.units.Mek;
+import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
@@ -51,10 +53,10 @@ import mekhq.campaign.personnel.enums.PersonnelRole;
  * this year.
  *
  * <p>MegaMek marks a kit only by its name and its survival flags, not by who is meant to wear it, so the grouping is
- * kept here as a name set: the MekWarrior kits go to MekWarriors, the aerospace pilot kit to aerospace crews, and
- * everything else — faction infantry kits, environment suits, the tanker's smock — is issued to everyone else. Vehicle
- * crews and large-craft (space) crews draw from the same kit list but are separate groups, so each can have its own
- * default.</p>
+ * kept here as a name set: the MekWarrior kits go to MekWarriors, the aerospace pilot kit to aerospace crews, the
+ * tanker's smock and a short list of crew kits to vehicle crews, and the environment suits and spacesuits made for
+ * shipboard work to large-craft (space) crews, so each group has its own default. Soldiers draw from everything else —
+ * faction infantry kits, sneak suits, environment suits, and the rest.</p>
  *
  * @author Illiani
  * @since 0.51.01
@@ -73,22 +75,54 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
     public static final String KIT_MEKWARRIOR_CLAN = "MekWarrior Kit (Clan)";
     public static final String KIT_AEROSPACE_PILOT = "Aerospace Fighter Pilot Kit";
     public static final String KIT_SNOWSUIT = "Snowsuit";
+    public static final String KIT_PARKA = "Parka";
     public static final String KIT_HEAT_SUIT = "Heat Suit";
     public static final String KIT_TANKERS_SMOCK = "Tanker's Smock";
     public static final String KIT_ENVIRONMENT_SUIT_LIGHT = "Environment Suit, Light";
     public static final String KIT_FLAK_STANDARD = "Flak, Standard";
+    public static final String KIT_ENVIRONMENT_SUIT_HOSTILE = "Environment Suit, Hostile";
+    public static final String KIT_ENVIRONMENT_SUIT_MARINE = "Environment Suit, Marine";
+    public static final String KIT_ENGINEERING_SUIT = "Engineering Suit";
+    public static final String KIT_SPACESUIT = "Spacesuit";
+    public static final String KIT_SPACESUIT_COMBAT = "Spacesuit, Combat";
 
     private static final Set<String> MEKWARRIOR_KITS = Set.of(KIT_MEKWARRIOR_BASIC,
           KIT_MEKWARRIOR_ADVANCED,
           KIT_MEKWARRIOR_CLAN);
 
+    // MegaMek's standalone MekWarrior cockpit gear, by internal name. Its names still use the old spelling.
+    // CHECKSTYLE IGNORE ForbiddenWords FOR 3 LINES
+    public static final String KIT_MEKWARRIOR_COMBAT_SUIT = "MechWarrior Combat Suit";
+    public static final String KIT_MEKWARRIOR_COOLING_SUIT = "MechWarrior Cooling Suit";
+    public static final String KIT_MEKWARRIOR_COOLING_VEST = "MechWarrior Cooling Vest (Only)";
+
+    /**
+     * MekWarrior cockpit gear that is not one of the three graded MekWarrior kits. It is never offered to MekWarriors
+     * (who must wear a graded kit to deploy), and it is not infantry armor, so soldiers are not offered it either.
+     */
+    private static final Set<String> MEKWARRIOR_COCKPIT_GEAR = Set.of(KIT_MEKWARRIOR_COMBAT_SUIT,
+          KIT_MEKWARRIOR_COOLING_SUIT,
+          KIT_MEKWARRIOR_COOLING_VEST);
+
     private static final Set<String> AEROSPACE_KITS = Set.of(KIT_AEROSPACE_PILOT);
 
     private static final Set<String> VEHICLE_KITS = Set.of(KIT_SNOWSUIT,
+          KIT_PARKA,
           KIT_HEAT_SUIT,
           KIT_TANKERS_SMOCK,
           KIT_ENVIRONMENT_SUIT_LIGHT,
           KIT_FLAK_STANDARD);
+
+    /**
+     * The kits offered to large-craft crews: the suits MegaMek marks as space suits, sealed against shipboard hazards
+     * and, from the spacesuit up, against vacuum.
+     */
+    private static final Set<String> SPACE_CREW_KITS = Set.of(KIT_ENVIRONMENT_SUIT_LIGHT,
+          KIT_ENGINEERING_SUIT,
+          KIT_ENVIRONMENT_SUIT_HOSTILE,
+          KIT_ENVIRONMENT_SUIT_MARINE,
+          KIT_SPACESUIT,
+          KIT_SPACESUIT_COMBAT);
 
     /** The group a kit belongs to, deciding which crews may be issued it. */
     public enum Category {
@@ -171,18 +205,27 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
         return switch (category) {
             case MEKWARRIOR -> MEKWARRIOR_KITS;
             case AIRCRAFT -> AEROSPACE_KITS;
-            case INFANTRY, SPACE_CREW -> VEHICLE_KITS;
+            case INFANTRY -> VEHICLE_KITS;
+            case SPACE_CREW -> SPACE_CREW_KITS;
             case SOLDIER -> Set.of();
         };
     }
 
-    /** Whether a kit belongs to a group's issuable list: fixed sets for the crews, every infantry kit for soldiers. */
+    /**
+     * Whether a kit belongs to a group's issuable list: fixed sets for the crews, every infantry kit for soldiers. A
+     * soldier's list leaves out everything made for a MekWarrior or aerospace pilot, and the tanker's smock, which is
+     * vehicle-crew gear.
+     */
     private static boolean isInCategory(String kitInternalName, Category category) {
         return switch (category) {
             case MEKWARRIOR -> MEKWARRIOR_KITS.contains(kitInternalName);
             case AIRCRAFT -> AEROSPACE_KITS.contains(kitInternalName);
-            case INFANTRY, SPACE_CREW -> VEHICLE_KITS.contains(kitInternalName);
-            case SOLDIER -> !MEKWARRIOR_KITS.contains(kitInternalName) && !AEROSPACE_KITS.contains(kitInternalName);
+            case INFANTRY -> VEHICLE_KITS.contains(kitInternalName);
+            case SPACE_CREW -> SPACE_CREW_KITS.contains(kitInternalName);
+            case SOLDIER -> !MEKWARRIOR_KITS.contains(kitInternalName)
+                                  && !MEKWARRIOR_COCKPIT_GEAR.contains(kitInternalName)
+                                  && !AEROSPACE_KITS.contains(kitInternalName)
+                                  && !KIT_TANKERS_SMOCK.equals(kitInternalName);
         };
     }
 
@@ -217,8 +260,10 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
         Set<String> names = new HashSet<>();
         names.add(DEFAULT_ARMOR_KIT_NAME);
         names.addAll(MEKWARRIOR_KITS);
+        names.addAll(MEKWARRIOR_COCKPIT_GEAR);
         names.addAll(AEROSPACE_KITS);
         names.addAll(VEHICLE_KITS);
+        names.addAll(SPACE_CREW_KITS);
         return names;
     }
 
@@ -337,7 +382,8 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
      *
      * <p>MekWarriors take the Clan kit when the faction is Clan and it exists in the year, falling back to the cooling
      * suit; Inner Sphere MekWarriors take the cooling suit, or the cooling vest while the suit is extinct. Tankers take
-     * the smock, aircraft the aerospace kit. Anything unavailable in the year yields {@code null}.</p>
+     * the smock, small craft and large-craft crews a spacesuit, and fighter pilots the aerospace kit. Anything
+     * unavailable in the year yields {@code null}.</p>
      *
      * @param entity      the generated unit whose crew is being kitted
      * @param clanFaction whether the generating faction is Clan
@@ -370,10 +416,19 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
             return availableOrNull(KIT_TANKERS_SMOCK, year, clanFaction);
         }
 
+        if (isSpacecraft(entity)) {
+            return availableOrNull(KIT_SPACESUIT, year, clanFaction);
+        }
+
         if (entity.isAero()) {
             return availableOrNull(KIT_AEROSPACE_PILOT, year, clanFaction);
         }
         return null;
+    }
+
+    /** Small craft, DropShips, JumpShips, WarShips, and space stations: the craft crewed by large-craft crews. */
+    private static boolean isSpacecraft(Entity entity) {
+        return (entity instanceof SmallCraft) || (entity instanceof Jumpship);
     }
 
     private static @Nullable String availableOrNull(String kitInternalName, int year, boolean clan) {
