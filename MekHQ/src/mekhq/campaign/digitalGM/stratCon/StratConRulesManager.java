@@ -3521,14 +3521,6 @@ public class StratConRulesManager {
         scenario.setBackingScenario(backingScenario);
         scenario.setCoords(coords);
 
-        // A scenario sitting on a strategic-objective facility - one the player must retain, capture, or destroy - is
-        // itself Essential: its outcome decides that facility's fate. Flag it so it is treated like any other
-        // strategic-objective scenario (Essential marker, combat bonus on victory, barred from being a Turning Point).
-        StratConFacility facilityAtCoords = (coords == null) ? null : track.getFacility(coords);
-        if ((facilityAtCoords != null) && facilityAtCoords.isStrategicObjective()) {
-            scenario.setStrategicObjective(true);
-        }
-
         // by default, certain conditions may make this bigger
         scenario.setRequiredPlayerLances(1);
 
@@ -3565,6 +3557,7 @@ public class StratConRulesManager {
         // A fight over a facility takes its forces from the facility and its supporters alone: a random modifier could
         // otherwise put the wrong side's garrison on it, such as enemy turrets around the player's own base. The
         // template is checked too, as a randomly rolled facility scenario has its facility placed only after this.
+        StratConFacility facilityAtCoords = (coords == null) ? null : track.getFacility(coords);
         boolean isFacilityScenario = (facilityAtCoords != null) || template.isFacilityScenario();
         if (!isFacilityScenario) {
             AtBDynamicScenarioFactory.setScenarioModifiers(campaign.getCampaignOptions(), scenario.getBackingScenario(),
@@ -5096,7 +5089,9 @@ public class StratConRulesManager {
                 // Winning an Essential (strategic-objective) scenario pays the contract's combat bonus. Combat pay is a
                 // per-battle figure set at negotiation (divided by Scale, since a contract brings one Essential
                 // scenario a month per point of Scale), so the player earns it each time they secure one of these
-                // objectives. Attacks on facilities of the player's side are never Essential, so never pay it.
+                // objectives. Other fights on a facility, objective or not, are not Essential, so never pay it; an
+                // Objective Raid's revealed facilities pay it once, when their objective is met (see
+                // awardFacilityObjectiveCombatBonus).
                 if (victory && scenario.isStrategicObjective()) {
                     awardCombatBonus(campaign, mission);
                 }
@@ -5160,6 +5155,10 @@ public class StratConRulesManager {
                           victory,
                           backingScenario.getStatus().isDraw());
                 }
+
+                // Taking or destroying a facility whose objective pays the combat bonus pays it now. Checked whatever
+                // the facility rules in use, as a facility destroyed by a scenario objective is already gone by now.
+                awardFacilityObjectiveCombatBonus(campaign, mission, track, scenario.getCoords());
 
                 // Deliberately does not touch the road network. Roads are laid when the sector is generated, and
                 // afterwards only when a GM edits the map - its terrain or its cities. Resolving a scenario is playing
@@ -5229,6 +5228,38 @@ public class StratConRulesManager {
         }
     }
 
+
+    /**
+     * Pays the contract's combat bonus for a facility objective that pays it on completion, such as the destruction of
+     * a facility an Objective Raid's target intelligence revealed (see
+     * {@link StratConContractInitializer#spawnObjectiveFacility}), if that objective is now met. Each such objective
+     * pays once, so a facility the enemy retakes and the player takes again pays nothing more.
+     *
+     * @param campaign the current campaign
+     * @param contract the contract whose map holds the sector
+     * @param track    the sector
+     * @param coords   the hex just fought over or taken, or {@code null}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static void awardFacilityObjectiveCombatBonus(Campaign campaign, AbstractContract contract,
+          StratConTrackState track, @Nullable StratConCoords coords) {
+        if (coords == null) {
+            return;
+        }
+
+        StratConStrategicObjective objective = track.getObjectivesByCoords().get(coords);
+        if ((objective == null)
+                  || !objective.isCombatBonusOnCompletion()
+                  || objective.isCombatBonusPaid()
+                  || !objective.isObjectiveCompleted(track)) {
+            return;
+        }
+
+        objective.setCombatBonusPaid(true);
+        awardCombatBonus(campaign, contract);
+    }
 
     /**
      * Credits the contract's combat bonus to the player for winning an Essential (strategic-objective) scenario, or
