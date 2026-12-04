@@ -33,6 +33,8 @@
 package mekhq.campaign.personnel.education;
 
 import static mekhq.campaign.personnel.education.TrainingCombatTeams.XP_RATE_BASE_LINE;
+import static mekhq.campaign.personnel.skills.SkillType.EXP_GREEN;
+import static mekhq.campaign.personnel.skills.SkillType.EXP_LEGENDARY;
 import static mekhq.campaign.personnel.skills.enums.MarginOfSuccess.ALMOST;
 import static mekhq.campaign.personnel.skills.enums.MarginOfSuccess.BARELY_MADE_IT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -44,6 +46,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.Vector;
 
@@ -252,6 +255,59 @@ class TrainingCombatTeamsTest {
         Skill skill = mock(Skill.class);
         TrainingCombatTeams.getFinalXPProgress(marginOfSuccess, skill);
         verify(skill).changeXpProgress(xp);
+    }
+
+    @Test
+    void test_GetSkillsBeingTrained_BelowRegular_IsTrained() {
+        int regularSkillLevel = SkillType.getType(SkillType.S_GUN_MEK).getRegularLevel();
+        gunneryMek.setLevel(regularSkillLevel - 1);
+
+        List<Skill> skillsBeingTrained = TrainingCombatTeams.getSkillsBeingTrained(trainee,
+              Map.of(SkillType.S_GUN_MEK, EXP_LEGENDARY));
+
+        assertEquals(List.of(gunneryMek), skillsBeingTrained);
+    }
+
+    @Test
+    void test_GetSkillsBeingTrained_AtRegular_IsNotTrained() {
+        int regularSkillLevel = SkillType.getType(SkillType.S_GUN_MEK).getRegularLevel();
+        gunneryMek.setLevel(regularSkillLevel);
+
+        List<Skill> skillsBeingTrained = TrainingCombatTeams.getSkillsBeingTrained(trainee,
+              Map.of(SkillType.S_GUN_MEK, EXP_LEGENDARY));
+
+        assertTrue(skillsBeingTrained.isEmpty());
+    }
+
+    @Test
+    void test_GetSkillsBeingTrained_AboveRegular_IsNotTrained() {
+        int veteranSkillLevel = SkillType.getType(SkillType.S_GUN_MEK).getVeteranLevel();
+        gunneryMek.setLevel(veteranSkillLevel);
+
+        List<Skill> skillsBeingTrained = TrainingCombatTeams.getSkillsBeingTrained(trainee,
+              Map.of(SkillType.S_GUN_MEK, EXP_LEGENDARY));
+
+        assertTrue(skillsBeingTrained.isEmpty());
+    }
+
+    @Test
+    void test_GetSkillsBeingTrained_NotFarEnoughBelowTrainer_IsNotTrained() {
+        int greenSkillLevel = SkillType.getType(SkillType.S_GUN_MEK).getGreenLevel();
+        gunneryMek.setLevel(greenSkillLevel);
+
+        // A Regular trainer is recorded one level lower, as Green, so a Green trainee is not far enough behind
+        List<Skill> skillsBeingTrained = TrainingCombatTeams.getSkillsBeingTrained(trainee,
+              Map.of(SkillType.S_GUN_MEK, EXP_GREEN));
+
+        assertTrue(skillsBeingTrained.isEmpty());
+    }
+
+    @Test
+    void test_GetSkillsBeingTrained_TraineeLacksSkill_IsNotTrained() {
+        List<Skill> skillsBeingTrained = TrainingCombatTeams.getSkillsBeingTrained(trainee,
+              Map.of(SkillType.S_PILOT_MEK, EXP_LEGENDARY));
+
+        assertTrue(skillsBeingTrained.isEmpty());
     }
 
     @ParameterizedTest
