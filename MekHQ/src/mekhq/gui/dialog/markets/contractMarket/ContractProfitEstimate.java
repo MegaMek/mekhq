@@ -295,13 +295,44 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
      */
     private static Money getStraightSupport(Campaign campaign, AbstractContract contract, Money monthlyOverhead,
           int months) {
-        double supportShare = ContractSupportPayments.getMonthlyStraightSupportShare(contract);
-        if (supportShare <= 0) {
+        if (ContractSupportPayments.getMonthlyStraightSupportShare(contract) <= 0) {
             return Money.zero();
         }
         Money monthlyContractFoodAndHousing = ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign,
               contract);
-        return monthlyOverhead.plus(monthlyContractFoodAndHousing).multipliedBy(months).multipliedBy(supportShare);
+        return getStraightSupport(contract, monthlyOverhead.plus(monthlyContractFoodAndHousing), months);
+    }
+
+    /**
+     * Straight support across the contract term, from monthly costs already worked out. This lets a caller that tries
+     * several support terms in a row, such as the negotiation screen, work the costs out once.
+     *
+     * @param contract              the contract, whose support term sets the share paid back
+     * @param monthlySupportedCosts the monthly overhead plus the monthly food and housing on the target planet
+     * @param months                the contract term, in months
+     *
+     * @return the straight support paid back across the contract term
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static Money getStraightSupport(AbstractContract contract, Money monthlySupportedCosts, int months) {
+        double supportShare = ContractSupportPayments.getMonthlyStraightSupportShare(contract);
+        if (supportShare <= 0) {
+            return Money.zero();
+        }
+        return monthlySupportedCosts.multipliedBy(months).multipliedBy(supportShare);
+    }
+
+    /**
+     * @return the monthly costs straight support pays a share of: overhead plus food and housing on the target planet
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static Money getMonthlySupportedCosts(Campaign campaign, AbstractContract contract) {
+        return campaign.getAccountant().getOverheadExpenses()
+                     .plus(ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign, contract));
     }
 
     /**

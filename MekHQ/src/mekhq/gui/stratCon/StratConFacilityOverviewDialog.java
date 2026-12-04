@@ -244,14 +244,11 @@ public class StratConFacilityOverviewDialog extends JDialog {
         String supply = "";
         if (isSupplyLinesActive) {
             String supplyKey = switch (StratConFacilitySupply.getSupplyStatus(track, coords)) {
-                case NONE -> null;
                 case CUT -> "overview.supply.cut";
                 case SOURCE -> "overview.supply.source";
                 case CONNECTED -> "overview.supply.ok";
             };
-            if (supplyKey != null) {
-                supply = getTextAt(RESOURCE_BUNDLE, supplyKey);
-            }
+            supply = getTextAt(RESOURCE_BUNDLE, supplyKey);
         }
 
         String owner = getTextAt(RESOURCE_BUNDLE,

@@ -49,16 +49,16 @@ import mekhq.campaign.mission.contract.AbstractContract;
  * {@link StratConContractInitializer#usesEssentialScenarios}). When the contract's special Nav Points replace its
  * Essential scenarios (under "Contracts Use Special Mechanics"), the bonus is paid for each Nav Point secured instead:
  * {@value StratConSpawnRates#NAV_POINTS_PER_SCALE} a month per point of Scale, also known exactly. An Objective Raid's
- * target intelligence pays nothing itself: the bonus comes from the Essential scenarios fought at the facilities it
- * leads to, of which there is at most one per point of Scale. In mapless play there are no Essential scenarios or Nav
+ * target intelligence pays nothing itself: the bonus is paid once for each objective facility it leads to that is
+ * destroyed or taken, of which there is at most one per point of Scale. In mapless play there
+ * are no Essential scenarios or Nav
  * Points, so no combat bonus is paid. A contract played without StratCon has its battles set up by the player, so the
  * projection uses the number of combat bonus scenarios the player has declared it will offer (see
  * {@link AbstractContract#getDeclaredCombatBonusScenarios}). Until they declare it, that is the number its combat pay
  * was spread across when it was set: {@link #getMonthlyCombatBonusCount} a month over the contract term.</p>
  *
- * <p>Other one-off bonuses, such as handing a captured facility over to the employer or the fights at a contract's
- * objective facilities, depend on how the contract is played and are not counted. Counterattacks on the player's
- * side's facilities never pay it.</p>
+ * <p>Other fights at facilities never pay it: not counterattacks on the player's side's facilities, not other fights
+ * at a contract's objective facilities, and not handing a captured facility over to the employer.</p>
  *
  * @param bonusCount     how many times the bonus can be paid
  * @param isFromNavPoint {@code true} if the bonus comes from the contract's Nav Points rather than its Essential

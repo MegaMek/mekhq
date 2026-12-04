@@ -246,6 +246,40 @@ class LocationDispatchTest {
         }
 
         @Test
+        void anchorFlyingToABase_personBoardsTheSameTravelNode() {
+            when(system.getTimeToJumpPoint(1.0)).thenReturn(1.0);
+            CurrentLocation travelNode = new CurrentLocation(system, 0.0);
+            JumpPath mockJumpPath = mock(JumpPath.class);
+            when(mockJumpPath.isEmpty()).thenReturn(false);
+            travelNode.setJumpPath(mockJumpPath);
+            assertTrue(travelNode.setParent(base));
+            Person anchor = newPerson();
+            anchor.setParent(travelNode);
+            Person person = newPerson();
+            person.setParent(mainForcePersonnel);
+
+            assertTrue(LocationDispatch.movePersonToLocationOf(campaign, person, anchor));
+
+            assertSame(travelNode, person.getParentLocation());
+            assertFalse(base.getBasePersonnel().containsKey(person.getId()));
+        }
+
+        @Test
+        void anchorDrivingToABase_personBoardsTheSameTravelNode() {
+            GroundTransitLocation travelNode = new GroundTransitLocation(system, 2.0);
+            assertTrue(travelNode.setParent(base));
+            Person anchor = newPerson();
+            anchor.setParent(travelNode);
+            Person person = newPerson();
+            person.setParent(mainForcePersonnel);
+
+            assertTrue(LocationDispatch.movePersonToLocationOf(campaign, person, anchor));
+
+            assertSame(travelNode, person.getParentLocation());
+            assertFalse(base.getBasePersonnel().containsKey(person.getId()));
+        }
+
+        @Test
         void anchorWithMainForce_personAtBaseIsMovedToMainForcePersonnel() {
             Person anchor = newPerson();
             anchor.setParent(mainForcePersonnel);

@@ -236,7 +236,7 @@ public class DeploymentInspectorPanel extends JPanel {
         if (unit.getEntity() != null) {
             body.append(getFormattedTextAt(RESOURCE_BUNDLE,
                   "deploymentWizard.inspector.battleValue",
-                  unit.getEntity().calculateBattleValue(true, true))).append("<br/>");
+                  unit.getEntity().calculateBattleValue(true, true, true))).append("<br/>");
         }
         body.append(unitCrewAndRepairHtml(unit));
         renderDossier(body.toString());
@@ -407,8 +407,9 @@ public class DeploymentInspectorPanel extends JPanel {
 
         Entity entity = unit.getEntity();
         if (entity != null && entity.getCrew() != null) {
+                // Chassis familiarity is left out: it is applied in MegaMek, but showing it here confused players
                 details.append(getFormattedTextAt(RESOURCE_BUNDLE, "deploymentWizard.inspector.crew.skills",
-                      entity.getCrew().getGunnery(), entity.getCrew().getPiloting()));
+                      unit.getCrewGunneryWithoutFamiliarity(), unit.getCrewPilotingWithoutFamiliarity()));
 
                 if (campaign.getCampaignOptions().get(CampaignOption.USE_ADVANCED_SCOUTING)) {
                     appendScoutingSkill(unit, details);
@@ -571,6 +572,18 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
+     * Flags which staged loose units (auxiliaries) are deploying off-board, so the staged tray shows an off-board
+     * indicator on those rows.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setStagedOffBoardUnitIds(Set<UUID> offBoardUnitIds) {
+        stagedRenderer.setOffBoardUnitIds(offBoardUnitIds);
+        stagedList.repaint();
+    }
+
+    /**
      * Flags which staged forces are already committed to the scenario, so the staged tray marks those rows "deployed".
      *
      * @author Illiani
@@ -667,6 +680,20 @@ public class DeploymentInspectorPanel extends JPanel {
 
     public void setOffBoardOptionVisible(boolean visible) {
         offBoardCheckBox.setVisible(visible);
+    }
+
+    /**
+     * Points the off-board checkbox's tooltip at what is focused: a whole force (only its artillery units go off-board)
+     * or a single auxiliary unit.
+     *
+     * @param forUnit {@code true} when the focused item is a single unit, {@code false} for a force
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setOffBoardOptionForUnit(boolean forUnit) {
+        offBoardCheckBox.setToolTipText(getTextAt(RESOURCE_BUNDLE,
+              forUnit ? "deploymentWizard.offBoard.unitTooltip" : "deploymentWizard.offBoard.tooltip"));
     }
 
     public void setOffBoardOptionSelected(boolean selected) {

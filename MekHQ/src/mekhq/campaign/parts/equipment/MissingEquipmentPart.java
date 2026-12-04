@@ -44,6 +44,7 @@ import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.equipment.Mounted;
 import megamek.common.equipment.WeaponType;
+import megamek.common.units.Entity;
 import megamek.common.weapons.infantry.InfantryWeapon;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
@@ -319,28 +320,40 @@ public class MissingEquipmentPart extends MissingPart {
 
         // The part is only fixable if the location is not destroyed.
         // be sure to check location and second location
-        final Mounted<?> m = getMounted();
-        if ((unit != null) && (m != null)) {
-            int loc = m.getLocation();
-            if (loc == LOC_NONE) {
+        final Mounted<?> mounted = getMounted();
+        if ((unit != null) && (mounted != null)) {
+            final Entity entity = unit.getEntity();
+            if (entity == null) {
+                return null;
+            }
+
+            int location = mounted.getLocation();
+            if (location == LOC_NONE) {
                 return "location doesn't exist";
             }
 
-            if (unit.isLocationBreached(loc)) {
-                return unit.getEntity().getLocationName(loc) + " is breached.";
+            if (unit.isLocationBreached(location)) {
+                return entity.getLocationName(location) + " is breached.";
             }
 
-            if (unit.isLocationDestroyed(loc)) {
-                return unit.getEntity().getLocationName(loc) + " is destroyed.";
+            if (unit.isLocationDestroyed(location)) {
+                return entity.getLocationName(location) + " is destroyed.";
             }
 
-            if (m.isSplit()) {
-                loc = m.getSecondLocation();
-                if (unit.isLocationBreached(loc)) {
-                    return unit.getEntity().getLocationName(loc) + " is breached.";
+            if (unit.isLocationBlownOff(location)) {
+                return entity.getLocationName(location) + " is blown off.";
+            }
+
+            if (mounted.isSplit()) {
+                location = mounted.getSecondLocation();
+                if (unit.isLocationBreached(location)) {
+                    return entity.getLocationName(location) + " is breached.";
                 }
-                if (unit.isLocationDestroyed(loc)) {
-                    return unit.getEntity().getLocationName(loc) + " is destroyed.";
+                if (unit.isLocationDestroyed(location)) {
+                    return entity.getLocationName(location) + " is destroyed.";
+                }
+                if (unit.isLocationBlownOff(location)) {
+                    return entity.getLocationName(location) + " is blown off.";
                 }
             }
         }

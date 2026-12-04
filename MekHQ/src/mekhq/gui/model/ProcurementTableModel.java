@@ -34,6 +34,7 @@ package mekhq.gui.model;
 
 import java.awt.Component;
 import java.text.DecimalFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import javax.swing.JTable;
@@ -47,6 +48,7 @@ import mekhq.campaign.parts.Part;
 import mekhq.campaign.unit.UnitOrder;
 import mekhq.campaign.work.IAcquisitionWork;
 import mekhq.campaign.work.PlanetaryAcquisitionModifiers;
+import mekhq.campaign.work.PlanetaryAcquisitionModifiers.SearchAreaCache;
 
 /**
  * A table model for displaying acquisitions. Unlike the other table models here, this one can apply to multiple tables,
@@ -61,6 +63,8 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
 
     //region Variable Declarations
     private final Campaign campaign;
+    // made again on each refresh, so changed options or contracts show then
+    private transient SearchAreaCache searchAreaCache;
 
     public static final int COL_NAME = 0;
     public static final int COL_TYPE = 1;
@@ -83,6 +87,12 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
         columnNames = resources.getString("ProcurementTableModel.columnNames").split(",");
     }
     //endregion Constructors
+
+    @Override
+    public void setData(List<IAcquisitionWork> data) {
+        searchAreaCache = new SearchAreaCache(campaign);
+        super.setData(data);
+    }
 
     @Override
     public int getRowCount() {
@@ -132,7 +142,7 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
             case COL_TOTAL_COST:
                 return shoppingItem.getTotalBuyCost().toAmountAndSymbolString();
             case COL_MODIFIERS:
-                return formatModifiers(getAcquisitionModifiers(getCampaign(), shoppingItem));
+                return formatModifiers(getAcquisitionModifiers(getCampaign(), searchAreaCache, shoppingItem));
             case COL_NEXT:
                 final int days = shoppingItem.getDaysToWait();
                 return String.format("%d %s", days, resources.getString((days == 1) ? "Day.text" : "Days.text"));
@@ -179,7 +189,7 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
 
     private String getTooltipFor(final IAcquisitionWork shoppingItem, final int column) {
         if (column == COL_MODIFIERS) {
-            String description = getAcquisitionModifiers(getCampaign(), shoppingItem).getDesc();
+            String description = getAcquisitionModifiers(getCampaign(), searchAreaCache, shoppingItem).getDesc();
             if (!description.isBlank()) {
                 return description;
             }
@@ -191,11 +201,26 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
      * @param campaign    the campaign
      * @param acquisition what is being bought
      *
-     * @return the modifiers to buying the item that do not depend on who buys it, including the current system's when
-     *       Planetary Acquisition is on
+     * @return the modifiers to buying the item that do not depend on who buys it, including those of the best world in
+     *       the daily search's range when Planetary Acquisition is on
      */
     public static TargetRoll getAcquisitionModifiers(Campaign campaign, IAcquisitionWork acquisition) {
-        return PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, acquisition,
+        return getAcquisitionModifiers(campaign, new SearchAreaCache(campaign), acquisition);
+    }
+
+    /**
+     * As {@link #getAcquisitionModifiers(Campaign, IAcquisitionWork)}, reusing the search areas already worked out in
+     * {@code searchAreaCache}.
+     *
+     * @param campaign        the campaign
+     * @param searchAreaCache the search areas worked out so far
+     * @param acquisition     what is being bought
+     *
+     * @return the modifiers to buying the item that do not depend on who buys it
+     */
+    public static TargetRoll getAcquisitionModifiers(Campaign campaign, SearchAreaCache searchAreaCache,
+          IAcquisitionWork acquisition) {
+        return PlanetaryAcquisitionModifiers.addForSearchArea(searchAreaCache, acquisition,
               campaign.getAcquisitionModifiers(acquisition));
     }
 

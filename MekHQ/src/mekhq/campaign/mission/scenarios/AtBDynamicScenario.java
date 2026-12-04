@@ -115,6 +115,9 @@ public class AtBDynamicScenario extends AtBScenario {
     // IDs of player forces the player chose to deploy off-board (artillery only) in the deployment wizard.
     private Set<Integer> offBoardForceIDs = new LinkedHashSet<>();
 
+    // IDs of individually deployed player units (auxiliaries) the player chose to deploy off-board (artillery only).
+    private Set<UUID> offBoardUnitIDs = new LinkedHashSet<>();
+
     private boolean finalized;
 
     // convenient pointers that let us keep data around that would otherwise need reloading
@@ -244,11 +247,56 @@ public class AtBDynamicScenario extends AtBScenario {
         }
     }
 
+    /**
+     * @return the set of individually deployed player unit IDs (auxiliaries) the player chose to deploy off-board
+     *       (artillery only)
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public Set<UUID> getOffBoardUnitIDs() {
+        return offBoardUnitIDs;
+    }
+
+    public void setOffBoardUnitIDs(Set<UUID> offBoardUnitIDs) {
+        this.offBoardUnitIDs = offBoardUnitIDs;
+    }
+
+    /**
+     * @param unitID the individually deployed player unit ID to check
+     *
+     * @return {@code true} if the player marked this unit to deploy off-board
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isUnitDeployingOffBoard(UUID unitID) {
+        return offBoardUnitIDs.contains(unitID);
+    }
+
+    /**
+     * Marks (or unmarks) an individually deployed player unit (an auxiliary) to deploy off-board.
+     *
+     * @param unitID   the player unit ID
+     * @param offBoard {@code true} to deploy the unit off-board, {@code false} to deploy it on-board
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setUnitDeployingOffBoard(UUID unitID, boolean offBoard) {
+        if (offBoard) {
+            offBoardUnitIDs.add(unitID);
+        } else {
+            offBoardUnitIDs.remove(unitID);
+        }
+    }
+
     @Override
     public void removeUnit(UUID unitID) {
         super.removeUnit(unitID);
         AtBDynamicScenarioFactory.unbenchAttachedAlly(unitID, this);
         playerUnitTemplates.remove(unitID);
+        offBoardUnitIDs.remove(unitID);
     }
 
     /**
@@ -678,6 +726,11 @@ public class AtBDynamicScenario extends AtBScenario {
                 MHQXMLUtility.writeSimpleXMLTag(pw, indent, "offBoardForceIDs",
                       offBoardForceIDs.stream().map(String::valueOf).collect(Collectors.joining(",")));
             }
+
+            if (!offBoardUnitIDs.isEmpty()) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "offBoardUnitIDs",
+                      offBoardUnitIDs.stream().map(UUID::toString).collect(Collectors.joining(",")));
+            }
         }
 
         super.writeToXMLEnd(pw, indent);
@@ -833,6 +886,8 @@ public class AtBDynamicScenario extends AtBScenario {
                 setFinalized(Boolean.parseBoolean(childNode.getTextContent().trim()));
             } else if (childNode.getNodeName().equalsIgnoreCase("offBoardForceIDs")) {
                 loadOffBoardForceIDs(childNode.getTextContent());
+            } else if (childNode.getNodeName().equalsIgnoreCase("offBoardUnitIDs")) {
+                loadOffBoardUnitIDs(childNode.getTextContent());
             }
         }
 
@@ -929,6 +984,27 @@ public class AtBDynamicScenario extends AtBScenario {
         }
     }
 
+    /**
+     * Restores the off-board unit IDs from their saved comma-separated form. A value that is not a valid UUID is logged
+     * and skipped, so a hand-edited or corrupted save does not abort the scenario load.
+     *
+     * @param content the tag text, a comma-separated list of unit UUIDs; blank entries are ignored
+     */
+    private void loadOffBoardUnitIDs(String content) {
+        for (String value : content.split(",")) {
+            String trimmedValue = value.trim();
+            if (trimmedValue.isBlank()) {
+                continue;
+            }
+            try {
+                offBoardUnitIDs.add(UUID.fromString(trimmedValue));
+            } catch (IllegalArgumentException exception) {
+                logger.warn("Skipping unreadable off-board unit ID '{}' while loading scenario {}",
+                      trimmedValue, getName());
+            }
+        }
+    }
+
     @Override
     public void refresh(Campaign campaign) {
 
@@ -938,6 +1014,10 @@ public class AtBDynamicScenario extends AtBScenario {
     public void clearAllFormationsAndPersonnel(Campaign campaign) {
         playerUnitTemplates.clear();
         playerForceTemplates.clear();
+        // The off-board choices belong to the deployment being cleared; leaving them would carry a stale choice into
+        // the next deployment of the same force or unit.
+        offBoardForceIDs.clear();
+        offBoardUnitIDs.clear();
         super.clearAllFormationsAndPersonnel(campaign);
     }
 

@@ -49,6 +49,8 @@ import java.util.stream.Stream;
 
 import megamek.common.MPCalculationSetting;
 import megamek.common.bays.Bay;
+import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.EquipmentTypeLookup;
 import megamek.common.equipment.IArmorState;
 import megamek.common.equipment.Mounted;
 import megamek.common.game.Game;
@@ -258,6 +260,28 @@ class CargoCapacityTest {
         killCargoLocations(entity);
         killBays(entity);
         testCargoTotal(entity, cargoFighter.getCargoCapacityAllDestroyed(formationType), formationType);
+    }
+
+    /**
+     * Cargo that a fighter carries in its fuselage pod space is mounted at {@link Entity#LOC_NONE}. It has no location
+     * to be destroyed, so it must count toward capacity instead of being looked up as location -1.
+     */
+    @ParameterizedTest
+    @MethodSource("getForceTypes")
+    public void testCargoCapacityOfFighterWithSlotlessCargo(FormationType formationType) throws Exception {
+        Entity entity = getEntityForUnitTestingCargoCapacity(cargoFighter.name, true);
+        assertNotNull(entity);
+        Mounted<?> slotlessCargo = entity.addEquipment(EquipmentType.get(EquipmentTypeLookup.CARGO), Entity.LOC_NONE);
+
+        double expectedCapacity = cargoFighter.getTotalCargoCapacity(formationType) + slotlessCargo.getTonnage();
+        double actualCapacity = assertDoesNotThrow(() -> {
+            Unit unit = crewedUnit(entity);
+            return (formationType == FormationType.SALVAGE) ?
+                         unit.getCargoCapacityForSalvage() :
+                         unit.getCargoCapacityForConvoy();
+        });
+
+        assertEquals(expectedCapacity, actualCapacity);
     }
 
     @ParameterizedTest

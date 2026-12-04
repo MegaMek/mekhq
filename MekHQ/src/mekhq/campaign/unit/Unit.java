@@ -264,6 +264,10 @@ public class Unit implements ITechnology, ILocatable {
     private Map<PersonnelRole, Integer> tempPersonnelRoleMap;
     // which person wears which battle armor suit
     private final TrooperSlots trooperSlots = new TrooperSlots();
+    // How far the combat chassis familiarity bonus moved each entity crew slot's gunnery and piloting. The entity's
+    // crew carries the bonus so MegaMek uses it; the TO&E takes it back out so players see the crew's own skills.
+    private int[] familiarityGunneryShifts = new int[0];
+    private int[] familiarityPilotingShifts = new int[0];
 
     // mothballing variables - if mothball time is not zero then
     // mothballing/activating is in progress
@@ -1165,6 +1169,21 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
+     * Is the given location on the entity blown off? A blown-off limb is still owned by the unit and can be
+     * re-attached, but nothing can be installed in it until it is.
+     *
+     * @param location the location; one the entity does not have is never blown off
+     *
+     * @return {@code true} if the location is blown off
+     */
+    public boolean isLocationBlownOff(int location) {
+        if (!isLocationOnEntity(location)) {
+            return false;
+        }
+        return entity.isLocationBlownOff(location);
+    }
+
+    /**
      * @return {@code true} if the entity has the given location; {@link Entity#LOC_NONE} and numbers past its last
      *       location are not on it
      */
@@ -1738,9 +1757,10 @@ public class Unit implements ITechnology, ILocatable {
 
     /**
      * The armor-kit part of {@link #checkDeployment()}: when the campaign requires it, a Mek may not deploy unless every
-     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter may not
-     * deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries the
-     * neurohelmet. Conventional fighters are not affected.
+     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter or LAM
+     * may not deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries
+     * the neurohelmet. LAMs fall under the aerospace requirement, not the MekWarrior one, as LAM pilots wear the
+     * aerospace kit. Conventional fighters are not affected.
      *
      * @param entity  the unit's entity
      * @param crew    the unit's crew
@@ -1752,14 +1772,16 @@ public class Unit implements ITechnology, ILocatable {
      * @since 0.51.01
      */
     static @Nullable String checkCrewArmorKits(@Nullable Entity entity, List<Person> crew, CampaignOptions options) {
-        if ((entity instanceof Mek) && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
+        boolean isLandAirMek = entity instanceof LandAirMek;
+        if ((entity instanceof Mek) && !isLandAirMek
+                  && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isMekWarriorKit(crewMember.getArmorKitName())) {
                     return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.needsMekWarriorKit");
                 }
             }
         }
-        if ((entity != null) && entity.isAerospaceFighter()
+        if ((entity != null) && (entity.isAerospaceFighter() || isLandAirMek)
                   && options.get(CampaignOption.REQUIRE_AEROSPACE_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isAerospacePilotKit(crewMember.getArmorKitName())) {
@@ -2461,10 +2483,11 @@ public class Unit implements ITechnology, ILocatable {
         // Add capacities from mounted equipment
         for (Mounted<?> mounted : entity.getMisc()) {
             if (mounted.getType().hasFlag(F_CARGO)) {
-                // isOperable doesn't check if the mounted location still exists, so we check
-                // for
-                // that first.
-                if (!mounted.getEntity().isLocationBad(mounted.getLocation()) && (mounted.isOperable())) {
+                // isOperable doesn't check if the mounted location still exists, so we check for that first. Cargo
+                // at LOC_NONE, such as a fighter's fuselage pod space, has no location to lose.
+                int location = mounted.getLocation();
+                boolean isLocationIntact = (location == Entity.LOC_NONE) || !entity.isLocationBad(location);
+                if (isLocationIntact && mounted.isOperable()) {
                     capacity += mounted.getTonnage();
                 }
             }
@@ -6154,6 +6177,9 @@ public class Unit implements ITechnology, ILocatable {
         final String gunType = SkillType.getGunnerySkillFor(entity);
         final Person commander = getCommander();
 
+        familiarityGunneryShifts = new int[crew.getSlotCount()];
+        familiarityPilotingShifts = new int[crew.getSlotCount()];
+
         if (crew.getSlotCount() > 1) {
             // Each crew member brings their own aptitudes via assignToCrewSlot; clear every slot first so temp crew
             // and empty slots don't keep a previous occupant's aptitudes
@@ -6354,55 +6380,6 @@ public class Unit implements ITechnology, ILocatable {
         boolean isSmallArmsOnly = getCampaign().getCampaignOptions().get(CampaignOption.USE_SMALL_ARMS_ONLY);
         String skillName = InfantryGunnerySkills.getBestInfantryGunnerySkill(person, isSmallArmsOnly);
         return (skillName == null) ? SkillType.S_SMALL_ARMS : skillName;
-    }
-
-    /**
-     * The piloting skills this unit is driven with, and so the skills its chassis familiarity piloting bonus applies
-     * to. A LAM is flown in fighter mode as well as walked, so it is driven with both MekWarrior and aerospace piloting.
-     *
-     * @return the skill names, empty when the unit has no entity
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
-    public Set<String> getChassisFamiliarityPilotingSkills() {
-        if (entity == null) {
-            return Set.of();
-        }
-
-        Set<String> pilotingSkills = new HashSet<>();
-        pilotingSkills.add(SkillType.getDrivingSkillFor(entity));
-        if (entity instanceof LandAirMek) {
-            pilotingSkills.add(S_PILOT_AERO);
-        }
-        return pilotingSkills;
-    }
-
-    /**
-     * The gunnery skills the given person fights this unit with, and so the skills the chassis familiarity gunnery
-     * bonus applies to: the unit's gunnery skill (for conventional infantry, the person's own best infantry weapon
-     * skill), aerospace gunnery as well for a LAM, and Artillery.
-     *
-     * @param person the person crewing this unit
-     *
-     * @return the skill names, empty when the unit has no entity
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
-    public Set<String> getChassisFamiliarityGunnerySkills(Person person) {
-        if (entity == null) {
-            return Set.of();
-        }
-
-        Set<String> gunnerySkills = new HashSet<>();
-        gunnerySkills.add(entity.isConventionalInfantry() ? getInfantryGunnerySkill(person) :
-                                SkillType.getGunnerySkillFor(entity));
-        if (entity instanceof LandAirMek) {
-            gunnerySkills.add(S_GUN_AERO);
-        }
-        gunnerySkills.add(SkillType.S_ARTILLERY);
-        return gunnerySkills;
     }
 
     /**
@@ -6658,6 +6635,11 @@ public class Unit implements ITechnology, ILocatable {
         int sumGunnery = 0;
         int nGunners = 0;
         int nCrew = 0;
+        // The same values without the chassis familiarity bonus, so the TO&E can show the crew's own skills
+        int pilotingWithoutFamiliarity = 13;
+        int gunneryWithoutFamiliarity = 13;
+        int sumPilotingWithoutFamiliarity = 0;
+        int sumGunneryWithoutFamiliarity = 0;
 
         boolean entityIsConventionalInfantry = entity.isConventionalInfantry();
         boolean isTank = entity instanceof Tank; // Includes Wet Naval and VTOLs
@@ -6677,22 +6659,26 @@ public class Unit implements ITechnology, ILocatable {
             int familiarityBonusGunnery = person.getChassisFamiliarityCombatBonus(familiarity, true);
 
             if (person.hasSkill(driveType)) {
-                sumPiloting += person.getSkill(driveType)
-                                     .getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+                Skill drivingSkill = person.getSkill(driveType);
+                sumPiloting += drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+                sumPilotingWithoutFamiliarity += drivingSkill.getFinalSkillValue(skillModifierData);
                 nDrivers++;
             } else if (entity instanceof Infantry) {
                 // For infantry, we need to assign an 8 if they have no anti-mek skill
                 sumPiloting += 8;
+                sumPilotingWithoutFamiliarity += 8;
                 nDrivers++;
             }
 
             if (entity instanceof Tank && Compute.getFullCrewSize(entity) == 1 && person.hasSkill(gunType)) {
-                sumGunnery += person.getSkill(gunType)
-                                    .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                Skill gunnerySkill = person.getSkill(gunType);
+                sumGunnery += gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                sumGunneryWithoutFamiliarity += gunnerySkill.getFinalSkillValue(skillModifierData);
                 nGunners++;
             }
             if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
                 sumPiloting += person.getInjuryModifiers(true);
+                sumPilotingWithoutFamiliarity += person.getInjuryModifiers(true);
             }
         }
 
@@ -6709,8 +6695,9 @@ public class Unit implements ITechnology, ILocatable {
             String tempGunType = entityIsConventionalInfantry ? getInfantryGunnerySkill(person) : gunType;
 
             if (person.hasSkill(tempGunType)) {
-                sumGunnery += person.getSkill(tempGunType)
-                                    .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                Skill gunnerySkill = person.getSkill(tempGunType);
+                sumGunnery += gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                sumGunneryWithoutFamiliarity += gunnerySkill.getFinalSkillValue(skillModifierData);
                 nGunners++;
                 gunnerIds.add(person.getId());
             }
@@ -6722,6 +6709,7 @@ public class Unit implements ITechnology, ILocatable {
             }
             if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
                 sumGunnery += person.getInjuryModifiers(false);
+                sumGunneryWithoutFamiliarity += person.getInjuryModifiers(false);
             }
         }
 
@@ -6745,9 +6733,11 @@ public class Unit implements ITechnology, ILocatable {
 
         if (nDrivers > 0) {
             piloting = (int) Math.round(((double) sumPiloting) / nDrivers);
+            pilotingWithoutFamiliarity = (int) Math.round(((double) sumPilotingWithoutFamiliarity) / nDrivers);
         }
         if (nGunners > 0) {
             gunnery = (int) Math.round(((double) sumGunnery) / nGunners);
+            gunneryWithoutFamiliarity = (int) Math.round(((double) sumGunneryWithoutFamiliarity) / nGunners);
         }
 
         if (isOnlyCommandersMatter && getCommander() != null) {
@@ -6759,8 +6749,10 @@ public class Unit implements ITechnology, ILocatable {
             piloting = drivingSkill == null ?
                              13 :
                              drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            pilotingWithoutFamiliarity = drivingSkill == null ? 13 : drivingSkill.getFinalSkillValue(skillModifierData);
             if (entity instanceof Infantry && drivingSkill == null) {
                 piloting = 8;
+                pilotingWithoutFamiliarity = 8;
             }
 
             String tempGunType = entityIsConventionalInfantry ? getInfantryGunnerySkill(getCommander()) : gunType;
@@ -6769,6 +6761,7 @@ public class Unit implements ITechnology, ILocatable {
             gunnery = gunnerySkill == null ?
                             13 :
                             gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            gunneryWithoutFamiliarity = gunnerySkill == null ? 13 : gunnerySkill.getFinalSkillValue(skillModifierData);
 
 
             if (getCommander().hasSkill(SkillType.S_ARTILLERY)) {
@@ -6893,6 +6886,7 @@ public class Unit implements ITechnology, ILocatable {
         entity.getCrew().setPiloting(Math.clamp(piloting, 0, 8), 0);
         entity.getCrew().setGunnery(Math.clamp(gunnery, 0, 8), 0);
         entity.getCrew().setArtillery(Math.clamp(artillery, 0, 8), 0);
+        recordFamiliarityShifts(0, gunnery, gunneryWithoutFamiliarity, piloting, pilotingWithoutFamiliarity);
         if (entity instanceof SmallCraft || entity instanceof Jumpship) {
             // Use tac ops crew hits calculations and current size versus maximum size
             entity.getCrew().setCurrentSize(nCrew + nGunners + nDrivers);
@@ -7044,6 +7038,29 @@ public class Unit implements ITechnology, ILocatable {
             gunneryAero += pilot.getInjuryModifiers(false);
             artillery += pilot.getInjuryModifiers(false);
         }
+        // The TO&E shows whichever mode the LAM is in, so record the familiarity shift for that mode's skills
+        boolean isFighterMode = ((LandAirMek) entity).getConversionMode() == LandAirMek.CONV_MODE_FIGHTER;
+        String displayedGunnerySkill = isFighterMode ? S_GUN_AERO : SkillType.S_GUN_MEK;
+        String displayedPilotingSkill = isFighterMode ? SkillType.S_PILOT_AERO : SkillType.S_PILOT_MEK;
+        int displayedGunnery = isFighterMode ? gunneryAero : gunneryMek;
+        int displayedPiloting = isFighterMode ? pilotingAero : pilotingMek;
+        int gunneryWithoutFamiliarity = pilot.hasSkill(displayedGunnerySkill) ?
+                                              pilot.getSkill(displayedGunnerySkill).getFinalSkillValue(skillModifierData) :
+                                              13;
+        int pilotingWithoutFamiliarity = pilot.hasSkill(displayedPilotingSkill) ?
+                                               pilot.getSkill(displayedPilotingSkill)
+                                                     .getFinalSkillValue(skillModifierData) :
+                                               13;
+        if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
+            gunneryWithoutFamiliarity += pilot.getInjuryModifiers(false);
+            pilotingWithoutFamiliarity += pilot.getInjuryModifiers(true);
+        }
+        recordFamiliarityShifts(0,
+              displayedGunnery,
+              gunneryWithoutFamiliarity,
+              displayedPiloting,
+              pilotingWithoutFamiliarity);
+
         LAMPilot crew = (LAMPilot) entity.getCrew();
         crew.setPiloting(Math.clamp(pilotingMek, 0, 8), crew.getCrewType().getPilotPos());
         crew.setGunnery(Math.clamp(gunneryMek, 0, 8), crew.getCrewType().getGunnerPos());
@@ -7055,6 +7072,53 @@ public class Unit implements ITechnology, ILocatable {
 
         crew.setHasNaturalAptitudeGunneryAero(hasNaturalAptitude(pilot, S_GUN_AERO));
         crew.setHasNaturalAptitudePilotingAero(hasNaturalAptitude(pilot, S_PILOT_AERO));
+    }
+
+    /**
+     * Records how far the combat chassis familiarity bonus moved one entity crew slot's gunnery and piloting, after the
+     * same 0-8 clamp the entity's crew uses.
+     */
+    private void recordFamiliarityShifts(int slot, int gunneryWithFamiliarity, int gunneryWithoutFamiliarity,
+          int pilotingWithFamiliarity, int pilotingWithoutFamiliarity) {
+        if ((slot < 0) || (slot >= familiarityGunneryShifts.length)) {
+            return;
+        }
+        familiarityGunneryShifts[slot] = Math.clamp(gunneryWithFamiliarity, 0, 8) -
+                                               Math.clamp(gunneryWithoutFamiliarity, 0, 8);
+        familiarityPilotingShifts[slot] = Math.clamp(pilotingWithFamiliarity, 0, 8) -
+                                                Math.clamp(pilotingWithoutFamiliarity, 0, 8);
+    }
+
+    private static int getFamiliarityShift(int[] shifts, int slot) {
+        return ((slot >= 0) && (slot < shifts.length)) ? shifts[slot] : 0;
+    }
+
+    /**
+     * The entity crew's gunnery without the combat chassis familiarity bonus. The entity's crew carries the bonus so
+     * MegaMek uses it, but showing it in the TOE confused players, so the TOE shows this instead.
+     *
+     * @return the crew's gunnery as MegaMek reports it, less any chassis familiarity bonus
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public int getCrewGunneryWithoutFamiliarity() {
+        Crew crew = entity.getCrew();
+        return crew.getGunnery() - getFamiliarityShift(familiarityGunneryShifts, crew.getCurrentGunnerIndex());
+    }
+
+    /**
+     * The entity crew's piloting without the combat chassis familiarity bonus. See
+     * {@link #getCrewGunneryWithoutFamiliarity()}.
+     *
+     * @return the crew's piloting as MegaMek reports it, less any chassis familiarity bonus
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public int getCrewPilotingWithoutFamiliarity() {
+        Crew crew = entity.getCrew();
+        return crew.getPiloting() - getFamiliarityShift(familiarityPilotingShifts, crew.getCurrentPilotIndex());
     }
 
     /**
@@ -7080,17 +7144,24 @@ public class Unit implements ITechnology, ILocatable {
         int gunnery = 7;
         int artillery = 7;
         int piloting = 8;
+        // The same values without the chassis familiarity bonus, so the TO&E can show the crew's own skills
+        int gunneryWithoutFamiliarity = 7;
+        int pilotingWithoutFamiliarity = 8;
         if (person.hasSkill(gunType)) {
-            gunnery = person.getSkill(gunType)
-                            .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            Skill gunnerySkill = person.getSkill(gunType);
+            gunnery = gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            gunneryWithoutFamiliarity = gunnerySkill.getFinalSkillValue(skillModifierData);
         }
         if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
             gunnery += person.getInjuryModifiers(false);
+            gunneryWithoutFamiliarity += person.getInjuryModifiers(false);
         }
         if (person.hasSkill(driveType)) {
-            piloting = person.getSkill(driveType)
-                             .getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            Skill drivingSkill = person.getSkill(driveType);
+            piloting = drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            pilotingWithoutFamiliarity = drivingSkill.getFinalSkillValue(skillModifierData);
         }
+        recordFamiliarityShifts(slot, gunnery, gunneryWithoutFamiliarity, piloting, pilotingWithoutFamiliarity);
         if (person.hasSkill(SkillType.S_ARTILLERY) &&
                   person.getSkill(SkillType.S_ARTILLERY)
                         .getFinalSkillValue(skillModifierData, familiarityBonusGunnery) < artillery) {
@@ -8248,6 +8319,10 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM         A value indicating if the mothball action should be performed immediately by the GM.
      */
     public void startMothballing(@Nullable Person mothballTech, boolean isGM) {
+        if (isTechElsewhere(mothballTech)) {
+            return;
+        }
+
         if (!isMothballed() && MekHQ.getMHQOptions().getSaveMothballState()) {
             mothballInfo = new MothballInfo(this);
         }
@@ -8275,6 +8350,18 @@ public class Unit implements ITechnology, ILocatable {
             completeMothball();
             getCampaign().addReport(TECHNICAL, getHyperlinkedName() + " has been mothballed");
         }
+    }
+
+    /**
+     * Whether the tech chosen to mothball or activate this unit is at another place, reporting it if so. A tech can
+     * only work on a unit at their own place.
+     */
+    private boolean isTechElsewhere(@Nullable Person tech) {
+        if ((tech == null) || LocationUtils.areSameEffectiveLocation(this, tech)) {
+            return false;
+        }
+        reportAssignmentBlockedByLocation(tech, "tech");
+        return true;
     }
 
     /**
@@ -8352,7 +8439,7 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM           A value indicating if the activation action should be performed immediately by the GM.
      */
     public void startActivating(@Nullable Person activationTech, boolean isGM) {
-        if (!isMothballed()) {
+        if (!isMothballed() || isTechElsewhere(activationTech)) {
             return;
         }
 

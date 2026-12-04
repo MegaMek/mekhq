@@ -50,6 +50,7 @@ import megamek.common.icons.Camouflage;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
+import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosActOfPiracy;
@@ -672,7 +673,7 @@ public final class ContractXmlCodec {
               version, "employerData");
         return new EmployerData(builder.type, builder.factionCode, builder.anchorFactionCode,
               builder.sponsorFactionCode, builder.displayName, builder.negotiator, builder.liaison, builder.forceSkill,
-              builder.equipmentRating, builder.camouflage, builder.color);
+              DragoonRating.clampToContractRating(builder.equipmentRating), builder.camouflage, builder.color);
     }
 
     private static final class EnemyDataBuilder {
@@ -717,7 +718,7 @@ public final class ContractXmlCodec {
               builder.sponsorFactionCode,
               builder.displayName,
               builder.forceSkill,
-              builder.equipmentRating,
+              DragoonRating.clampToContractRating(builder.equipmentRating),
               builder.opposingCommander,
               builder.camouflage,
               builder.color,

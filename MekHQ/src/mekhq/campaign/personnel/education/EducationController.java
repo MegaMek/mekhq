@@ -154,6 +154,32 @@ public class EducationController {
     }
 
     /**
+     * Brings someone new to the campaign, such as a new spouse or child, to the relative they join.
+     *
+     * <p>A student's newcomer tags along with them, the same as family at enrollment. A student away at an academy is
+     * joined when they come home; anyone else, a home-schooled student included, is joined at their place straight
+     * away.</p>
+     *
+     * @param campaign the current campaign
+     * @param today    the current date
+     * @param newcomer the person joining the campaign
+     * @param relative the person they join
+     */
+    public static void joinRelative(Campaign campaign, LocalDate today, Person newcomer, Person relative) {
+        if (relative.getStatus().isStudent()) {
+            relative.addEduTagAlong(newcomer.getId());
+            // camp followers are never placed on leave
+            if (!newcomer.getStatus().isCampFollower()) {
+                newcomer.changeStatus(campaign, today, PersonnelStatus.ON_LEAVE);
+            }
+            if (!isBeingHomeSchooled(relative)) {
+                return;
+            }
+        }
+        LocationDispatch.movePersonToLocationOf(campaign, newcomer, relative);
+    }
+
+    /**
      * Checks eligibility for enrollment in an academy.
      *
      * @param campaign         the current options

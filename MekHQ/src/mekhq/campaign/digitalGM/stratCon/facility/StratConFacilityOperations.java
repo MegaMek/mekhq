@@ -125,8 +125,6 @@ public final class StratConFacilityOperations {
     /** The size of the Resupply a won raid carries off. */
     static final int RAID_LOOT_SIZE = 1;
 
-    static final String RECON_MODIFIER = "FacilityHostileRecon.json";
-    static final String SABOTAGE_MODIFIER = "FacilityHostileEngage.json";
     /** The extra enemy force caught saboteurs face. */
     public static final String SABOTAGE_CAUGHT_MODIFIER = "HostileBVBudgetIncrease.json";
 
@@ -232,24 +230,6 @@ public final class StratConFacilityOperations {
             case BUILD -> BUILD_COST;
             case INTERDICT -> INTERDICT_COST;
             case SIEGE -> SIEGE_COST;
-        };
-    }
-
-    /**
-     * @param operation an order that can lead to a fight on a facility
-     *
-     * @return the ID of the scenario modifier holding that fight's objective, or {@code null} if the fight has none
-     *       of its own: an assault or raid is settled by the scenario's result alone (see
-     *       {@code StratConRulesManager.processFacilityAftermath})
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
-    public static @Nullable String getObjectiveModifierId(FacilityOperation operation) {
-        return switch (operation) {
-            case RECON -> RECON_MODIFIER;
-            case SABOTAGE -> SABOTAGE_MODIFIER;
-            default -> null;
         };
     }
 
@@ -729,7 +709,7 @@ public final class StratConFacilityOperations {
 
         StratConEscalation.onSaboteursCaught(campaign, contract);
         report(campaign, "report.sabotage.caught", facility.getDisplayableName());
-        StratConRulesManager.startFacilityOperationScenario(campaign,
+        StratConRulesManager.startFacilityOperationAmbush(campaign,
               contract,
               track,
               coords,
@@ -843,7 +823,7 @@ public final class StratConFacilityOperations {
         }
 
         report(campaign, "report.recon.spotted", facility.getDisplayableName());
-        StratConRulesManager.startFacilityOperationScenario(campaign,
+        StratConRulesManager.startFacilityOperationAmbush(campaign,
               contract,
               track,
               order.getTargetCoords(),
@@ -1030,8 +1010,9 @@ public final class StratConFacilityOperations {
      *     <li>{@link FacilityCaptureChoice#HOLD}: the player holds it, at full garrison.</li>
      *     <li>{@link FacilityCaptureChoice#RAZE}: it is destroyed, raising Escalation by 3d6 for a civilian facility
      *     (a Space Port, Data Center or Industrial Center), or 1d6 otherwise.</li>
-     *     <li>{@link FacilityCaptureChoice#HAND_OVER}: it stays with the employer, at full garrison, and the contract's
-     *     combat bonus is paid.</li>
+     *     <li>{@link FacilityCaptureChoice#HAND_OVER}: it stays with the employer, at full garrison. No combat bonus is
+     *     paid: a facility can change hands more than once, and enemy engineers can raise new ones, so paying on each
+     *     hand-over could be farmed.</li>
      * </ul>
      *
      * @param campaign the current campaign
@@ -1096,10 +1077,12 @@ public final class StratConFacilityOperations {
             case HAND_OVER -> {
                 facility.setOwner(ForceAlignment.Allied);
                 facility.setGarrison(facility.getGarrisonMaximum());
-                StratConRulesManager.awardCombatBonus(campaign, contract);
             }
         }
         report(campaign, "report.capture." + choice.name(), facilityName);
+
+        // However it is dealt with, taking it meets its objective; one that pays the combat bonus pays it, once.
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
     }
 
     /**

@@ -402,10 +402,15 @@ public class CampaignLocationManager {
      * @param campaign the active campaign; must not be {@code null}
      */
     public void dispatchPendingTravel(Campaign campaign) {
+        // Filter every route first, so a traveler that stays behind no longer counts as queued while the dispatches
+        // below work out which techs are left behind
         for (Map.Entry<TravelRoute, List<ILocation>> entry : pendingTravel.entrySet()) {
-            List<ILocation> travelers = filterTravelersFreeToLeave(entry.getValue(), campaign);
-            if (!travelers.isEmpty()) {
-                LocationDispatch.dispatchTravelers(travelers, entry.getKey().destination(), campaign);
+            entry.setValue(filterTravelersFreeToLeave(entry.getValue(), campaign));
+        }
+        for (Map.Entry<TravelRoute, List<ILocation>> entry : pendingTravel.entrySet()) {
+            if (!entry.getValue().isEmpty()) {
+                LocationDispatch.dispatchTravelers(new ArrayList<>(entry.getValue()), entry.getKey().destination(),
+                      campaign);
             }
         }
         pendingTravel.clear();

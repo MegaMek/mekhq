@@ -48,6 +48,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.PlayerForce;
@@ -55,6 +56,7 @@ import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
+import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -159,6 +161,25 @@ class OptimizeInfirmaryAssignmentsTest {
         UUID injuredSurgeonId = injuredSurgeon.getId();
         verify(injuredSurgeon, never()).setDoctorId(injuredSurgeonId, healingWaitingPeriod);
         verify(minorPatient).setDoctorId(injuredSurgeonId, healingWaitingPeriod);
+    }
+
+    @Test
+    void aPatientIsOnlyGivenADoctorAtTheirOwnPlace() {
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        Person surgeonAtTheBase = doctor(3, EXP_VETERAN);
+        when(surgeonAtTheBase.getLocationNode()).thenReturn(base.getBasePersonnel().getLocationNode());
+        Person surgeonWithTheMainForce = doctor(1, EXP_REGULAR);
+        Person severePatient = patient(5);
+        Person minorPatient = patient(1);
+        setUpInfirmary(List.of(surgeonAtTheBase, surgeonWithTheMainForce), List.of(minorPatient, severePatient));
+
+        new OptimizeInfirmaryAssignments(campaign);
+
+        // The better surgeon is at a base, so the most injured patient goes to the one with the main force
+        UUID surgeonAtTheBaseId = surgeonAtTheBase.getId();
+        verify(severePatient).setDoctorId(surgeonWithTheMainForce.getId(), healingWaitingPeriod);
+        verify(severePatient, never()).setDoctorId(surgeonAtTheBaseId, healingWaitingPeriod);
+        verify(minorPatient, never()).setDoctorId(surgeonAtTheBaseId, healingWaitingPeriod);
     }
 
     private void setUpInfirmary(List<Person> doctors, List<Person> patients) {
