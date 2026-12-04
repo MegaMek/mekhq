@@ -1655,13 +1655,19 @@ public class FactionStandings {
 
                 // Honor the contract's standing characteristics (Professional Courtesy / Blood Feud for the enemy,
                 // Employer's Favorite / On Probation for the employer) so a rebuild from history matches live play.
-                String report = processContractAccept(campaignFactionCode,
-                      enemyFaction,
-                      today,
-                      regardMultiplier * ContractCharacteristics.getEnemyRegardMultiplier(mission),
-                      contractLength);
-                if (report != null) {
-                    reports.add(report);
+                // A cadre duty's opposition is the employer's own trainees, so accepting one costs no standing.
+                boolean isCadreDuty = (mission.getObjectiveData() != null)
+                                            && (mission.getObjectiveType() != null)
+                                            && mission.getObjectiveType().isCadreDuty();
+                if (!isCadreDuty) {
+                    String report = processContractAccept(campaignFactionCode,
+                          enemyFaction,
+                          today,
+                          regardMultiplier * ContractCharacteristics.getEnemyRegardMultiplier(mission),
+                          contractLength);
+                    if (report != null) {
+                        reports.add(report);
+                    }
                 }
 
                 if (missionStatus != MissionStatus.ACTIVE) {

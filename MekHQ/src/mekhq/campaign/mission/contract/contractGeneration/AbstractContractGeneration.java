@@ -63,6 +63,7 @@ import mekhq.campaign.mission.contract.ChaosContract;
 import mekhq.campaign.mission.contract.contractData.*;
 import mekhq.campaign.mission.contract.utilities.ContractCharacteristics;
 import mekhq.campaign.mission.contract.utilities.MHQMorale;
+import mekhq.campaign.mission.contract.utilities.NegotiationStepMath.Term;
 import mekhq.campaign.mission.utilities.ContractUtilities;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.reputation.chaosReputation.ChaosReputation;
@@ -206,6 +207,7 @@ public abstract class AbstractContractGeneration {
         }
         // Type-specific fixed/locked terms applied on top of the rolled baseline (e.g. a pirate raid's dictated terms).
         applyTypeSpecificTerms(contract);
+        applyObjectiveSpecificTerms(contract);
 
         // Step 9: Final Tasks
         performFinalTasks(campaign, currentDate, contract, currentLocation);
@@ -680,6 +682,29 @@ public abstract class AbstractContractGeneration {
         // No type-specific terms by default.
     }
 
+    /**
+     * Applies the fixed, non-negotiable terms a particular objective dictates, whatever search type produced it. A
+     * cadre duty carries no salvage - its opposition is the employer's own trainees, so there is nothing to claim - and
+     * that term is locked so it can be neither re-negotiated, lowered, nor raised, regardless of the
+     * non-negotiable-terms campaign option.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static void applyObjectiveSpecificTerms(ChaosContract contract) {
+        if (!contract.getObjectiveType().isCadreDuty()) {
+            return;
+        }
+
+        contract.setContractTerms(contract.getContractTerms().withSalvageRights(ChaosContractStepsTable.STEP_ONE));
+
+        NonNegotiableTermsData locked = contract.getNonNegotiableTermsData();
+        if (locked == null) {
+            locked = NonNegotiableTermsData.none();
+        }
+        contract.setNonNegotiableTermsData(locked.withLocked(Term.SALVAGE));
+    }
+
     private static void determineSchedule(Campaign campaign, boolean useVariableContractLength, LocalDate currentDate,
           AbstractLocation currentLocation, FactionStandings factionStandings,
           boolean overridingCommandCircuitRequirements, boolean isGM, ChaosObjectiveType objectiveType,
@@ -727,7 +752,14 @@ public abstract class AbstractContractGeneration {
     private static @Nonnull EnemyData pickEnemy(Campaign campaign, LocalDate currentDate, ILocation currentLocation,
           EmployerData employerData, ContractObjectiveData objectiveData, ChaosContract contract) {
         EnemyData enemyData;
-        if (employerData.type() == ChaosEmployerType.CIVILIAN_ORGANIZATION_REBELS) {
+        if (objectiveData.playerObjectiveType().isCadreDuty()) {
+            // A cadre trains the employer's own forces, so the opposition is always the employer's own trainees -
+            // never a randomly drawn belligerent, nor mercenaries the employer has hired.
+            enemyData = ChaosContractDeterminationEnemy.generateEnemyForFaction(campaign,
+                  employerData.getFaction(),
+                  currentDate,
+                  false);
+        } else if (employerData.type() == ChaosEmployerType.CIVILIAN_ORGANIZATION_REBELS) {
             // A rebellion is fought against the rebels' own ruling power, not a randomly drawn belligerent, so the
             // enemy is fixed to the employer's territorial anchor (the local government the rebels rise against).
             enemyData = ChaosContractDeterminationEnemy.generateEnemyForFaction(campaign,
