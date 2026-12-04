@@ -41,6 +41,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
+import megamek.common.CriticalSlot;
 import megamek.common.equipment.BombLoadout;
 import megamek.common.equipment.MiscMounted;
 import megamek.common.equipment.MiscType;
@@ -50,6 +51,8 @@ import megamek.common.equipment.enums.MiscTypeFlag;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Aero;
 import megamek.common.units.Entity;
+import megamek.common.units.Mek;
+import megamek.common.units.ProtoMek;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -281,6 +284,78 @@ class EntityUtilitiesTest {
             Entity entity = mock(Entity.class);
             when(entity.hasQuirk(OptionsConstants.QUIRK_POS_IMPROVED_SENSORS)).thenReturn(true);
             assertFalse(EntityUtilities.hasImprovedCommunications(entity));
+        }
+    }
+
+    @Nested
+    class EnhancedImaging {
+        private static Mek mockMek(boolean hasEiInterface, int cockpitType, boolean isHeadSensorHit,
+              boolean isCenterTorsoSensorHit) {
+            Mek mek = mock(Mek.class);
+            when(mek.hasWorkingMisc(MiscType.F_EI_INTERFACE)).thenReturn(hasEiInterface);
+            when(mek.getCockpitType()).thenReturn(cockpitType);
+            when(mek.getBadCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_SENSORS, Mek.LOC_HEAD))
+                  .thenReturn(isHeadSensorHit ? 1 : 0);
+            when(mek.getBadCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_SENSORS, Mek.LOC_CENTER_TORSO))
+                  .thenReturn(isCenterTorsoSensorHit ? 1 : 0);
+            return mek;
+        }
+
+        @Test
+        void mekWithEiInterface_counts() {
+            Mek mek = mockMek(true, Mek.COCKPIT_STANDARD, false, false);
+            assertTrue(EntityUtilities.hasEnhancedImaging(mek));
+        }
+
+        @Test
+        void mekWithoutEiInterface_doesNotCount() {
+            Mek mek = mockMek(false, Mek.COCKPIT_STANDARD, false, false);
+            assertFalse(EntityUtilities.hasEnhancedImaging(mek));
+        }
+
+        @Test
+        void mekWithHeadSensorHit_doesNotCount() {
+            Mek mek = mockMek(true, Mek.COCKPIT_STANDARD, true, false);
+            assertFalse(EntityUtilities.hasEnhancedImaging(mek));
+        }
+
+        @Test
+        void torsoCockpitMekWithCenterTorsoSensorHit_doesNotCount() {
+            Mek mek = mockMek(true, Mek.COCKPIT_TORSO_MOUNTED, false, true);
+            assertFalse(EntityUtilities.hasEnhancedImaging(mek));
+        }
+
+        @Test
+        void standardCockpitMekWithCenterTorsoSensorHit_counts() {
+            // Only a torso-mounted cockpit has sensors in the centre torso
+            Mek mek = mockMek(true, Mek.COCKPIT_STANDARD, false, true);
+            assertTrue(EntityUtilities.hasEnhancedImaging(mek));
+        }
+
+        @Test
+        void nonMekWithEiInterface_counts() {
+            Entity entity = mock(Entity.class);
+            when(entity.hasWorkingMisc(MiscType.F_EI_INTERFACE)).thenReturn(true);
+            assertTrue(EntityUtilities.hasEnhancedImaging(entity));
+        }
+
+        @Test
+        void nonMekWithoutEiInterface_doesNotCount() {
+            assertFalse(EntityUtilities.hasEnhancedImaging(mock(Entity.class)));
+        }
+
+        @Test
+        void undamagedProtoMek_countsWithoutEiInterface() {
+            ProtoMek protoMek = mock(ProtoMek.class);
+            when(protoMek.getCritsHit(ProtoMek.LOC_HEAD)).thenReturn(0);
+            assertTrue(EntityUtilities.hasEnhancedImaging(protoMek));
+        }
+
+        @Test
+        void protoMekWithHeadHit_doesNotCount() {
+            ProtoMek protoMek = mock(ProtoMek.class);
+            when(protoMek.getCritsHit(ProtoMek.LOC_HEAD)).thenReturn(1);
+            assertFalse(EntityUtilities.hasEnhancedImaging(protoMek));
         }
     }
 }
