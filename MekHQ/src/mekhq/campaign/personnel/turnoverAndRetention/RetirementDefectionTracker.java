@@ -70,6 +70,7 @@ import mekhq.campaign.personnel.enums.Profession;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillModifierData;
 import mekhq.campaign.personnel.skills.SkillType;
+import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.factionHints.FactionHints;
 import mekhq.utilities.MHQXMLUtility;
@@ -423,6 +424,13 @@ public class RetirementDefectionTracker {
             }
 
             if (person.isDeployed()) {
+                continue;
+            }
+
+            // Bondsmen (and those becoming Bondsmen) cannot simply walk away; they are only checked once they reach retirement age
+            PrisonerStatus prisonerStatus = person.getPrisonerStatus();
+            boolean isBondsmanOrBecomingBondsman = prisonerStatus.isBondsman() || prisonerStatus.isBecomingBondsman();
+            if (isBondsmanOrBecomingBondsman && person.getAge(campaign.getLocalDate()) < RETIREMENT_AGE) {
                 continue;
             }
 
