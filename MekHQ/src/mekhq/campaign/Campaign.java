@@ -4076,18 +4076,25 @@ public class Campaign implements ITechManager {
 
     public void addFunds(final TransactionType type, final Money quantity, @Nullable String description) {
         if ((description == null) || description.isEmpty()) {
-            description = "Rich Uncle";
+            description = getTextAt(RESOURCE_BUNDLE, "funds.defaultDescription");
         }
         playerForce.addFunds(type, getLocalDate(), quantity, description);
-        addReport(FINANCES, "Funds added : " + quantity.toAmountAndSymbolString() + " (" + description + ')');
+        if (quantity.isNegative()) {
+            addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE, "funds.removed.report",
+                  quantity.absolute().toAmountAndSymbolString(), description));
+        } else {
+            addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE, "funds.added.report",
+                  quantity.toAmountAndSymbolString(), description));
+        }
     }
 
     public void removeFunds(final TransactionType type, final Money quantity, @Nullable String description) {
         if ((description == null) || description.isEmpty()) {
-            description = "Rich Uncle";
+            description = getTextAt(RESOURCE_BUNDLE, "funds.defaultDescription");
         }
         playerForce.removeFunds(type, getLocalDate(), quantity, description);
-        addReport(FINANCES, "Funds removed : " + quantity.toAmountAndSymbolString() + " (" + description + ')');
+        addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE, "funds.removed.report",
+              quantity.toAmountAndSymbolString(), description));
     }
 
     public CampaignOptions getCampaignOptions() {
