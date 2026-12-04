@@ -32,7 +32,6 @@
  */
 package mekhq.campaign.mission.contract.contractGeneration;
 
-import static java.lang.Math.clamp;
 import static megamek.common.enums.SkillLevel.REGULAR;
 import static megamek.common.enums.SkillLevel.VETERAN;
 
@@ -133,13 +132,13 @@ public final class ChaosEmployerForceRating {
     }
 
     /**
-     * Resolves the committed force's equipment rating, as a {@link DragoonRating} rating value. Player scaling and the
-     * attacker's edge are skill concerns and deliberately do not touch equipment.
+     * Resolves the committed force's equipment rating, as a {@link DragoonRating} rating value from {@code F} to
+     * {@code A}. Player scaling and the attacker's edge are skill concerns and deliberately do not touch equipment.
      */
     static int resolveEquipment(final Faction faction, final int year, final ContractImportance importance) {
         int delta = factionDelta(faction) + importance.getForceQualityModifier() + eraDelta(faction, year);
         int rating = DragoonRating.DRAGOON_C.getRating() + delta;
-        return clamp(rating, DragoonRating.DRAGOON_F.getRating(), DragoonRating.DRAGOON_ASTAR.getRating());
+        return DragoonRating.clampToContractRating(rating);
     }
 
     /**
