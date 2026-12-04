@@ -4432,7 +4432,7 @@ public class AtBDynamicScenarioFactory {
      *
      * @return the difficulty multiplier
      */
-    private static double getDifficultyMultiplier(Campaign campaign) {
+    public static double getDifficultyMultiplier(Campaign campaign) {
         return switch (campaign.getCampaignOptions().get(CampaignOption.SKILL_LEVEL)) {
             case NONE, ULTRA_GREEN -> 0.5;
             case GREEN -> 0.75;
