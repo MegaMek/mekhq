@@ -327,7 +327,7 @@ public class MekHQUnitSelectorDialog extends AbstractUnitSelectorDialog {
             if (addToCampaign) {
                 buttonBuy.setEnabled(true);
                 buttonAddGM.setEnabled(true);
-                TargetRoll target = PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, selectedUnit,
+                TargetRoll target = PlanetaryAcquisitionModifiers.addForSearchArea(campaign, selectedUnit,
                       campaign.checkAcquisition(selectedUnit)).getTargetNumber();
                 buttonBuy.setText(Messages.getString("MekSelectorDialog.Buy", target.getValueAsString()));
                 buttonBuy.setToolTipText(target.getDesc());
