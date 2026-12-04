@@ -126,6 +126,15 @@ class StratConFacilityEffectStatusTest {
     }
 
     @Test
+    void modifierNameWithApostropheComesFromResourceBundle() {
+        assertEquals("Armed 'n Armored", StratConFacilityEffectStatus.describeModifier("ArmednArmored.json"));
+        assertEquals("Already lent Armed 'n Armored to an enemy force this week. Ready again on Monday.",
+              getFormattedTextAt("mekhq.resources.StratConFacilityOperations",
+                    "effect.support.spent.enemy",
+                    StratConFacilityEffectStatus.describeModifier("ArmednArmored.json")));
+    }
+
+    @Test
     void aReadyAirBaseSaysHowOftenItLends() {
         StratConFacility airBase = placeAirBase(ForceAlignment.Allied);
         // A Sensor Post has nothing to lend, so it is not one of the facilities a fight might draw on.
