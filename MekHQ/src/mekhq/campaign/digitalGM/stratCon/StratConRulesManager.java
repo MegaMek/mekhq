@@ -4138,10 +4138,10 @@ public class StratConRulesManager {
      * <p>
      * The criteria ensure that the forces:
      * <ul>
-     *   <li>Are combat-capable (i.e., not auxiliary or in reserve).</li>
-     *   <li>Are not currently assigned to a track (except for the current track if deploying as
-     *   reinforcements).</li>
-     *   <li>Are not already deployed to a scenario.</li>
+     *   <li>Are combat-capable (i.e., not in reserve, and not auxiliary unless deploying as reinforcements).</li>
+     *   <li>Are not assigned to a track, either as a whole or in part (a parent formation or any sub-formation on a
+     *   track counts).</li>
+     *   <li>Are not already deployed to a scenario, either as a whole or in part.</li>
      *   <li>Have not previously failed to deploy (if deploying as reinforcements).</li>
      *   <li>Match the specified unit type.</li>
      * </ul>
@@ -4166,7 +4166,7 @@ public class StratConRulesManager {
           StratConCampaignState campaignState, boolean isCombatChallenge) {
         List<Integer> retVal = new ArrayList<>();
 
-        // assemble a set of all force IDs that are currently assigned to tracks
+        // assemble a set of all force IDs that are currently assigned to tracks (deployed to the AO)
         Set<Integer> forcesInTracks = new HashSet<>();
         for (AbstractContract contract : campaign.getActiveContracts()) {
             StratConCampaignState state = contract.getStratConCampaignState();
@@ -4181,8 +4181,9 @@ public class StratConRulesManager {
 
         // if there's an existing scenario, and we're doing reinforcements,
         // prevent forces that failed to deploy from trying to deploy again
+        Set<Integer> failedReinforcements = new HashSet<>();
         if (reinforcements && (currentScenario != null)) {
-            forcesInTracks.addAll(currentScenario.getFailedReinforcements());
+            failedReinforcements.addAll(currentScenario.getFailedReinforcements());
         }
 
         for (CombatTeam formation : campaign.getPlayerForce().getCombatTeamsAsMap(campaign).values()) {
@@ -4205,10 +4206,16 @@ public class StratConRulesManager {
                 continue;
             }
 
-            // Reserve and Auxiliary Combat Teams are never deployed as formations, either as the primary force or as
-            // reinforcements. Auxiliary teams only supply individual Leadership units.
+            // Reserve Combat Teams are never deployed as formations. Auxiliary Combat Teams can't be the primary force
+            // (they supply individual Leadership units instead), but can be sent in whole as reinforcements.
             CombatRole combatRole = formation.getRole();
-            if (combatRole.isReserve() || combatRole.isAuxiliary()) {
+            if (combatRole.isReserve() || (combatRole.isAuxiliary() && !reinforcements)) {
+                continue;
+            }
+
+            // A formation that is on a track, sits inside a formation on a track, or has any sub-formation on a track
+            // is already (wholly or partly) deployed to the AO, so it can't deploy again from here.
+            if (isAnyPartOfFormationInTracks(force, forcesInTracks)) {
                 continue;
             }
 
@@ -4241,7 +4248,7 @@ public class StratConRulesManager {
 
             if ((force.getScenarioId() <= 0) &&
                       !allUnits.isEmpty() &&
-                      !forcesInTracks.contains(force.getId()) &&
+                      !failedReinforcements.contains(force.getId()) &&
                       compositionMatches &&
                       noReinforcementRestriction &&
                       !subElementsOrSelfDeployed(force, campaign)) {
@@ -4343,6 +4350,42 @@ public class StratConRulesManager {
     }
 
     /**
+     * Checks whether any part of a formation is deployed to the AO: the formation itself, any formation above it, or any
+     * sub-formation below it is assigned to a StratCon track. A formation above takes this one with it; a sub-formation
+     * below means part of this formation is already away.
+     *
+     * @param formation      the formation to check
+     * @param forcesInTracks the IDs of every force assigned to a StratCon track
+     *
+     * @return {@code true} if the formation is wholly or partly deployed to the AO
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static boolean isAnyPartOfFormationInTracks(Formation formation, Set<Integer> forcesInTracks) {
+        if (forcesInTracks.isEmpty()) {
+            return false;
+        }
+
+        for (Formation current = formation; current != null; current = current.getParentFormation()) {
+            if (forcesInTracks.contains(current.getId())) {
+                return true;
+            }
+        }
+
+        List<Formation> subFormations = formation.getAllSubFormations();
+        if (subFormations == null) {
+            return false;
+        }
+        for (Formation subFormation : subFormations) {
+            if (forcesInTracks.contains(subFormation.getId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Returns true if any sub-element (unit or sub-force) of this force is deployed.
      */
     private static boolean subElementsOrSelfDeployed(Formation formation, Campaign campaign) {
@@ -4440,6 +4483,7 @@ public class StratConRulesManager {
      * <ul>
      *   <li>The force is not null.</li>
      *   <li>The force has not already been deployed.</li>
+     *   <li>Neither the force nor any formation above it is deployed to the AO (assigned to a StratCon track).</li>
      *   <li>The force is part of a combat team.</li>
      *   <li>The combat team is not assigned a reserve role, or, when {@code auxiliaryOnly} is set, is assigned the
      *   Auxiliary role.</li>
@@ -4462,6 +4506,14 @@ public class StratConRulesManager {
         // If the force is deployed, skip; added check for insurance
         if (formation == null || formation.isDeployed()) {
             return false;
+        }
+
+        // A unit whose formation (or any formation above it) is deployed to the AO is already away on the track.
+        List<AbstractContract> activeContracts = campaign.getActiveContracts();
+        for (Formation current = formation; current != null; current = current.getParentFormation()) {
+            if (isForceDeployedToStratCon(activeContracts, current.getId())) {
+                return false;
+            }
         }
 
         // Check the associated combat team and its role. The combat team may be the unit's own formation or one of
