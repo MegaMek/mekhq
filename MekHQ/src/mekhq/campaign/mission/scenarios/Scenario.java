@@ -937,12 +937,15 @@ public class Scenario implements IPlayerSettings {
      * @return true if the unit is eligible, otherwise false
      */
     public boolean canDeploy(Unit unit, Campaign campaign) {
-        // Null-guarded so a stale formation entry behaves exactly as it did before this check existed.
-        if ((unit != null) && unit.isCarrier() && !SupportCarrierDeployment.isAllowed(this)) {
+        // A stale formation entry has nothing to deploy, so it doesn't stop the rest of the formation.
+        if (unit == null) {
+            return true;
+        }
+        if (unit.isCarrier() && !SupportCarrierDeployment.isAllowed(this)) {
             return false;
         }
         // Scenarios are fought by the main force, so a unit kept elsewhere or still travelling can't join one.
-        if ((unit != null) && (campaign != null) && LocationUtils.isAwayFromMainForce(unit, campaign)) {
+        if ((campaign != null) && LocationUtils.isAwayFromMainForce(unit, campaign)) {
             return false;
         }
         // first check to see if this unit is a traitor unit

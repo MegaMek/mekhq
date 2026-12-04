@@ -245,7 +245,7 @@ public class CombatTeam {
         for (UUID id : campaign.getPlayerForce().getFormation(formationId).getUnits()) {
             try {
                 Unit unit = campaign.getUnit(id);
-                if (LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                if ((unit == null) || LocationUtils.isAwayFromMainForce(unit, campaign)) {
                     continue;
                 }
                 Entity entity = unit.getEntity();

@@ -120,6 +120,29 @@ class LocationDispatchTechTest {
     }
 
     @Test
+    void aTechSentAwayFromAUnitTheyAreMothballingStopsTheJob() {
+        locust.removeTech();
+        locust.startMothballing(tech);
+        assertTrue(locust.isMothballing(), "the unit is being mothballed");
+        assertSame(tech, locust.getTech(), "the tech works on the mothballing");
+
+        LocationDispatch.dispatchTravelers(List.of(tech), base, campaign);
+
+        assertNull(locust.getTech(), "the unit has no tech");
+    }
+
+    @Test
+    void aTechQueuedWithAUnitThatStaysBehindStopsLookingAfterIt() {
+        campaign.getCampaignLocationManager().queueTravel(List.of(locust, tech), base);
+        // Deployed after the travel was queued, so the unit stays behind
+        locust.setScenarioId(1);
+
+        campaign.getCampaignLocationManager().dispatchPendingTravel(campaign);
+
+        assertNoLongerLinked();
+    }
+
+    @Test
     void aUnitSentToTheBaseWhereItsTechIsKeepsThem() {
         tech.setParent(base.getBasePersonnel());
 

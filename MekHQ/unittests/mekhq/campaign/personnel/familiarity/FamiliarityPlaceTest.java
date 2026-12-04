@@ -114,7 +114,7 @@ class FamiliarityPlaceTest {
     @Test
     void theMonthlyGainReachesUnitsAtABase() {
         Unit unitAtABase = mock(Unit.class);
-        when(unitAtABase.getPlace()).thenReturn(base);
+        when(unitAtABase.getLocationNode()).thenReturn(base.getBaseHangar().getLocationNode());
         when(campaign.getAllUnits()).thenReturn(List.of(unitAtABase));
 
         Familiarity.processPeriodicFamiliarity(campaign, FIRST_OF_THE_MONTH);
@@ -136,7 +136,7 @@ class FamiliarityPlaceTest {
 
         Unit unitWithTheMainForce = mock(Unit.class);
         Unit unitAtABase = mock(Unit.class);
-        when(unitAtABase.getPlace()).thenReturn(base);
+        when(unitAtABase.getLocationNode()).thenReturn(base.getBaseHangar().getLocationNode());
         when(campaign.getAllUnits()).thenReturn(List.of(unitWithTheMainForce, unitAtABase));
 
         Familiarity.processPeriodicFamiliarity(campaign, MONDAY);
