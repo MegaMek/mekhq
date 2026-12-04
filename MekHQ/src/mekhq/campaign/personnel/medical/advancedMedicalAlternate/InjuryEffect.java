@@ -1692,6 +1692,30 @@ public enum InjuryEffect {
         return inflictsPostScenarioInjury;
     }
 
+    /**
+     * @return {@code true} if this is the effect of a broken bone, simple or compound, anywhere on the body
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isFracture() {
+        return this == FRACTURE_LIMB || this == COMPOUND_FRACTURE || this == FRACTURE_JAW || this == FRACTURE_SKULL
+                     || this == FRACTURE_RIB;
+    }
+
+    /**
+     * @return {@code true} if this is the effect of a prosthetic that stands in for a whole missing body part, of any
+     *       tier, rather than one fitted to a natural one
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isLimbReplacement() {
+        return this == TYPE_1_LIMB_REPLACEMENT || this == TYPE_2_LIMB_REPLACEMENT || this == TYPE_3_LIMB_REPLACEMENT
+                     || this == TYPE_4_LIMB_REPLACEMENT || this == TYPE_5_LIMB_REPLACEMENT
+                     || this == TYPE_6_LIMB_REPLACEMENT || this == COSMETIC_ANIMAL_LIMB_PROSTHETIC;
+    }
+
     public String getTextColor() {
         return textColor;
     }

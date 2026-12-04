@@ -35,14 +35,7 @@ package mekhq.campaign.personnel.medical.advancedMedicalAlternate;
 import static mekhq.campaign.personnel.medical.BodyLocation.HEAD;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.EnumMap;
-import java.util.EnumSet;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 
 import jakarta.annotation.Nullable;
 import megamek.common.options.IOption;
@@ -291,7 +284,8 @@ public class AdvancedMedicalAlternate {
      *
      * <p>An implant only replaces another fitting of the same implant, or another implant of a mutually exclusive
      * kind (VDNI implants, wings); everything else is left in place. Any other surgery clears everything at the
-     * location it treats, or only the burns there where the surgery is limited to burns.</p>
+     * location it treats, or only the burns (or only the fractures) there where the surgery is limited to those.
+     * Prosthetic removal only takes out the prosthetics there, leaving wounds and cloned limbs alone.</p>
      *
      * @param type               the prosthetic type being fitted
      * @param injuries           every injury the patient carries
@@ -317,13 +311,83 @@ public class AdvancedMedicalAlternate {
             }
         } else {
             boolean isBurnRemovalOnly = type.isBurnRemoveOnly();
+            boolean isFractureRemovalOnly = type.isFractureRemoveOnly();
+            boolean isProstheticRemoval = type.isProstheticRemoval();
             for (Injury injury : injuriesAtLocation) {
-                if ((injury != null) && (injury.getSubType().isBurn() || !isBurnRemovalOnly)) {
-                    removed.add(injury);
+                if (injury == null) {
+                    continue;
                 }
+                if (isBurnRemovalOnly && !injury.getSubType().isBurn()) {
+                    continue;
+                }
+                if (isFractureRemovalOnly && !injury.getType().getInjuryEffect().isFracture()) {
+                    continue;
+                }
+                if (isProstheticRemoval && !isRemovableProsthetic(injury)) {
+                    continue;
+                }
+                removed.add(injury);
             }
         }
         return removed;
+    }
+
+    /**
+     * Checks whether prosthetic removal surgery takes this injury out: any prosthetic, including myomer implants laid
+     * into a natural limb, but not a cloned limb, which is the patient's own flesh.
+     */
+    private static boolean isRemovableProsthetic(Injury injury) {
+        if (!injury.getSubType().isProsthetic()) {
+            return false;
+        }
+        ProstheticType prostheticType = ProstheticType.getProstheticFromInjury(injury.getType());
+        return prostheticType == null || !prostheticType.isClonedLimb();
+    }
+
+    /**
+     * Works out which limbs a prosthetic removal leaves missing.
+     *
+     * <p>Taking out a prosthetic that stood in for a missing arm, hand, leg or foot leaves that part missing again;
+     * taking out one fitted to a natural limb, such as a myomer implant, leaves the limb in place. Where both a limb
+     * and a part of it lose their replacements (an arm and its hand), only the limb is recorded as missing, as the
+     * part goes with it.</p>
+     *
+     * @param removed the injuries the removal takes away, from
+     *                {@link #getInjuriesRemovedBySurgery(ProstheticType, List, List)}
+     *
+     * @return the injury recording each missing limb, by the location it belongs at, in removal order
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static Map<BodyLocation, InjuryType> getLimbsLostByProstheticRemoval(List<Injury> removed) {
+        Set<BodyLocation> replacedLocations = new LinkedHashSet<>();
+        for (Injury injury : removed) {
+            BodyLocation location = injury.getLocation();
+            if (getSeveredInjuryType(location) != null && injury.getType().getInjuryEffect().isLimbReplacement()) {
+                replacedLocations.add(location);
+            }
+        }
+
+        Map<BodyLocation, InjuryType> lost = new LinkedHashMap<>();
+        for (BodyLocation location : replacedLocations) {
+            boolean isLostWithLargerPart = replacedLocations.stream().anyMatch(location::isChildOf);
+            if (!isLostWithLargerPart) {
+                lost.put(location, getSeveredInjuryType(location));
+            }
+        }
+        return lost;
+    }
+
+    /** @return the injury recording a missing arm, hand, leg or foot at this location, or {@code null} for others */
+    private static @Nullable InjuryType getSeveredInjuryType(BodyLocation location) {
+        return switch (location) {
+            case LEFT_ARM, RIGHT_ARM -> AlternateInjuries.SEVERED_ARM;
+            case LEFT_HAND, RIGHT_HAND -> AlternateInjuries.SEVERED_HAND;
+            case LEFT_LEG, RIGHT_LEG -> AlternateInjuries.SEVERED_LEG;
+            case LEFT_FOOT, RIGHT_FOOT -> AlternateInjuries.SEVERED_FOOT;
+            default -> null;
+        };
     }
 
     /**
