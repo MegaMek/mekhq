@@ -2858,7 +2858,7 @@ class StratConRulesManagerTest {
         private Unit mockMekUnit(int formationId) {
             Entity entity = mock(Entity.class);
             when(entity.getUnitType()).thenReturn(UnitType.MEK);
-            when(entity.calculateBattleValue(true, true)).thenReturn(500);
+            when(entity.calculateBattleValue(true, true, true)).thenReturn(500);
 
             UUID unitId = UUID.randomUUID();
             Unit unit = mock(Unit.class);

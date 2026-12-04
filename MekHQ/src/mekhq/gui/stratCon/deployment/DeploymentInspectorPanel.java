@@ -236,7 +236,7 @@ public class DeploymentInspectorPanel extends JPanel {
         if (unit.getEntity() != null) {
             body.append(getFormattedTextAt(RESOURCE_BUNDLE,
                   "deploymentWizard.inspector.battleValue",
-                  unit.getEntity().calculateBattleValue(true, true))).append("<br/>");
+                  unit.getEntity().calculateBattleValue(true, true, true))).append("<br/>");
         }
         body.append(unitCrewAndRepairHtml(unit));
         renderDossier(body.toString());
