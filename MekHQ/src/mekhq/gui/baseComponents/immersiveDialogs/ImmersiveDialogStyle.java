@@ -34,17 +34,7 @@ package mekhq.gui.baseComponents.immersiveDialogs;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
 
-import java.awt.BasicStroke;
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Container;
-import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.Insets;
-import java.awt.RenderingHints;
+import java.awt.*;
 import java.awt.geom.Path2D;
 import java.util.Map;
 import javax.swing.BorderFactory;
@@ -281,13 +271,9 @@ final class ImmersiveDialogStyle {
             graphics2D.dispose();
         }
 
-        @Override
-        protected void paintChildren(Graphics graphics) {
-            Graphics2D graphics2D = (Graphics2D) graphics.create();
-            graphics2D.clip(createAngularFrame(0, 0, getWidth(), getHeight()));
-            super.paintChildren(graphics2D);
-            graphics2D.dispose();
-        }
+        // Children are deliberately not clipped to the angular frame. The border insets (FRAME_PADDING plus the
+        // outline) are at least CORNER_CUT, so children already sit inside the frame, and a non-rectangular clip
+        // forces Java2D off its fast paths for every child repaint (HTML text, button hover animations).
     }
 
     private static final class TransmissionBackdropPanel extends JPanel {
