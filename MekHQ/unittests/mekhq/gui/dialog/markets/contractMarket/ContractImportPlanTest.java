@@ -79,7 +79,7 @@ class ContractImportPlanTest {
     private ContractImportPlan plan(ImportResult result, int difficulty) {
         try (MockedStatic<ChaosContractDeterminationDifficulty> rating = mockStatic(
               ChaosContractDeterminationDifficulty.class)) {
-            rating.when(() -> ChaosContractDeterminationDifficulty.calculateContractDifficulty(any(), any()))
+            rating.when(() -> ChaosContractDeterminationDifficulty.calculateContractDifficulty(any(), any(), any()))
                   .thenReturn(difficulty);
             return ContractImportPlan.of(campaign, result, MERCENARY_BOARDS, ContractSearchType.MERCENARY);
         }

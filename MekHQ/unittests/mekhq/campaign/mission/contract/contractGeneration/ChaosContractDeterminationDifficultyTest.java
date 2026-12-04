@@ -137,47 +137,39 @@ class ChaosContractDeterminationDifficultyTest {
 
     @Test
     void stratConSinglesBudgetIsEveryTeamCombined() {
-        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(6000, 15000, 15000),
-              new PlayerTeamValues(10000, 25000, 25000));
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 6000, 15000),
+              new PlayerTeamValues(CombatRole.MANEUVER, 10000, 25000));
 
-        assertEquals(16000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, true, true));
-        assertEquals(40000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, false, true));
+        assertEquals(16000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, true));
     }
 
     @Test
     void otherwiseTheBudgetIsATypicalTeam() {
-        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(6000, 15000, 15000),
-              new PlayerTeamValues(10000, 25000, 25000));
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 6000, 15000),
+              new PlayerTeamValues(CombatRole.MANEUVER, 10000, 25000));
 
-        assertEquals(8000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, true, false));
+        assertEquals(8000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, false));
     }
 
     @Test
     void teamsWithoutValueFallBackToTheDefaultBudget() {
-        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(0, 0, 0));
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 0, 0));
 
         assertEquals(ChaosContractDeterminationDifficulty.DEFAULT_BATTLE_VALUE_BUDGET,
-              ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, true, false));
+              ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, false));
     }
 
     @Test
-    void playerStrengthIsMeasuredInTheBudgetsCurrency() {
-        // One uncrewed unit: budgeted at 2500 BV2, but only 2000 of it can fight.
-        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(1000, 2500, 2000));
+    void playerStrengthIsMeasuredAgainstTheBudget() {
+        // Budgeted at 1000 points, but one unit is uncrewed, so only 2000 BV2 of it can fight.
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 1000, 2000));
 
-        assertEquals(2.0,
-              ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(teams, true),
-              DELTA);
-        assertEquals(0.8,
-              ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(teams, false),
-              DELTA);
+        assertEquals(2.0, ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(teams), DELTA);
     }
 
     @Test
     void noTeamsHaveNoStrength() {
-        assertEquals(0,
-              ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(List.of(), true),
-              DELTA);
+        assertEquals(0, ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(List.of()), DELTA);
     }
 
     // --- enemy profile ---

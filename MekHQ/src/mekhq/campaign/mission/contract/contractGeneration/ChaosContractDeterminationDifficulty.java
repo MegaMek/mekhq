@@ -115,7 +115,12 @@ public class ChaosContractDeterminationDifficulty {
     static final int DEFAULT_BATTLE_VALUE_BUDGET = 10000;
 
     /**
-     * Calculates the difficulty rating for a contract.
+     * Calculates the difficulty rating for a contract, measuring the player's force for this one contract.
+     *
+     * <p>Measuring the player's force works out the Battle Value of every unit in their budget teams, which costs far
+     * more than the rest of the rating. When rating several contracts at once, measure the force once with
+     * {@link #measurePlayerForce(Campaign)} and pass it to
+     * {@link #calculateContractDifficulty(Campaign, AbstractContract, PlayerForceStrength)} instead.</p>
      *
      * @param campaign the active campaign, supplying the player's combat teams and balancing options
      * @param contract the contract being rated
@@ -127,6 +132,25 @@ public class ChaosContractDeterminationDifficulty {
      * @since 0.51.01
      */
     public static int calculateContractDifficulty(Campaign campaign, AbstractContract contract) {
+        return calculateContractDifficulty(campaign, contract, null);
+    }
+
+    /**
+     * Calculates the difficulty rating for a contract against an already measured player force.
+     *
+     * @param campaign            the active campaign, supplying the difficulty option
+     * @param contract            the contract being rated
+     * @param playerForceStrength the player's force, as {@link #measurePlayerForce(Campaign)} returns it for the
+     *                            current state of the campaign; {@code null} to measure it here
+     *
+     * @return a difficulty rating from {@code 1} to {@code 10}, or {@link #UNKNOWN_DIFFICULTY} if the enemy strength
+     *       cannot be estimated
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static int calculateContractDifficulty(Campaign campaign, AbstractContract contract,
+          @Nullable PlayerForceStrength playerForceStrength) {
         String enemyCode = contract.getEnemyFactionCode();
 
         SkillLevel opposingSkill = modifySkillLevelBasedOnFaction(enemyCode, contract.getEnemyForceSkill());
@@ -146,33 +170,21 @@ public class ChaosContractDeterminationDifficulty {
             return UNKNOWN_DIFFICULTY;
         }
 
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        boolean isGenericBattleValue = campaignOptions.get(CampaignOption.USE_GENERIC_BATTLE_VALUE);
-        boolean isStratConSingles = campaignOptions.isUseStratConSinglesMode();
-
-        List<PlayerTeamValues> playerTeams = gatherPlayerTeamValues(campaign, getBudgetRoles(isStratConSingles));
-
-        // The generator budgets from these roles; with none to draw on it falls back to a fixed budget, and the
-        // player still fights with whatever combat teams they have.
-        int playerBudget;
-        if (playerTeams.isEmpty()) {
-            playerTeams = gatherPlayerTeamValues(campaign, List.of(CombatRole.values()));
-            playerBudget = DEFAULT_BATTLE_VALUE_BUDGET;
-        } else {
-            playerBudget = calculatePlayerBudget(playerTeams, isGenericBattleValue, isStratConSingles);
-        }
-
-        double playerStrengthPerBudgetPoint = calculatePlayerStrengthPerBudgetPoint(playerTeams, isGenericBattleValue);
+        // Measured only once the enemy can be estimated, so an unratable contract never pays for it.
+        PlayerForceStrength playerForce = (playerForceStrength == null)
+                                                ? measurePlayerForce(campaign)
+                                                : playerForceStrength;
 
         // The rating is a ratio, so with no crewed combat units there is no denominator to scale against. Say so
         // outright: fighting anything with nothing is as hard as the scale goes.
-        if (playerStrengthPerBudgetPoint <= 0) {
+        if (playerForce.strengthPerBudgetPoint() <= 0) {
             return MAXIMUM_DIFFICULTY;
         }
 
+        boolean isGenericBattleValue = playerForce.isGenericBattleValue();
         double skillMultiplier = getSkillMultiplier(opposingSkill);
         double difficultyMultiplier = AtBDynamicScenarioFactory.getDifficultyMultiplier(campaign);
-        double enemyBudget = playerBudget * difficultyMultiplier;
+        double enemyBudget = playerForce.budget() * difficultyMultiplier;
 
         double overshoot = 1.0;
         Faction enemyFaction = Factions.getInstance().getFaction(enemyCode);
@@ -189,9 +201,64 @@ public class ChaosContractDeterminationDifficulty {
         double strengthRatio = difficultyMultiplier *
                                      overshoot *
                                      enemyStrengthPerBudgetPoint /
-                                     playerStrengthPerBudgetPoint;
+                                     playerForce.strengthPerBudgetPoint();
 
         return ratingFromStrengthRatio(strengthRatio);
+    }
+
+    /**
+     * Measures the player's force the way the scenario generator sizes OpFors against it. The result depends only on
+     * the campaign, not on any contract, so it can be reused to rate every contract generated or loaded in one go. It
+     * reflects the campaign as it stands, so measure it again after the TO&E, crews or balancing options change.
+     *
+     * @param campaign the active campaign
+     *
+     * @return the player's budget and strength
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static PlayerForceStrength measurePlayerForce(Campaign campaign) {
+        CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        boolean isGenericBattleValue = campaignOptions.get(CampaignOption.USE_GENERIC_BATTLE_VALUE);
+        boolean isStratConSingles = campaignOptions.isUseStratConSinglesMode();
+
+        return summarizePlayerForce(gatherPlayerTeamValues(campaign, isGenericBattleValue),
+              isGenericBattleValue,
+              isStratConSingles);
+    }
+
+    /**
+     * Works out the player's budget and strength from the values of all their combat teams.
+     *
+     * <p>The generator budgets from the teams in {@link #getBudgetRoles(boolean) the budget roles}. With none to draw
+     * on it falls back to a fixed budget, and the player still fights with whatever combat teams they have.</p>
+     *
+     * @param allTeams             every combat team, measured in the campaign's balancing currency
+     * @param isGenericBattleValue {@code true} if the campaign balances in Generic BV, {@code false} for BV2
+     * @param isStratConSingles    {@code true} if the campaign uses StratCon Singles
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static PlayerForceStrength summarizePlayerForce(List<PlayerTeamValues> allTeams, boolean isGenericBattleValue,
+          boolean isStratConSingles) {
+        List<CombatRole> budgetRoles = getBudgetRoles(isStratConSingles);
+        List<PlayerTeamValues> budgetTeams = allTeams.stream()
+                                                   .filter(team -> budgetRoles.contains(team.role()))
+                                                   .toList();
+
+        int budget;
+        if (budgetTeams.isEmpty()) {
+            budgetTeams = allTeams;
+            budget = DEFAULT_BATTLE_VALUE_BUDGET;
+        } else {
+            budget = calculatePlayerBudget(budgetTeams, isStratConSingles);
+        }
+
+        return new PlayerForceStrength(budget,
+              calculatePlayerStrengthPerBudgetPoint(budgetTeams),
+              isGenericBattleValue);
     }
 
     /**
@@ -256,20 +323,18 @@ public class ChaosContractDeterminationDifficulty {
      * team, as when the campaign does not use seed forces; with seed forces the budget is whatever the player
      * deploys, which is not known when the contract is offered, so a typical team stands in for it.</p>
      *
-     * @param playerTeams          the teams in the budget roles
-     * @param isGenericBattleValue {@code true} to budget in Generic BV, {@code false} for BV2
-     * @param isStratConSingles    {@code true} if the campaign uses StratCon Singles
+     * @param playerTeams       the teams in the budget roles
+     * @param isStratConSingles {@code true} if the campaign uses StratCon Singles
      *
      * @return the OpFor budget before the difficulty multiplier
      *
      * @author Illiani
      * @since 0.51.01
      */
-    static int calculatePlayerBudget(List<PlayerTeamValues> playerTeams, boolean isGenericBattleValue,
-          boolean isStratConSingles) {
+    static int calculatePlayerBudget(List<PlayerTeamValues> playerTeams, boolean isStratConSingles) {
         List<Integer> teamBudgets = new ArrayList<>();
         for (PlayerTeamValues team : playerTeams) {
-            int teamBudget = team.budgetValue(isGenericBattleValue);
+            int teamBudget = team.budgetValue();
             if (teamBudget > 0) {
                 teamBudgets.add(teamBudget);
             }
@@ -290,22 +355,20 @@ public class ChaosContractDeterminationDifficulty {
      * Calculates how much fighting strength (BV2 with crew skill, crewed units only) the player fields for each point
      * of budget the generator credits them with.
      *
-     * @param playerTeams          the teams the budget is drawn from
-     * @param isGenericBattleValue {@code true} if the budget is in Generic BV, {@code false} for BV2
+     * @param playerTeams the teams the budget is drawn from
      *
      * @return the player's strength per budget point, or {@code 0} if the teams carry no budget value
      *
      * @author Illiani
      * @since 0.51.01
      */
-    static double calculatePlayerStrengthPerBudgetPoint(List<PlayerTeamValues> playerTeams,
-          boolean isGenericBattleValue) {
+    static double calculatePlayerStrengthPerBudgetPoint(List<PlayerTeamValues> playerTeams) {
         long totalFightingBattleValue = 0;
         long totalBudgetValue = 0;
 
         for (PlayerTeamValues team : playerTeams) {
             totalFightingBattleValue += team.fightingBattleValue();
-            totalBudgetValue += team.budgetValue(isGenericBattleValue);
+            totalBudgetValue += team.budgetValue();
         }
 
         if (totalBudgetValue <= 0) {
@@ -316,27 +379,25 @@ public class ChaosContractDeterminationDifficulty {
     }
 
     /**
-     * Collects the Battle Values of the player's combat teams in the given roles, counting only units with the main
-     * force, as the scenario generator does.
+     * Measures every one of the player's combat teams in the campaign's balancing currency, counting only units with
+     * the main force, as the scenario generator does.
+     *
+     * <p>Working out a unit's BV2 is the expensive part, so it is only done where the result is used: for every unit
+     * when the campaign balances in BV2, but only for crewed units when it balances in Generic BV.</p>
      *
      * @author Illiani
      * @since 0.51.01
      */
-    private static List<PlayerTeamValues> gatherPlayerTeamValues(Campaign campaign, List<CombatRole> roles) {
+    private static List<PlayerTeamValues> gatherPlayerTeamValues(Campaign campaign, boolean isGenericBattleValue) {
         List<PlayerTeamValues> teamValues = new ArrayList<>();
 
         for (CombatTeam combatTeam : campaign.getPlayerForce().getCombatTeamsAsList(campaign)) {
-            if (!roles.contains(combatTeam.getRole())) {
-                continue;
-            }
-
             Formation formation = combatTeam.getFormation(campaign);
             if (formation == null) {
                 continue;
             }
 
-            int genericBattleValue = 0;
-            int standardBattleValue = 0;
+            int budgetValue = 0;
             int fightingBattleValue = 0;
 
             for (UUID unitId : formation.getAllUnits(false)) {
@@ -350,17 +411,24 @@ public class ChaosContractDeterminationDifficulty {
                     continue;
                 }
 
-                int unitBattleValue = entity.calculateBattleValue();
-
                 // The generator budgets against every unit in the team, but a unit with nobody aboard cannot fight.
-                genericBattleValue += entity.getGenericBattleValue();
-                standardBattleValue += unitBattleValue;
-                if (!unit.isUnmanned()) {
-                    fightingBattleValue += unitBattleValue;
+                boolean isCrewed = !unit.isUnmanned();
+
+                if (isGenericBattleValue) {
+                    budgetValue += entity.getGenericBattleValue();
+                    if (isCrewed) {
+                        fightingBattleValue += entity.calculateBattleValue();
+                    }
+                } else {
+                    int unitBattleValue = entity.calculateBattleValue();
+                    budgetValue += unitBattleValue;
+                    if (isCrewed) {
+                        fightingBattleValue += unitBattleValue;
+                    }
                 }
             }
 
-            teamValues.add(new PlayerTeamValues(genericBattleValue, standardBattleValue, fightingBattleValue));
+            teamValues.add(new PlayerTeamValues(combatTeam.getRole(), budgetValue, fightingBattleValue));
         }
 
         return teamValues;
@@ -474,20 +542,34 @@ public class ChaosContractDeterminationDifficulty {
     }
 
     /**
+     * The player's force as the scenario generator sizes OpFors against it. Measure it with
+     * {@link #measurePlayerForce(Campaign)}.
+     *
+     * @param budget                 the OpFor budget before the difficulty multiplier, in the campaign's balancing
+     *                               currency
+     * @param strengthPerBudgetPoint the player's fighting strength (BV2 with crew skill, crewed units only) for each
+     *                               point of budget
+     * @param isGenericBattleValue   {@code true} if the budget is in Generic BV, {@code false} for BV2
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public record PlayerForceStrength(int budget, double strengthPerBudgetPoint, boolean isGenericBattleValue) {
+    }
+
+    /**
      * The Battle Values of one player combat team.
      *
-     * @param genericBattleValue  Generic BV of every unit with the main force
-     * @param standardBattleValue BV2, with crew skill, of every unit with the main force
+     * @param role                the team's combat role
+     * @param budgetValue         the value the scenario generator budgets the team at: Generic BV or BV2 (with crew
+     *                            skill) of every unit with the main force, depending on the campaign's balancing
+     *                            currency
      * @param fightingBattleValue BV2, with crew skill, of the crewed units only
      *
      * @author Illiani
      * @since 0.51.01
      */
-    record PlayerTeamValues(int genericBattleValue, int standardBattleValue, int fightingBattleValue) {
-        /** @return the value the scenario generator budgets this team at */
-        int budgetValue(boolean isGenericBattleValue) {
-            return isGenericBattleValue ? genericBattleValue : standardBattleValue;
-        }
+    record PlayerTeamValues(CombatRole role, int budgetValue, int fightingBattleValue) {
     }
 
     /**
