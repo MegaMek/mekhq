@@ -2461,10 +2461,11 @@ public class Unit implements ITechnology, ILocatable {
         // Add capacities from mounted equipment
         for (Mounted<?> mounted : entity.getMisc()) {
             if (mounted.getType().hasFlag(F_CARGO)) {
-                // isOperable doesn't check if the mounted location still exists, so we check
-                // for
-                // that first.
-                if (!mounted.getEntity().isLocationBad(mounted.getLocation()) && (mounted.isOperable())) {
+                // isOperable doesn't check if the mounted location still exists, so we check for that first. Cargo
+                // at LOC_NONE, such as a fighter's fuselage pod space, has no location to lose.
+                int location = mounted.getLocation();
+                boolean isLocationIntact = (location == Entity.LOC_NONE) || !entity.isLocationBad(location);
+                if (isLocationIntact && mounted.isOperable()) {
                     capacity += mounted.getTonnage();
                 }
             }
