@@ -1680,10 +1680,9 @@ public class StratConRulesManager {
      * <p>With Facility Operations, the scenario's result alone settles what becomes of the facility (see
      * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), so the scenario gets
      * no capture, destroy or extract objectives: only a line in its briefing saying what winning and losing mean. A
-     * fight on an enemy facility that no order started is fought as an {@link FacilityOperation#ASSAULT}. Fights begun
-     * because a {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} went wrong keep their own
-     * objective, as they are about escaping rather than the facility, and caught saboteurs face extra enemy
-     * forces.</p>
+     * fight on an enemy facility that no order started is fought as an {@link FacilityOperation#ASSAULT}. A
+     * {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} that goes wrong is not a facility scenario
+     * at all, but an ambush (see {@link #startFacilityOperationAmbush}).</p>
      *
      * <p>Without Facility Operations, a fight no order started has its objectives rolled as they always were: a defend
      * or evacuate objective for a facility on the player's side, or one of the hostile facility objectives for an
@@ -1750,25 +1749,6 @@ public class StratConRulesManager {
         if ((operation == null) && !facility.isOwnerAlliedToPlayer()) {
             operation = FacilityOperation.ASSAULT;
             scenario.setFacilityOperation(operation);
-        }
-
-        // Fights to escape a failed recon or sabotage keep their own objective; the rest are settled by the result.
-        if (operation != null) {
-            String objectiveModifierId = StratConFacilityOperations.getObjectiveModifierId(operation);
-            AtBScenarioModifier objectiveModifier = (objectiveModifierId == null) ?
-                                                          null :
-                                                          AtBScenarioModifier.getScenarioModifier(objectiveModifierId);
-            if (objectiveModifier != null) {
-                backingScenario.addScenarioModifier(objectiveModifier);
-            }
-        }
-
-        if (operation == FacilityOperation.SABOTAGE) {
-            AtBScenarioModifier disadvantage = AtBScenarioModifier.getScenarioModifier(
-                  StratConFacilityOperations.SABOTAGE_CAUGHT_MODIFIER);
-            if ((disadvantage != null) && !backingScenario.alreadyHasModifier(disadvantage)) {
-                backingScenario.addScenarioModifier(disadvantage);
-            }
         }
 
         backingScenario.setName(StratConFacilityOperations.getFightName(facility, operation));
@@ -1878,6 +1858,78 @@ public class StratConRulesManager {
         scenario.setFacilityOperation(operation);
         setupFacilityScenario(campaign, scenario, facility, operation);
         finalizeBackingScenario(campaign, contract, track, true, scenario);
+        return scenario;
+    }
+
+    /**
+     * Starts the fight a {@link FacilityOperation#RECON} or {@link FacilityOperation#SABOTAGE} order brings on when it
+     * goes wrong. The formation was spotted rather than attacking, so this is not a battle over the facility: it is an
+     * ambush on the formation's own hex, drawn from the templates suited to ambushing its unit type (a bungled patrol,
+     * if it was patrolling), and, like any ambush, a Crisis and never a Turning Point. Caught saboteurs face extra
+     * enemy forces as well.
+     *
+     * <p>The facility is left as it is whatever the result (see
+     * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), and the briefing
+     * says so.</p>
+     *
+     * @param campaign       the current campaign
+     * @param contract       the contract whose map holds the sector
+     * @param track          the sector
+     * @param facilityCoords the facility's hex
+     * @param formationId    the ID of the spotted formation
+     * @param operation      the order that went wrong
+     *
+     * @return the scenario, or {@code null} if there is no facility there, a scenario is already on the formation's
+     *       hex, or none could be generated
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static @Nullable StratConScenario startFacilityOperationAmbush(Campaign campaign,
+          AbstractContract contract, StratConTrackState track, StratConCoords facilityCoords, int formationId,
+          FacilityOperation operation) {
+        StratConFacility facility = track.getFacility(facilityCoords);
+        if (facility == null) {
+            return null;
+        }
+
+        // The ambush is sprung where the formation stands, which may be the facility's hex or one next to it.
+        StratConCoords formationCoords = track.getAssignedForceCoords().get(formationId);
+        StratConCoords ambushCoords = (formationCoords == null) ? facilityCoords : formationCoords;
+        if (track.getScenario(ambushCoords) != null) {
+            return null;
+        }
+
+        ScenarioTemplate template = getAmbushTemplateForForce(campaign, track, formationId);
+        if (template == null) {
+            return null;
+        }
+
+        StratConScenario scenario = generateScenario(campaign, contract, track, formationId, ambushCoords, template,
+              null);
+        if (scenario == null) {
+            return null;
+        }
+
+        // Fighting clear of a facility decides nothing about it, so the fight is never Essential, even on the hex of
+        // one the contract is about.
+        scenario.setStrategicObjective(false);
+        scenario.setFacilityOperation(operation);
+
+        AtBDynamicScenario backingScenario = scenario.getBackingScenario();
+        if (operation == FacilityOperation.SABOTAGE) {
+            AtBScenarioModifier disadvantage = AtBScenarioModifier.getScenarioModifier(
+                  StratConFacilityOperations.SABOTAGE_CAUGHT_MODIFIER);
+            if ((disadvantage != null) && !backingScenario.alreadyHasModifier(disadvantage)) {
+                backingScenario.addScenarioModifier(disadvantage);
+            }
+        }
+        addStakesBriefing(backingScenario, StratConFacilityOperations.getStakesText(facility, operation, false));
+
+        finalizeBackingScenario(campaign, contract, track, true, scenario);
+
+        backingScenario.setIsCrisis(true);
+        scenario.setTurningPoint(false);
         return scenario;
     }
 

@@ -67,6 +67,7 @@ import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityTier;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityType;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityAttacks;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityFactory;
+import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityOperations;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityOrder;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilitySupply;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConGMs;
@@ -3068,9 +3069,17 @@ public class StratConContractInitializer {
                 // player can engage immediately rather than having to scout them out first.
                 scenario.setStrategicObjective(true);
                 scenario.setTurningPoint(false);
-                // apply objective mods
+                // apply objective mods. With Facility Operations a facility fight is decided by its result alone (see
+                // StratConRulesManager.setupFacilityScenario), so the facility objectives of legacy fights - such as
+                // an Observation Raid's recon or an Extraction Raid's extract - are left off.
+                boolean isResultDecidedFacilityFight = (facility != null) && StratConFacilityOperations.isEnabled(
+                      campaign);
                 if (objectiveModifiers != null) {
                     for (String modifier : objectiveModifiers) {
+                        if (isResultDecidedFacilityFight && AtBScenarioModifier.isLegacyFacilityObjectiveModifier(
+                              modifier)) {
+                            continue;
+                        }
                         scenario.getBackingScenario()
                               .addScenarioModifier(AtBScenarioModifier.getScenarioModifier(modifier));
                     }
