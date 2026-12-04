@@ -1757,9 +1757,10 @@ public class Unit implements ITechnology, ILocatable {
 
     /**
      * The armor-kit part of {@link #checkDeployment()}: when the campaign requires it, a Mek may not deploy unless every
-     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter may not
-     * deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries the
-     * neurohelmet. Conventional fighters are not affected.
+     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter or LAM
+     * may not deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries
+     * the neurohelmet. LAMs fall under the aerospace requirement, not the MekWarrior one, as LAM pilots wear the
+     * aerospace kit. Conventional fighters are not affected.
      *
      * @param entity  the unit's entity
      * @param crew    the unit's crew
@@ -1771,14 +1772,16 @@ public class Unit implements ITechnology, ILocatable {
      * @since 0.51.01
      */
     static @Nullable String checkCrewArmorKits(@Nullable Entity entity, List<Person> crew, CampaignOptions options) {
-        if ((entity instanceof Mek) && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
+        boolean isLandAirMek = entity instanceof LandAirMek;
+        if ((entity instanceof Mek) && !isLandAirMek
+                  && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isMekWarriorKit(crewMember.getArmorKitName())) {
                     return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.needsMekWarriorKit");
                 }
             }
         }
-        if ((entity != null) && entity.isAerospaceFighter()
+        if ((entity != null) && (entity.isAerospaceFighter() || isLandAirMek)
                   && options.get(CampaignOption.REQUIRE_AEROSPACE_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isAerospacePilotKit(crewMember.getArmorKitName())) {
