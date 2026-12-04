@@ -171,6 +171,21 @@ public class AtBScenarioModifier implements Cloneable {
     }
 
     /**
+     * @param key a scenario modifier's key
+     *
+     * @return {@code true} if the modifier is one of the facility objectives that fights on facilities roll without
+     *       Facility Operations (capture, destroy, recon, extract and the like)
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static boolean isLegacyFacilityObjectiveModifier(String key) {
+        return hostileFacilityModifierKeys.contains(key)
+                     || requiredHostileFacilityModifierKeys.contains(key)
+                     || alliedFacilityModifierKeys.contains(key);
+    }
+
+    /**
      * Convenience method to get a random allied facility modifier
      *
      * @return The scenario modifier, if any.

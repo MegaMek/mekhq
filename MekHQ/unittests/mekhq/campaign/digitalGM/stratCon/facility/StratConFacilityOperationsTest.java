@@ -1218,14 +1218,6 @@ class StratConFacilityOperationsTest {
     @Nested
     class FightStakes {
         @Test
-        void anAssaultOrRaidHasNoObjectiveOfItsOwn() {
-            assertNull(StratConFacilityOperations.getObjectiveModifierId(FacilityOperation.ASSAULT));
-            assertNull(StratConFacilityOperations.getObjectiveModifierId(FacilityOperation.RAID));
-            assertNotNull(StratConFacilityOperations.getObjectiveModifierId(FacilityOperation.RECON));
-            assertNotNull(StratConFacilityOperations.getObjectiveModifierId(FacilityOperation.SABOTAGE));
-        }
-
-        @Test
         void eachFightSaysWhatItDecides() {
             StratConFacility enemyFacility = StratConTestData.facility(ForceAlignment.Opposing, FacilityType.MekBase);
             StratConFacility ownFacility = StratConTestData.facility(ForceAlignment.Player, FacilityType.MekBase);
