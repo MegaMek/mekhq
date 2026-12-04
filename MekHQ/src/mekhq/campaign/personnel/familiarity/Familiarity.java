@@ -55,6 +55,7 @@ import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.enums.DailyReportType;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
@@ -250,7 +251,11 @@ public enum Familiarity {
         }
 
         int familiarityCap = mode.getFamiliarityCap();
-        for (Unit unit : campaign.getPlayerForce().allUnits()) {
+        for (Unit unit : campaign.getAllUnits()) {
+            // The weekly gain comes from the main force's contract, so units elsewhere only train monthly
+            if (!isFirstOfMonth && LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                continue;
+            }
             assignFamiliarity(campaign, unit, familiarityCap, familiaritySpeed, FamiliarityGainType.D6);
         }
     }
@@ -297,8 +302,9 @@ public enum Familiarity {
             addFamiliarity(campaign, mode, crew, chassis, cap, familiarityGain);
         }
 
+        // A tech who isn't with the unit can't learn its chassis
         Person unitTech = unit.getTech();
-        if (unitTech != null) {
+        if ((unitTech != null) && LocationUtils.areSameEffectiveLocation(unitTech, unit)) {
             addTechFamiliarity(campaign, mode, unitTech, chassis, cap, familiarityGain);
         }
     }

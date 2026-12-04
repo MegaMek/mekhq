@@ -40,15 +40,23 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
+import java.util.Vector;
 
 import mekhq.campaign.Campaign;
+import mekhq.campaign.FixedLocation;
+import mekhq.campaign.base.PlayerBase;
+import mekhq.campaign.force.Formation;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.skills.ActionCheckResult;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillType;
+import mekhq.campaign.unit.Unit;
+import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -250,5 +258,24 @@ class TrainingCombatTeamsTest {
     @CsvSource({ "4, 4, 0", "2, 4, 0", "1, 5, 0", "5, 4, 1", "7, 4, 3", "8, 5, 3", "6, 6, 0" })
     void testClassSizeModifierOnlyPenalisesOversizedClasses(int formationSize, int standardClassSize, int expected) {
         assertEquals(expected, TrainingCombatTeams.getClassSizeModifier(formationSize, standardClassSize));
+    }
+
+    @Test
+    void onlyUnitsAtTheCommandersPlaceTrainWithThem() {
+        Campaign mockCampaign = mock(Campaign.class);
+        Formation formation = mock(Formation.class);
+        Person commander = mock(Person.class);
+        Unit unitWithTheCommander = mock(Unit.class);
+        Unit unitAtABase = mock(Unit.class);
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        when(unitAtABase.getLocationNode()).thenReturn(base.getBaseHangar().getLocationNode());
+        UUID withTheCommanderId = UUID.randomUUID();
+        UUID atABaseId = UUID.randomUUID();
+        when(formation.getUnits()).thenReturn(new Vector<>(List.of(withTheCommanderId, atABaseId)));
+        when(mockCampaign.getUnit(withTheCommanderId)).thenReturn(unitWithTheCommander);
+        when(mockCampaign.getUnit(atABaseId)).thenReturn(unitAtABase);
+
+        assertEquals(List.of(unitWithTheCommander),
+              TrainingCombatTeams.getUnitsTrainingWith(mockCampaign, formation, commander));
     }
 }

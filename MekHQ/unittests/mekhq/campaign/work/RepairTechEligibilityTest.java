@@ -37,12 +37,16 @@ import static mekhq.campaign.personnel.skills.SkillType.EXP_VETERAN;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.FixedLocation;
 import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.location.LocationNode.LocationManager;
+import mekhq.campaign.parts.Refit;
 import mekhq.campaign.parts.equipment.EquipmentPart;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
@@ -131,5 +135,20 @@ class RepairTechEligibilityTest {
         assertNotNull(refusal);
         assertEquals(Refusal.NOT_A_TECHNICIAN, refusal);
         assertNull(refusalFor(tech, new TechListToggles(false, true)));
+    }
+
+    @Test
+    void aTechRefittingAUnitAtABaseIsBusyWithThatRefit() {
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        campaign.getCampaignLocationManager().addPlayerBase(base);
+        Unit refittingUnit = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        campaign.getPlayerForce().getHangar().removeUnit(refittingUnit.getId());
+        base.getBaseHangar().addUnit(refittingUnit);
+        Refit refit = mock(Refit.class);
+        when(refit.getTech()).thenReturn(tech);
+        refittingUnit.setRefit(refit);
+
+        assertSame(refittingUnit, RepairTechEligibility.findUnitRefitBy(campaign, tech));
+        assertTrue(RepairTechEligibility.isBusyWithAnotherRefit(campaign, damagedPart, tech));
     }
 }

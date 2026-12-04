@@ -828,7 +828,7 @@ public class Maintenance {
 
         List<Person> allTechs = campaign.getPlayerForce()
                                       .getHumanResources()
-                                      .getTechsExpanded(campaign.getPlayerForce().getHangar().getUnits(),
+                                      .getTechsExpanded(campaign.getAllUnits(),
                                             campaign.getCampaignOptions(),
                                             campaign.getPlayerForce().isClanForce(),
                                             campaign.getLocalDate());

@@ -34,6 +34,7 @@
 package mekhq.campaign.market;
 
 import static mekhq.campaign.enums.DailyReportType.ACQUISITIONS;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -59,7 +60,6 @@ import mekhq.campaign.parts.equipment.MissingEquipmentPart;
 import mekhq.campaign.unit.UnitOrder;
 import mekhq.campaign.work.IAcquisitionWork;
 import mekhq.utilities.MHQXMLUtility;
-import mekhq.utilities.ReportingUtilities;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
@@ -69,8 +69,8 @@ import org.w3c.dom.NodeList;
  * When a new acquisition is requested (via the parts store or the acquisition tab), we iterate through this list and
  * look for the MissingPart.getNewPart that matches the desired part. Here are the possible outcomes:
  * <p>
- * - We find it, but we cannot check today, so we add the quantity requested - We don't find it, we immediately check
- * and add to the list if we fail
+ * - We find it, so we add the quantity requested to that order - We don't find it, so we add it as a new order, which
+ * is first checked on the next new day
  * <p>
  * On Campaign.newDay, we also cycle through the list and check any items that have no more days to wait for the next
  * check.
@@ -85,6 +85,7 @@ import org.w3c.dom.NodeList;
  */
 public class ForceShoppingList {
     private static final MMLogger LOGGER = MMLogger.create(ForceShoppingList.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.Market";
 
     // region Variable Declarations
     private List<IAcquisitionWork> shoppingList;
@@ -253,26 +254,17 @@ public class ForceShoppingList {
         }
 
         // Not on the list yet: add it as a new order
-        int origQuantity = quantity;
         while (quantity > 1) {
             newWork.incrementQuantity();
             quantity--;
         }
 
         if (newWork.getQuantity() > 0) {
-            // if using planetary acquisition check with low verbosity, check to see if
-            // nothing was found
-            // because it is not reported elsewhere
-            if ((newWork.getQuantity() == origQuantity) &&
-                      campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_ACQUISITION) &&
-                      !campaign.getCampaignOptions().get(CampaignOption.PLANET_ACQUISITION_VERBOSE)) {
-                campaign.addReport(ACQUISITIONS, "<font color='" +
-                                                       ReportingUtilities.getNegativeColor() +
-                                                       "'><b>You failed to find " +
-                                                       newWork.getAcquisitionName() +
-                                                       " within " +
-                                                       campaign.getCampaignOptions().get(CampaignOption.MAX_JUMPS_PLANETARY_ACQUISITION) +
-                                                       " jumps</b></font>");
+            // A new order is not searched for until the next new day, so say where that search will look
+            if (campaign.isPlanetaryAcquisitionInEffect()) {
+                campaign.addReport(ACQUISITIONS, getFormattedTextAt(RESOURCE_BUNDLE,
+                      "ForceShoppingList.planetarySearchScheduled.report", newWork.getAcquisitionName(),
+                      campaign.getCampaignOptions().get(CampaignOption.MAX_JUMPS_PLANETARY_ACQUISITION)));
             }
 
             campaign.addReport(ACQUISITIONS, newWork.getShoppingListReport(newWork.getQuantity()));

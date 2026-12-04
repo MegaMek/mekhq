@@ -99,10 +99,30 @@ public class ChaosContractDeterminationEnemy {
      */
     public static EnemyData generateEnemyForFaction(Campaign campaign, Faction enemyFaction,
           LocalDate currentDate) {
+        return generateEnemyForFaction(campaign, enemyFaction, currentDate, true);
+    }
+
+    /**
+     * As {@link #generateEnemyForFaction(Campaign, Faction, LocalDate)}, but with control over the mercenary-sponsor
+     * substitution. Disable it when the enemy must be the given faction's own troops &mdash; for example a cadre duty,
+     * where the opposition is always the employer's own trainees, never mercenaries the employer has hired.
+     *
+     * @param enemyFaction               the faction that will oppose the player
+     * @param currentDate                the date used for mercenary eligibility, display name, and camouflage
+     * @param allowMercenarySubstitution whether the faction may field hired mercenaries in its place
+     *
+     * @return the enemy data for the given faction
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static EnemyData generateEnemyForFaction(Campaign campaign, Faction enemyFaction,
+          LocalDate currentDate, boolean allowMercenarySubstitution) {
         String factionCode = enemyFaction.getShortName();
 
         String sponsorFactionCode = null;
-        boolean hasEmployedMercenaries = hasEmployedMercenaries(enemyFaction, currentDate);
+        boolean hasEmployedMercenaries = allowMercenarySubstitution
+                                               && hasEmployedMercenaries(enemyFaction, currentDate);
         if (hasEmployedMercenaries) {
             sponsorFactionCode = factionCode;
             factionCode = MERCENARY_FACTION_CODE;

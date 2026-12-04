@@ -90,7 +90,8 @@ public record StockCount(int inStock, int needed, PartInventory inventory) {
     private String describeComingBriefly() {
         int arriving = inventory.getTransit();
         int ordered = inventory.getOrdered();
-        if (isLeavingOutDetails()) {
+        // Spares on their way from another place have no arrival day to give
+        if (isLeavingOutDetails() || ((arriving > 0) && !inventory.hasArrivals())) {
             return getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.brief.coming", arriving + ordered);
         } else if (arriving > 0) {
             return getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.brief.arriving", arriving,
@@ -119,8 +120,12 @@ public record StockCount(int inStock, int needed, PartInventory inventory) {
         }
         String countUnit = inventory.getCountModifier();
         List<String> lines = new ArrayList<>();
-        lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.arriving", inventory.getTransit(), countUnit,
-              inventory.getDaysToFirstArrival()));
+        if (inventory.hasArrivals()) {
+            lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.arriving", inventory.getTransit(), countUnit,
+                  inventory.getDaysToFirstArrival()));
+        } else {
+            lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.onTheWay", inventory.getTransit(), countUnit));
+        }
         if (inventory.getOrdered() > 0) {
             lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.onOrder", inventory.getOrdered(), countUnit));
         }

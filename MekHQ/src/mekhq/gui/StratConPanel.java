@@ -1856,8 +1856,8 @@ public class StratConPanel extends JPanel implements ActionListener {
 
     /**
      * Renders both sides' supply routes (see {@link StratConFacilitySupply}) as dotted lines - the player's side in the
-     * allied map color, the enemy's in the hostile one - with a stub off the map wherever a route leaves the sector by
-     * road. Only the part of a route that runs through a scouted hex is drawn; the rest stays hidden rather than fading,
+     * allied map color, the enemy's in the hostile one. Every route runs between hexes of the sector, since supply
+     * starts only from facilities on the map. Only the part of a route that runs through a scouted hex is drawn; the rest stays hidden rather than fading,
      * so an enemy route is learned only as the ground it crosses is scouted.
      *
      * <p>Drawn after cities, so a route stays visible through a city hex, and before points of interest and facilities,
@@ -1883,31 +1883,18 @@ public class StratConPanel extends JPanel implements ActionListener {
         }
 
         Path2D.Double routes = new Path2D.Double();
-        Set<StratConCoords> usedRoadExits = new HashSet<>();
         for (StratConSupplyLink link : network.getLinks()) {
             Point from = hexCenter(link.getFrom().getX(), link.getFrom().getY());
             Point to = hexCenter(link.getTo().getX(), link.getTo().getY());
             routes.moveTo(from.x, from.y);
             routes.lineTo(to.x, to.y);
-
-            if (network.isRoot(link.getTo()) && currentTrack.getRoadExits().contains(link.getTo())) {
-                usedRoadExits.add(link.getTo());
-            }
-        }
-
-        // A route that starts from a road leaving the sector is shown leaving with it.
-        for (StratConCoords roadExit : usedRoadExits) {
-            Point from = hexCenter(roadExit.getX(), roadExit.getY());
-            Point off = offMapPoint(roadExit);
-            routes.moveTo(from.x, from.y);
-            routes.lineTo(off.x, off.y);
         }
 
         Shape pushClip = g2D.getClip();
         Stroke pushStroke = g2D.getStroke();
         Color pushColor = g2D.getColor();
 
-        Area unscouted = unscoutedSupplyRouteArea(network, usedRoadExits);
+        Area unscouted = unscoutedSupplyRouteArea(network);
         if (unscouted != null) {
             // Everything the routes could touch - the current clip, or their own bounds grown so no dot is clipped -
             // less the unscouted hexes they cross.
@@ -1938,11 +1925,9 @@ public class StratConPanel extends JPanel implements ActionListener {
      * @return the union of every unscouted hex a supply route may cross (in road-drawing space), for hiding those
      *       parts of the routes - or {@code null} when nothing needs hiding. A link between adjacent hexes lies within
      *       those two hexes. A Supply Depot's straight link to a facility nearby may cross any hex within the depot's
-     *       reach, so all of those count. An off-map stub gets a phantom hex beyond the edge that follows its border
-     *       hex's scouted state, as the roads' stubs do.
+     *       reach, so all of those count.
      */
-    private @Nullable Area unscoutedSupplyRouteArea(StratConSupplyNetwork network,
-          Set<StratConCoords> usedRoadExits) {
+    private @Nullable Area unscoutedSupplyRouteArea(StratConSupplyNetwork network) {
         if (currentTrack.isGmRevealed()) {
             return null;
         }
@@ -1962,11 +1947,6 @@ public class StratConPanel extends JPanel implements ActionListener {
         for (StratConCoords coords : crossedHexes) {
             if (!currentTrack.coordsRevealed(coords.getX(), coords.getY())) {
                 unscouted.add(hexArea(hexCenter(coords.getX(), coords.getY())));
-            }
-        }
-        for (StratConCoords roadExit : usedRoadExits) {
-            if (!currentTrack.coordsRevealed(roadExit.getX(), roadExit.getY())) {
-                unscouted.add(hexArea(offMapPoint(roadExit)));
             }
         }
 
@@ -2304,9 +2284,7 @@ public class StratConPanel extends JPanel implements ActionListener {
     private void appendFacilityNetworkInfo(StringBuilder infoBuilder, StratConCoords coords) {
         if (StratConFacilitySupply.isSupplyLinesActive(campaign)) {
             String supplyStatusKey = getSupplyStatusKey(StratConFacilitySupply.getSupplyStatus(currentTrack, coords));
-            if (supplyStatusKey != null) {
-                infoBuilder.append(getTextAt(RESOURCE_BUNDLE, supplyStatusKey));
-            }
+            infoBuilder.append(getTextAt(RESOURCE_BUNDLE, supplyStatusKey));
         }
 
         int besiegerCount = StratConFacilitySiege.getSieges(currentTrack, coords).size();
@@ -2330,15 +2308,13 @@ public class StratConPanel extends JPanel implements ActionListener {
     /**
      * @param supplyStatus a facility's standing on its side's supply lines
      *
-     * @return the {@code AtBStratCon} resource key for the hex information's supply line, or {@code null} when there
-     *       is nothing to show, because the sector has no supply lines
+     * @return the {@code AtBStratCon} resource key for the hex information's supply line
      *
      * @author Illiani
      * @since 0.51.01
      */
-    private static @Nullable String getSupplyStatusKey(SupplyStatus supplyStatus) {
+    private static String getSupplyStatusKey(SupplyStatus supplyStatus) {
         return switch (supplyStatus) {
-            case NONE -> null;
             case CUT -> "stratConTab.hexInfo.supplyCut";
             case SOURCE -> "stratConTab.hexInfo.supplySource";
             case CONNECTED -> "stratConTab.hexInfo.supplyConnected";

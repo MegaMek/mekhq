@@ -63,6 +63,7 @@ import megamek.client.generator.TeamLoadOutGenerator;
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.codeUtilities.ObjectUtility;
 import megamek.common.containers.MunitionTree;
+import megamek.common.equipment.AmmoMounted;
 import megamek.common.event.Subscribe;
 import megamek.common.game.Game;
 import megamek.common.options.OptionsConstants;
@@ -1870,6 +1871,12 @@ public final class BriefingTab extends CampaignGuiTab {
             }
         }
 
+        // Reconfiguring reloads every bin, which would undo ammo already spent by scenario modifiers (e.g. the
+        // low-ammunition modifier added for low enemy morale), so remember how full each bin was beforehand.
+        List<Entity> reconfiguredEntities = new ArrayList<>(alliedEntities);
+        botTeamMappings.values().forEach(reconfiguredEntities::addAll);
+        Map<AmmoMounted, Double> depletedBinFillFractions = captureDepletedBinFillFractions(reconfiguredEntities);
+
         // Configure generated units with appropriate munitions (for BV calculations)
         TeamLoadOutGenerator tlg = new TeamLoadOutGenerator(cGame);
 
@@ -1912,6 +1919,58 @@ public final class BriefingTab extends CampaignGuiTab {
         MunitionTree mt = TeamLoadOutGenerator.generateMunitionTree(rp, alliedEntities, "");
         tlg.reconfigureEntities(alliedEntities, allyFactionCodes.get(0), mt, rp, null);
 
+        restoreDepletedBinFillFractions(depletedBinFillFractions);
+    }
+
+    /**
+     * Records how full each partially spent ammo bin is, so the depletion can be reapplied after the bins have been
+     * reloaded by the munitions autoconfiguration.
+     *
+     * @param entities the units whose ammo bins should be recorded
+     *
+     * @return the fill fraction (0 to 1) of every bin that is not full, keyed by the bin itself
+     */
+    private static Map<AmmoMounted, Double> captureDepletedBinFillFractions(List<Entity> entities) {
+        Map<AmmoMounted, Double> depletedBinFillFractions = new IdentityHashMap<>();
+        for (Entity entity : entities) {
+            for (AmmoMounted ammoBin : entity.getAmmo()) {
+                int maximumShots = getMaximumShots(entity, ammoBin);
+                if ((maximumShots > 0) && (ammoBin.getBaseShotsLeft() < maximumShots)) {
+                    depletedBinFillFractions.put(ammoBin, (double) ammoBin.getBaseShotsLeft() / maximumShots);
+                }
+            }
+        }
+        return depletedBinFillFractions;
+    }
+
+    /**
+     * Reapplies previously recorded bin fill fractions to bins that may have been reloaded since. A bin is never
+     * raised above its current count, so any lower fill the autoconfiguration chose (e.g. for pirates) is kept.
+     *
+     * @param depletedBinFillFractions the fill fraction of each depleted bin, from
+     *                                 {@link #captureDepletedBinFillFractions(List)}
+     */
+    private static void restoreDepletedBinFillFractions(Map<AmmoMounted, Double> depletedBinFillFractions) {
+        for (Map.Entry<AmmoMounted, Double> binFillFraction : depletedBinFillFractions.entrySet()) {
+            AmmoMounted ammoBin = binFillFraction.getKey();
+            int maximumShots = getMaximumShots(ammoBin.getEntity(), ammoBin);
+            int depletedShots = (int) Math.round(binFillFraction.getValue() * maximumShots);
+            ammoBin.setShotsLeft(Math.min(ammoBin.getBaseShotsLeft(), depletedShots));
+        }
+    }
+
+    /**
+     * @return how many shots the bin holds when full, using the same rules as the munitions autoconfiguration
+     */
+    private static int getMaximumShots(Entity entity, AmmoMounted ammoBin) {
+        if (entity.isBattleArmor() || entity.isProtoMek()) {
+            return ammoBin.getOriginalShots();
+        }
+        if (ammoBin.getLocation() == Entity.LOC_NONE) {
+            // One-shot launcher
+            return 1;
+        }
+        return ammoBin.getType().getShots();
     }
 
     private void joinScenario() {

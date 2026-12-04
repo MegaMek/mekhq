@@ -62,7 +62,8 @@ import org.junit.jupiter.api.Test;
  * Tests that a newly laid out sector's facilities are moved to where their side's supply can reach them.
  *
  * <p>The sector is a mainland down its left side, with a city and so a road out, and a two-hex island that no road or
- * supply route can reach.</p>
+ * supply route can reach. A road out of the sector is no source of supply, so a test that needs one places a source
+ * facility on the mainland.</p>
  *
  * @author Illiani
  * @since 0.51.01
@@ -73,6 +74,7 @@ class StratConUnroutedFacilityRelocationTest {
     private static final StratConCoords CITY = new StratConCoords(2, 5);
     private static final StratConCoords ISLAND = new StratConCoords(7, 4);
     private static final StratConCoords ISLAND_NEIGHBOR = new StratConCoords(7, 5);
+    private static final StratConCoords MAINLAND_SOURCE = new StratConCoords(0, 9);
 
     private StratConTrackState track;
     private Campaign campaign;
@@ -116,6 +118,11 @@ class StratConUnroutedFacilityRelocationTest {
         return facility;
     }
 
+    /** Places a Base of Operations for a side on the mainland, as its source of supply. */
+    private StratConFacility placeMainlandSource(ForceAlignment owner) {
+        return place(MAINLAND_SOURCE, owner, FacilityType.BaseOfOperations);
+    }
+
     /** Lays the sector's roads and routes, then moves its facilities, as at the start of a contract. */
     private void layOutSector(Set<StratConFacility> fixedFacilities) {
         StratConContractInitializer.connectFacilitiesToRoads(track, contract, campaign);
@@ -135,6 +142,7 @@ class StratConUnroutedFacilityRelocationTest {
     void facilityNoRouteCanReach_isMovedToWhereOneCan() {
         for (ForceAlignment owner : new ForceAlignment[] { ForceAlignment.Allied, ForceAlignment.Opposing }) {
             track.getFacilities().clear();
+            placeMainlandSource(owner);
             StratConFacility facility = place(ISLAND, owner, FacilityType.MekBase);
 
             layOutSector(Collections.emptySet());
@@ -148,6 +156,7 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void movedFacility_takesItsObjectiveAndRevealedHexWithIt() {
+        placeMainlandSource(ForceAlignment.Allied);
         StratConFacility facility = place(ISLAND, ForceAlignment.Allied, FacilityType.MekBase);
         facility.setVisible(true);
         track.getRevealedCoords().add(ISLAND);
@@ -166,6 +175,7 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void movedHiddenFacility_staysHidden() {
+        placeMainlandSource(ForceAlignment.Opposing);
         StratConFacility facility = place(ISLAND, ForceAlignment.Opposing, FacilityType.MekBase);
         facility.setVisible(false);
         track.getRevealedCoords().add(ISLAND);
@@ -178,6 +188,7 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void suppliedFacilities_areNotMoved() {
+        placeMainlandSource(ForceAlignment.Allied);
         StratConCoords mainland = new StratConCoords(4, 1);
         StratConFacility mainlandFacility = place(mainland, ForceAlignment.Allied, FacilityType.MekBase);
         StratConFacility depot = place(ISLAND, ForceAlignment.Allied, FacilityType.SupplyDepot);
@@ -192,6 +203,7 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void facilityAlreadyOnTheMap_isNotMoved() {
+        placeMainlandSource(ForceAlignment.Allied);
         StratConFacility existing = place(ISLAND, ForceAlignment.Allied, FacilityType.MekBase);
         StratConFacility added = place(ISLAND_NEIGHBOR, ForceAlignment.Allied, FacilityType.TankBase);
 
@@ -203,11 +215,8 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void sideWithNoSourceOfSupply_keepsItsFacilityWhereItIs() {
+        // The mainland's road leaves the sector, but that is no source of supply.
         StratConFacility facility = place(ISLAND, ForceAlignment.Allied, FacilityType.MekBase);
-        StratConContractInitializer.connectFacilitiesToRoads(track, contract, campaign);
-        for (StratConCoords roadExit : track.getRoadExits()) {
-            place(roadExit, ForceAlignment.Opposing, FacilityType.TankBase);
-        }
 
         layOutSector(Collections.emptySet());
 
@@ -226,6 +235,9 @@ class StratConUnroutedFacilityRelocationTest {
 
     @Test
     void suppliableHexes_leaveOutTheSeaTheOtherSidesFacilitiesAndItsRoutes() {
+        placeMainlandSource(ForceAlignment.Allied);
+        StratConCoords enemySource = new StratConCoords(0, 0);
+        place(enemySource, ForceAlignment.Opposing, FacilityType.BaseOfOperations);
         StratConCoords enemyHex = new StratConCoords(4, 1);
         place(enemyHex, ForceAlignment.Opposing, FacilityType.MekBase);
         StratConContractInitializer.connectFacilitiesToRoads(track, contract, campaign);
@@ -235,6 +247,8 @@ class StratConUnroutedFacilityRelocationTest {
         assertFalse(suppliableHexes.isEmpty());
         assertFalse(suppliableHexes.contains(ISLAND));
         assertFalse(suppliableHexes.contains(enemyHex));
+        assertFalse(suppliableHexes.contains(enemySource));
+        assertTrue(track.getEnemySupplyNetwork().isRouted(enemyHex));
         for (StratConCoords coords : suppliableHexes) {
             assertTrue(coords.getX() < MAINLAND_WIDTH);
             assertFalse(StratConFacilitySupply.isOnSupplyNetwork(track, coords, false));

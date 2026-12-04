@@ -59,6 +59,7 @@ import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.events.units.UnitChangedEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.actions.ActivateUnitAction;
@@ -211,12 +212,13 @@ public class MassMothballDialog extends JDialog implements ActionListener, ListS
         if (!isSelfMaintained) {
             for (Person tech : campaign.getPlayerForce()
                                      .getHumanResources()
-                                     .getTechsExpanded(campaign.getPlayerForce().getHangar().getUnits(),
+                                     .getTechsExpanded(campaign.getAllUnits(),
                                            campaign.getCampaignOptions(),
                                            campaign.getPlayerForce().isClanForce(),
                                            campaign.getLocalDate())) {
                 if (tech.canTech(representativeUnit.getEntity())
-                          && !isCrewingAnotherVessel(tech, representativeUnit, false)) {
+                          && !isCrewingAnotherVessel(tech, representativeUnit, false)
+                          && isAtTheSamePlaceAsAny(tech, unitsByType.get(unitType))) {
                     listModel.addElement(tech);
                 }
             }
@@ -343,11 +345,13 @@ public class MassMothballDialog extends JDialog implements ActionListener, ListS
                         tech = unit.engineerResponsible().orElse(null);
                     }
 
-                    // Vessel crew can serve only one vessel, so pass over anyone already seated on another
+                    // Vessel crew can serve only one vessel, so pass over anyone already seated on another. A tech
+                    // can only work on a unit at their own place.
                     for (int tried = 0; (tech == null) && (tried < selectedTechs.size()); tried++) {
                         Person candidate = selectedTechs.get(techIndex);
                         techIndex = (techIndex + 1) % selectedTechs.size();
-                        if (!isCrewingAnotherVessel(candidate, unit, true)) {
+                        if (!isCrewingAnotherVessel(candidate, unit, true)
+                                  && LocationUtils.areSameEffectiveLocation(candidate, unit)) {
                             tech = candidate;
                         }
                     }
@@ -390,6 +394,18 @@ public class MassMothballDialog extends JDialog implements ActionListener, ListS
 
         Unit techUnit = tech.getUnit();
         return (techUnit != null) && !techUnit.isCarrier() && !(allowOwnCrew && techUnit.equals(target));
+    }
+
+    /**
+     * Whether a tech is at the same place as at least one of the given units, so they can work on it.
+     */
+    private static boolean isAtTheSamePlaceAsAny(Person tech, List<Unit> units) {
+        for (Unit unit : units) {
+            if (LocationUtils.areSameEffectiveLocation(tech, unit)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

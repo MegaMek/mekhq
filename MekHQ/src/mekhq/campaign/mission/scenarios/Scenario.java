@@ -68,6 +68,7 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.events.DeploymentChangedEvent;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.FormationStub;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.commandGeneration.SupportCarrierDeployment;
 import mekhq.utilities.MHQXMLUtility;
@@ -936,8 +937,15 @@ public class Scenario implements IPlayerSettings {
      * @return true if the unit is eligible, otherwise false
      */
     public boolean canDeploy(Unit unit, Campaign campaign) {
-        // Null-guarded so a stale formation entry behaves exactly as it did before this check existed.
-        if ((unit != null) && unit.isCarrier() && !SupportCarrierDeployment.isAllowed(this)) {
+        // A stale formation entry has nothing to deploy, so it doesn't stop the rest of the formation.
+        if (unit == null) {
+            return true;
+        }
+        if (unit.isCarrier() && !SupportCarrierDeployment.isAllowed(this)) {
+            return false;
+        }
+        // Scenarios are fought by the main force, so a unit kept elsewhere or still travelling can't join one.
+        if ((campaign != null) && LocationUtils.isAwayFromMainForce(unit, campaign)) {
             return false;
         }
         // first check to see if this unit is a traitor unit
@@ -993,11 +1001,19 @@ public class Scenario implements IPlayerSettings {
             if (SupportCarrierDeployment.deploysNothing(c, formation, this)) {
                 return false;
             }
+            // Likewise a formation whose fighting units are all away from the main force.
+            if (formation.isAwayFromMainForce(c)) {
+                return false;
+            }
             Vector<UUID> units = formation.getAllUnits(false);
             for (UUID id : units) {
                 Unit unit = c.getUnit(id);
                 // A carrier under this formation is left behind rather than refusing the whole formation.
                 if ((unit != null) && unit.isCarrier() && !SupportCarrierDeployment.isAllowed(this)) {
+                    continue;
+                }
+                // So is a unit away from the main force.
+                if ((unit != null) && LocationUtils.isAwayFromMainForce(unit, c)) {
                     continue;
                 }
                 if (!canDeploy(unit, c)) {

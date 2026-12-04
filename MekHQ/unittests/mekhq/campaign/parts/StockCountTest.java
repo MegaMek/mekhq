@@ -65,6 +65,22 @@ class StockCountTest {
     }
 
     @Test
+    void sparesFromAnotherPlaceGiveNoArrivalDay() {
+        StockCount stock = new StockCount(0, 0, coming(4, 0, ""));
+
+        assertEquals("Stock: 0 (4 coming)", plainText(stock.describe()));
+        assertNull(stock.describeDetails());
+    }
+
+    @Test
+    void sparesFromAnotherPlaceAndOnOrderAreDetailedWithoutADay() {
+        StockCount stock = new StockCount(0, 1, coming(2, 3, ""));
+
+        assertEquals("Stock: 0 (5 coming)", plainText(stock.describe()));
+        assertEquals("2 on the way from another place<br>3 ordered", stock.describeDetails());
+    }
+
+    @Test
     void fewerThanTheJobNeedsIsShort() {
         StockCount stock = new StockCount(3, 5, coming(0, 0, ""));
 

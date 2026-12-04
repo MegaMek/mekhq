@@ -53,10 +53,12 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.ResolveScenarioTracker;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConGMs;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.resupplyAndCaches.Resupply;
 import mekhq.campaign.mission.scenarios.ObjectiveEffect.EffectScalingType;
 import mekhq.campaign.mission.scenarios.ObjectiveEffect.ObjectiveEffectType;
+import mekhq.campaign.unit.Unit;
 import org.apache.logging.log4j.LogManager;
 
 /**
@@ -109,17 +111,14 @@ public class ScenarioObjectiveProcessor {
 
             if (MHQConstants.EGO_OBJECTIVE_NAME.equals(forceName)) {
                 // get the units from the player's forces assigned to the scenario
-                for (UUID unitID : tracker.getScenario().getForces(tracker.getCampaign()).getAllUnits(true)) {
-                    objectiveUnitIDs.add(tracker.getCampaign().getUnit(unitID).getEntity().getExternalIdAsString());
-                }
+                addUnitsWithMainForce(tracker.getScenario().getForces(tracker.getCampaign()).getAllUnits(true),
+                      tracker.getCampaign(), objectiveUnitIDs);
                 continue;
             }
 
             for (Formation formation : tracker.getCampaign().getPlayerForce().getAllFormations()) {
                 if (formation.getName().equals(forceName)) {
-                    for (UUID unitID : formation.getAllUnits(false)) {
-                        objectiveUnitIDs.add(tracker.getCampaign().getUnit(unitID).getEntity().getExternalIdAsString());
-                    }
+                    addUnitsWithMainForce(formation.getAllUnits(false), tracker.getCampaign(), objectiveUnitIDs);
                     forceFound = true;
                     break;
                 }
@@ -143,6 +142,20 @@ public class ScenarioObjectiveProcessor {
         }
 
         return objectiveUnitIDs;
+    }
+
+    /**
+     * Adds the external IDs of the given units, leaving out units away from the main force: they stayed behind when
+     * their formation deployed, so they can't meet or fail an objective.
+     */
+    private static void addUnitsWithMainForce(Collection<UUID> unitIds, Campaign campaign,
+          Set<String> objectiveUnitIDs) {
+        for (UUID unitId : unitIds) {
+            Unit unit = campaign.getUnit(unitId);
+            if ((unit != null) && !LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                objectiveUnitIDs.add(unit.getEntity().getExternalIdAsString());
+            }
+        }
     }
 
     /**
@@ -192,8 +205,10 @@ public class ScenarioObjectiveProcessor {
                                                            entityIsDestroyed(entity, opponentHasBattlefieldControl);
                         break;
                     case ForceWithdraw:
-                        entityMeetsObjective = forceEntityDestruction ||
-                                                     !forceEntityEscape && entityIsForcedWithdrawal(entity);
+                        // Escaping after the battle doesn't undo being destroyed, crippled or driven off the field,
+                        // so the escape flag is ignored here. Otherwise, crippled units left on the field (which
+                        // default to 'escaped' in the salvage screen) would never count toward the objective.
+                        entityMeetsObjective = forceEntityDestruction || entityIsForcedWithdrawal(entity);
                         break;
                     case Capture:
                         entityMeetsObjective = !forceEntityEscape &&
@@ -293,12 +308,17 @@ public class ScenarioObjectiveProcessor {
     }
 
     /**
-     * Check whether the entity can be considered as having reached the destination edge in the given objective
+     * Check whether the entity can be considered as having reached the destination edge in the given objective, for
+     * both ReachMapEdge and PreventReachMapEdge objectives.
+     *
+     * <p>Crippled units retreat toward their force's destination edge, so a unit that was already crippled when it
+     * left the field was withdrawing, not getting through, and doesn't count as having reached the edge.</p>
      */
     private boolean entityHasReachedDestinationEdge(Entity entity, ScenarioObjective objective) {
-        // we've reached the destination edge if we've reached an edge, and it's the right one
-        return ((entity.getRetreatedDirection() != OffBoardDirection.NONE) &&
-                      (entity.getRetreatedDirection() == objective.getDestinationEdge()));
+        // we've reached the destination edge if we've reached an edge, it's the right one, and we weren't withdrawing
+        return (entity.getRetreatedDirection() != OffBoardDirection.NONE) &&
+                     (entity.getRetreatedDirection() == objective.getDestinationEdge()) &&
+                     !entity.isCrippled(true);
     }
 
     /**

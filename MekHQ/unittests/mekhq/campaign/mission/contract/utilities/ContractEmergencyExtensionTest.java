@@ -41,6 +41,7 @@ import static org.mockito.Mockito.when;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -56,6 +57,20 @@ class ContractEmergencyExtensionTest {
         Campaign campaign = mock(Campaign.class);
         AbstractContract contract = mock(AbstractContract.class);
         when(contract.getMandatedCompletionStatus()).thenReturn(mandatedStatus);
+
+        assertFalse(ContractEmergencyExtension.contractExtended(campaign, contract));
+        verify(contract, never()).updateScheduleData(any(), any());
+    }
+
+    /** A raid strikes and withdraws, so there is no position for the employer to hold the unit at. */
+    @ParameterizedTest
+    @EnumSource(value = ContractObjectiveType.class,
+          names = { "DIVERSIONARY_RAID", "EXTRACTION_RAID", "OBJECTIVE_RAID", "OBSERVATION_RAID", "RECON_RAID",
+                    "ASSASSINATION" })
+    void raidIsNeverExtended(ContractObjectiveType objectiveType) {
+        Campaign campaign = mock(Campaign.class);
+        AbstractContract contract = mock(AbstractContract.class);
+        when(contract.getObjectiveType()).thenReturn(objectiveType);
 
         assertFalse(ContractEmergencyExtension.contractExtended(campaign, contract));
         verify(contract, never()).updateScheduleData(any(), any());

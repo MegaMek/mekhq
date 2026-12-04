@@ -139,4 +139,28 @@ public class BayRentalDialog extends ImmersiveDialogSimple {
         ImmersiveDialogSimple dialog = new ImmersiveDialogSimple(campaign, null, message, buttons, null);
         return dialog.wasResponseSelected() && dialog.getDialogChoice() == DIALOG_IGNORE_OPTION;
     }
+
+    /**
+     * Informs the player that factory conditions cannot be had while the force is not planetside, such as while it
+     * travels between systems, and lets them choose whether to move the units there anyway. Used when the campaign
+     * does not charge for repair bays, so the rental check, which also stops this, does not run.
+     *
+     * <p>The player is offered two options: <b>Confirm</b>, which acknowledges the notice and leaves the units where
+     * they are, and <b>Ignore (GM)</b>, which moves them anyway. The Ignore option is always shown, regardless of
+     * whether GM mode is enabled. Closing the dialog from the window frame is treated as Confirm.</p>
+     *
+     * @param campaign the current campaign
+     *
+     * @return {@code true} if the player chose to ignore the restriction; {@code false} otherwise
+     */
+    public static boolean showNoFactoryOffPlanetDialog(Campaign campaign) {
+        List<String> buttons = List.of(
+              getTextAt(RESOURCE_BUNDLE, "ContractStartRentalDialog.button.confirm"),
+              getTextAt(RESOURCE_BUNDLE, "UnitBayRental.button.ignoreGm")
+        );
+
+        ImmersiveDialogSimple dialog = new ImmersiveDialogSimple(campaign, null,
+              getTextAt(RESOURCE_BUNDLE, "UnitSiteChange.noFactoryOffPlanet"), buttons, null);
+        return dialog.wasResponseSelected() && dialog.getDialogChoice() == DIALOG_IGNORE_OPTION;
+    }
 }

@@ -213,13 +213,20 @@ class PlanetaryAcquisitionPage {
               createModifierColumnHeader("IndustryLabel"),
               createModifierColumnHeader("OutputLabel"));
 
+        // Regressed tech and F industry or output get no control: worlds rated that way supply nothing, so a
+        // modifier for them would never be used
         i = 0;
         for (PlanetarySophistication sophistication : PlanetarySophistication.values()) {
+            if (sophistication == PlanetarySophistication.REGRESSED) {
+                i++;
+                continue;
+            }
             int ratingIndex = getPlanetaryRatingIndex(sophistication.getName());
+            boolean hasRatingModifier = (ratingIndex >= 0) && (ratingIndex != PlanetaryRating.F.getIndex());
             tablePanel.addRow(createModifierRowLabel(sophistication.getName()),
                   spnPlanetAcquireTechBonus[i],
-                  ratingIndex >= 0 ? spnPlanetAcquireIndustryBonus[ratingIndex] : null,
-                  ratingIndex >= 0 ? spnPlanetAcquireOutputBonus[ratingIndex] : null);
+                  hasRatingModifier ? spnPlanetAcquireIndustryBonus[ratingIndex] : null,
+                  hasRatingModifier ? spnPlanetAcquireOutputBonus[ratingIndex] : null);
             i++;
         }
 
