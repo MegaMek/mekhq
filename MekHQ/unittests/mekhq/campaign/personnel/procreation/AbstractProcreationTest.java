@@ -951,10 +951,39 @@ public class AbstractProcreationTest {
         when(mockPerson.isPregnant()).thenReturn(true);
         when(mockPerson.getDueDate()).thenReturn(today.plusWeeks(10));
         when(mockPerson.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(mockPerson.getPrisonerStatus()).thenReturn(PrisonerStatus.FREE);
 
         mockProcreation.processNewWeek(mockCampaign, today, mockPerson);
 
         verify(mockPerson, times(1)).changeStatus(mockCampaign, today, PersonnelStatus.ON_MATERNITY_LEAVE);
+    }
+
+    /**
+     * Free personnel and bondsmen go on maternity leave; prisoners, including those becoming bondsmen, do not.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    @ParameterizedTest
+    @EnumSource(value = PrisonerStatus.class)
+    public void testProcessNewWeek_OnlyFreePersonnelAndBondsmenGoOnMaternityLeave(PrisonerStatus prisonerStatus) {
+        doCallRealMethod().when(mockProcreation).processNewWeek(any(), any(), any());
+        doCallRealMethod().when(mockProcreation).processNewWeek(any(), any(), any(), anyBoolean());
+        when(mockCampaignOptions.get(CampaignOption.USE_MATERNITY_LEAVE)).thenReturn(true);
+
+        final LocalDate today = LocalDate.ofYearDay(3025, 1);
+        final Person mockPerson = mock(Person.class);
+        when(mockPerson.getGender()).thenReturn(Gender.FEMALE);
+        when(mockPerson.isPregnant()).thenReturn(true);
+        when(mockPerson.getDueDate()).thenReturn(today.plusWeeks(10));
+        when(mockPerson.getStatus()).thenReturn(PersonnelStatus.ACTIVE);
+        when(mockPerson.getPrisonerStatus()).thenReturn(prisonerStatus);
+
+        mockProcreation.processNewWeek(mockCampaign, today, mockPerson);
+
+        int expectedLeaveChanges = prisonerStatus.isFreeOrBondsman() ? 1 : 0;
+        verify(mockPerson, times(expectedLeaveChanges))
+              .changeStatus(mockCampaign, today, PersonnelStatus.ON_MATERNITY_LEAVE);
     }
 
     /**
