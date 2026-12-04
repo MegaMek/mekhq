@@ -209,14 +209,17 @@ public class PersonnelReport extends AbstractReport {
         LocalDate today = getCampaign().getLocalDate();
 
         for (Person person : getCampaign().getPlayerForce().getPersonnel().values()) {
+            // Camp followers are counted here but must still fall through: dependents and children are camp followers
+            // too, and are tallied separately further down.
             if (person.getStatus().isCampFollower() && !person.getPrisonerStatus().isCurrentPrisoner()) {
                 campFollowers++;
-                continue;
             }
 
             // Add them to the total count
             final boolean primarySupport = person.getPrimaryRole().isSupport(true);
 
+            // Prisoners and bondsmen are not employees, so they normally carry the camp follower status rather than
+            // active. 'Active flexible' covers both.
             if (primarySupport && person.getPrisonerStatus().isFree() && person.getStatus().isActive()) {
                 countPersonByType[person.getPrimaryRole().ordinal()]++;
                 countTotal++;
@@ -224,9 +227,9 @@ public class PersonnelReport extends AbstractReport {
                     countInjured++;
                 }
                 salary = salary.plus(person.getSalary(getCampaign()));
-            } else if (person.getPrisonerStatus().isCurrentPrisoner() && person.getStatus().isActive()) {
+            } else if (person.getPrisonerStatus().isCurrentPrisoner() && person.getStatus().isActiveFlexible()) {
                 prisoners++;
-            } else if (person.getPrisonerStatus().isBondsman() && person.getStatus().isActive()) {
+            } else if (person.getPrisonerStatus().isBondsman() && person.getStatus().isActiveFlexible()) {
                 bondsmen++;
                 if (!person.getInjuries().isEmpty() || (person.getHits() > 0)) {
                     countInjured++;
@@ -327,12 +330,12 @@ public class PersonnelReport extends AbstractReport {
                                                                                + ".PersonnelReport",
                     "prisoner.text",
                     prisoners) : getFormattedTextAt("mekhq.resources"
-                                                          + ".PersonnelReport", "prisoners.text", prisoners)).append(": ")
+                                                          + ".PersonnelReport", "prisoners.text", prisoners))
               .append("\n").append((bondsmen == 1) ? getFormattedTextAt("mekhq.resources"
                                                                               + ".PersonnelReport",
                     "bondsman.text",
                     bondsmen) : getFormattedTextAt("mekhq.resources"
-                                                         + ".PersonnelReport", "bondsmen.text", bondsmen)).append(": ");
+                                                         + ".PersonnelReport", "bondsmen.text", bondsmen));
 
         return getFormattedTextAt("mekhq.resources.PersonnelReport", "secondary.support", sb.toString());
     }
