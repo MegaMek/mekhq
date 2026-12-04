@@ -571,6 +571,18 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
+     * Flags which staged loose units (auxiliaries) are deploying off-board, so the staged tray shows an off-board
+     * indicator on those rows.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setStagedOffBoardUnitIds(Set<UUID> offBoardUnitIds) {
+        stagedRenderer.setOffBoardUnitIds(offBoardUnitIds);
+        stagedList.repaint();
+    }
+
+    /**
      * Flags which staged forces are already committed to the scenario, so the staged tray marks those rows "deployed".
      *
      * @author Illiani
@@ -667,6 +679,20 @@ public class DeploymentInspectorPanel extends JPanel {
 
     public void setOffBoardOptionVisible(boolean visible) {
         offBoardCheckBox.setVisible(visible);
+    }
+
+    /**
+     * Points the off-board checkbox's tooltip at what is focused: a whole force (only its artillery units go off-board)
+     * or a single auxiliary unit.
+     *
+     * @param forUnit {@code true} when the focused item is a single unit, {@code false} for a force
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setOffBoardOptionForUnit(boolean forUnit) {
+        offBoardCheckBox.setToolTipText(getTextAt(RESOURCE_BUNDLE,
+              forUnit ? "deploymentWizard.offBoard.unitTooltip" : "deploymentWizard.offBoard.tooltip"));
     }
 
     public void setOffBoardOptionSelected(boolean selected) {
