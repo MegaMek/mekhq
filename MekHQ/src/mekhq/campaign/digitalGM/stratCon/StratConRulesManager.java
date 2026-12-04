@@ -2186,6 +2186,10 @@ public class StratConRulesManager {
      * marking which coordinates have been visited and ensuring no redundant operations occur. It also increases
      * fatigue, reveals cloaked scenarios, and activates facilities or scenarios in the affected area.</p>
      *
+     * <p>A formation does not scout past its own hex while engaged in a scenario, while performing a facility action,
+     * when its hex holds a scenario or a hostile facility, or when it has no scan range. Under Advanced Scouting, a
+     * formation arriving at its hex in any of these circumstances is told why in the Skill Checks report.</p>
+     *
      * @param coords   The {@link StratConCoords} of the initial deployment location.
      * @param forceID  The unique ID of the force being deployed.
      * @param campaign The current {@link Campaign} instance representing the game's state.
@@ -2245,16 +2249,37 @@ public class StratConRulesManager {
             return;
         }
 
-        if ((scenario != null) || (targetFacility != null && !targetFacility.isOwnerAlliedToPlayer())) {
+        CampaignOptions campaignOptions = campaign.getCampaignOptions();
+
+        // Only a formation arriving at the hex is told why it can't scout - not one already there, such as one being
+        // committed to a scenario that has just spawned on its hex, or a patrol scouting again from where it stands
+        boolean isArriving = !coords.equals(track.getAssignedForceCoords().get(forceID));
+
+        Formation formation = campaign.getPlayerForce().getFormation(forceID);
+        boolean isEngagedInScenario = (formation != null) && formation.isDeployed();
+        boolean isPerformingFacilityAction = track.getFacilityOrder(forceID) != null;
+        String blockedScoutingReportKey = getBlockedScoutingReportKey(isEngagedInScenario, isPerformingFacilityAction,
+              scenario, targetFacility);
+        if (blockedScoutingReportKey != null) {
+            if (isArriving && campaignOptions.get(CampaignOption.USE_ADVANCED_SCOUTING)) {
+                reportFormationCouldNotScout(campaign, forceID, blockedScoutingReportKey);
+            }
             return;
         }
 
         // Build a map of scouts and their information
-        List<ScoutRecord> scouts = buildScoutMap(campaign.getPlayerForce().getFormation(forceID),
-              campaign.getPlayerForce().getHangar(), campaign);
+        List<ScoutRecord> scouts = buildScoutMap(formation, campaign.getPlayerForce().getHangar(), campaign);
 
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean useAdvancedScouting = campaignOptions.get(CampaignOption.USE_ADVANCED_SCOUTING);
+
+        // A formation none of whose scouts can reach past its own hex never rolls, so say why. Jammed scouts are
+        // reported one by one below.
+        if (useAdvancedScouting
+                  && isArriving
+                  && isFormationOutOfScoutingReach(scouts, scanRangeIncrease, trackScanRangeIncrease)) {
+            reportFormationCouldNotScout(campaign, forceID, "StratConRulesManager.scoutingBlockedByScanRange");
+        }
+
         // Each scout may scan up to scanMultiplier hexes
         // Each scout may scan up to a radius of individualScanRange hexes
         for (ScoutRecord scoutData : scouts) {
@@ -5579,6 +5604,106 @@ public class StratConRulesManager {
 
         int unjammedScanRangeIncrease = scanRangeIncrease - trackScanRangeIncrease;
         return getIndividualScanRange(unitWeight, unjammedScanRangeIncrease, true) > 0;
+    }
+
+    /**
+     * Whether none of a formation's scouts can scout past its own hex under Advanced Scouting, for want of reach
+     * rather than because the track's jamming took it away: a formation not on Patrol, with no unit of 35 tons or less
+     * and nothing on the track extending its scan range.
+     *
+     * @param scouts                 the formation's scouts
+     * @param scanRangeIncrease      the formation's scan range, including the track's changes
+     * @param trackScanRangeIncrease the track's own change to scan range, included in {@code scanRangeIncrease}
+     *
+     * @return {@code true} if the formation has scouts and none of them can reach, or was jammed out of, a hex past
+     *       its own
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static boolean isFormationOutOfScoutingReach(List<ScoutRecord> scouts, int scanRangeIncrease,
+          int trackScanRangeIncrease) {
+        if (scouts.isEmpty()) {
+            return false;
+        }
+
+        for (ScoutRecord scoutRecord : scouts) {
+            double unitWeight = scoutRecord.unitWeight();
+            if ((getIndividualScanRange(unitWeight, scanRangeIncrease, true) > 0)
+                      || isScoutJammed(unitWeight, scanRangeIncrease, trackScanRangeIncrease)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Why, if at all, a formation can't scout past the hex it deploys to, apart from its scan range (see
+     * {@link #isFormationOutOfScoutingReach(List, int, int)}). In order of precedence, a formation does not scout
+     * while:
+     * <ul>
+     *     <li>it is engaged in a scenario;</li>
+     *     <li>it is performing a facility action, such as a recon, build or siege;</li>
+     *     <li>its hex holds a scenario, putting it in proximity to a combat engagement;</li>
+     *     <li>its hex holds an enemy facility, putting it in proximity to a hostile facility.</li>
+     * </ul>
+     *
+     * @param isEngagedInScenario        whether the formation is engaged in a scenario
+     * @param isPerformingFacilityAction whether the formation is carrying out a facility order
+     * @param scenarioOnHex              the scenario on the formation's hex, if any
+     * @param facilityOnHex              the facility on the formation's hex, if any
+     *
+     * @return the resource key of the Skill Checks report saying why the formation can't scout, or {@code null} if
+     *       nothing here stops it
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static @Nullable String getBlockedScoutingReportKey(boolean isEngagedInScenario,
+          boolean isPerformingFacilityAction, @Nullable StratConScenario scenarioOnHex,
+          @Nullable StratConFacility facilityOnHex) {
+        if (isEngagedInScenario) {
+            return "StratConRulesManager.scoutingBlockedByEngagement";
+        }
+
+        if (isPerformingFacilityAction) {
+            return "StratConRulesManager.scoutingBlockedByFacilityAction";
+        }
+
+        if (scenarioOnHex != null) {
+            return "StratConRulesManager.scoutingBlockedByCombatProximity";
+        }
+
+        if ((facilityOnHex != null) && !facilityOnHex.isOwnerAlliedToPlayer()) {
+            return "StratConRulesManager.scoutingBlockedByFacilityProximity";
+        }
+
+        return null;
+    }
+
+    /**
+     * Adds a Skill Checks report saying that a formation could not scout past its own hex, and why.
+     *
+     * @param campaign  the current campaign
+     * @param forceID   the formation's ID
+     * @param reportKey the resource key of the report, which takes the check's name, the formation's name and an
+     *                  opening and closing color span
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    private static void reportFormationCouldNotScout(Campaign campaign, int forceID, String reportKey) {
+        Formation formation = campaign.getPlayerForce().getFormation(forceID);
+        if (formation == null) {
+            return;
+        }
+
+        campaign.addReport(SKILL_CHECKS, getFormattedTextAt(RESOURCE_BUNDLE, reportKey,
+              getTextAt(RESOURCE_BUNDLE, "StratConRulesManager.scoutingSkillCheck"),
+              formation.getName(),
+              spanOpeningWithCustomColor(ReportingUtilities.getNegativeColor()),
+              CLOSING_SPAN_TAG));
     }
 
     /**
