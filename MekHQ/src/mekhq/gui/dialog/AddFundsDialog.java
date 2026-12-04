@@ -32,6 +32,8 @@
  */
 package mekhq.gui.dialog;
 
+import static mekhq.utilities.MHQInternationalization.getTextAt;
+
 import java.awt.BorderLayout;
 import java.awt.EventQueue;
 import java.awt.FlowLayout;
@@ -40,15 +42,7 @@ import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.ResourceBundle;
-import javax.swing.JButton;
-import javax.swing.JDialog;
-import javax.swing.JFormattedTextField;
-import javax.swing.JFrame;
-import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
-import javax.swing.WindowConstants;
+import javax.swing.*;
 
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.client.ui.preferences.JWindowPreference;
@@ -64,13 +58,14 @@ import mekhq.gui.utilities.JMoneyTextField;
  */
 public class AddFundsDialog extends JDialog implements FocusListener {
     private static final MMLogger LOGGER = MMLogger.create(AddFundsDialog.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.AddFundsDialog";
 
     private JMoneyTextField fundsQuantityField;
     private JFormattedTextField descriptionField;
     private MMComboBox<TransactionType> categoryCombo;
+    private JRadioButton creditRadioButton;
+    private JRadioButton debitRadioButton;
     private int closedType = JOptionPane.CLOSED_OPTION;
-    private final transient ResourceBundle resourceMap = ResourceBundle.getBundle("mekhq.resources.AddFundsDialog",
-          MekHQ.getMHQOptions().getLocale());
 
     public AddFundsDialog(final JFrame frame, final boolean modal) {
         super(frame, modal);
@@ -81,11 +76,11 @@ public class AddFundsDialog extends JDialog implements FocusListener {
     private void initComponents() {
         setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
         setName("Form");
-        setTitle(resourceMap.getString("Form.title"));
+        setTitle(getTextAt(RESOURCE_BUNDLE, "Form.title"));
 
         JButton btnAddFunds = new JButton();
-        btnAddFunds.setText(resourceMap.getString("btnAddFunds.text"));
-        btnAddFunds.setActionCommand(resourceMap.getString("btnAddFunds.actionCommand"));
+        btnAddFunds.setText(getTextAt(RESOURCE_BUNDLE, "btnAddFunds.text"));
+        btnAddFunds.setActionCommand(getTextAt(RESOURCE_BUNDLE, "btnAddFunds.actionCommand"));
         btnAddFunds.setName("btnAddFunds");
         btnAddFunds.addActionListener(this::btnAddFundsActionPerformed);
 
@@ -113,30 +108,53 @@ public class AddFundsDialog extends JDialog implements FocusListener {
         JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 2));
 
         fundsQuantityField = new JMoneyTextField();
-        fundsQuantityField.setText(resourceMap.getString("fundsQuantityField.text"));
-        fundsQuantityField.setToolTipText(resourceMap.getString("fundsQuantityField.toolTipText"));
+        fundsQuantityField.setText(getTextAt(RESOURCE_BUNDLE, "fundsQuantityField.text"));
+        fundsQuantityField.setToolTipText(getTextAt(RESOURCE_BUNDLE, "fundsQuantityField.toolTipText"));
         fundsQuantityField.setName("fundsQuantityField");
         fundsQuantityField.setColumns(10);
         panel.add(fundsQuantityField);
 
+        creditRadioButton = new JRadioButton(getTextAt(RESOURCE_BUNDLE, "creditRadioButton.text"));
+        creditRadioButton.setToolTipText(getTextAt(RESOURCE_BUNDLE, "creditRadioButton.toolTipText"));
+        creditRadioButton.setName("creditRadioButton");
+        creditRadioButton.setSelected(true);
+        panel.add(creditRadioButton);
+
+        debitRadioButton = new JRadioButton(getTextAt(RESOURCE_BUNDLE, "debitRadioButton.text"));
+        debitRadioButton.setToolTipText(getTextAt(RESOURCE_BUNDLE, "debitRadioButton.toolTipText"));
+        debitRadioButton.setName("debitRadioButton");
+        panel.add(debitRadioButton);
+
+        ButtonGroup directionButtonGroup = new ButtonGroup();
+        directionButtonGroup.add(creditRadioButton);
+        directionButtonGroup.add(debitRadioButton);
+
         categoryCombo = new MMComboBox<>("categoryCombo", TransactionType.values());
         categoryCombo.setSelectedItem(TransactionType.MISCELLANEOUS);
-        categoryCombo.setToolTipText("The category the transaction falls into.");
+        categoryCombo.setToolTipText(getTextAt(RESOURCE_BUNDLE, "categoryCombo.toolTipText"));
         categoryCombo.setName("categoryCombo");
         panel.add(categoryCombo);
 
-        descriptionField = new JFormattedTextField("Rich Uncle");
+        descriptionField = new JFormattedTextField(getTextAt(RESOURCE_BUNDLE, "descriptionField.text"));
         descriptionField.addActionListener(x -> this.btnAddFundsActionPerformed(null));
         descriptionField.addFocusListener(this);
-        descriptionField.setToolTipText("Description of the transaction.");
+        descriptionField.setToolTipText(getTextAt(RESOURCE_BUNDLE, "descriptionField.toolTipText"));
         descriptionField.setName("descriptionField");
         descriptionField.setColumns(20);
         panel.add(descriptionField);
         return panel;
     }
 
+    /**
+     * Returns the signed amount of this transaction. A debit always removes money, so the entered amount is negated
+     * regardless of its sign; a credit uses the entered amount as-is.
+     */
     public Money getFundsQuantityField() {
-        return fundsQuantityField.getMoney();
+        Money enteredAmount = fundsQuantityField.getMoney();
+        if (debitRadioButton.isSelected()) {
+            return enteredAmount.absolute().multipliedBy(-1);
+        }
+        return enteredAmount;
     }
 
     public String getFundsDescription() {
