@@ -136,9 +136,13 @@ public class AtBScenarioModifierApplicator {
     /**
      * Worker function that removes the number of units from the specified side.
      *
-     * <p>Units are only taken from that side's bot forces that are subject to random removal, and the side always
-     * keeps at least one unit. Without that floor, a modifier that removes a full lance would wipe out a side that
-     * only fielded a lance or fewer in total, leaving the scenario with no opposition.</p>
+     * <p>Units are only taken from that side's bot forces that are subject to random removal, and those forces
+     * always keep at least one unit between them. Without that floor, a modifier that removes a full lance would wipe
+     * out a side that only fielded a lance or fewer in total, leaving the scenario with no opposition.</p>
+     *
+     * <p>The floor counts only removable units. Forces that are not subject to random removal, such as the mole in a
+     * Mole Hunt, are often non-combatant objectives; counting them would let the modifier strip every combat unit
+     * (for example the mole's entire bodyguard) while the objective unit alone kept the side "above" the floor.</p>
      */
     public static void removeUnits(AtBDynamicScenario scenario, Campaign campaign, ForceAlignment eventRecipient,
           int unitRemovalCount) {
@@ -164,8 +168,8 @@ public class AtBScenarioModifierApplicator {
 
         int recipientTeam = ScenarioForceTemplate.TEAM_IDS.get(eventRecipient.ordinal());
 
-        for (int x = 0; x < actualUnitsToRemove; x++) {
-            int sideUnitCount = 0;
+        for (int removalIndex = 0; removalIndex < actualUnitsToRemove; removalIndex++) {
+            int removableUnitCount = 0;
             List<BotForce> eligibleForces = new ArrayList<>();
 
             for (int botIndex = 0; botIndex < scenario.getNumBots(); botIndex++) {
@@ -174,17 +178,16 @@ public class AtBScenarioModifierApplicator {
                     continue;
                 }
 
-                sideUnitCount += botForce.getFullEntityList(campaign).size();
-
                 // Only fixed entities can be removed, so forces without any can't give up a unit
                 ScenarioForceTemplate template = scenario.getBotForceTemplates().get(botForce);
                 if ((template != null) && template.isSubjectToRandomRemoval() &&
                           !botForce.getFixedEntityList().isEmpty()) {
                     eligibleForces.add(botForce);
+                    removableUnitCount += botForce.getFixedEntityList().size();
                 }
             }
 
-            if ((sideUnitCount <= MINIMUM_UNITS_AFTER_REMOVAL) || eligibleForces.isEmpty()) {
+            if (removableUnitCount <= MINIMUM_UNITS_AFTER_REMOVAL) {
                 return;
             }
 
