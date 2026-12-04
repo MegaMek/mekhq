@@ -419,8 +419,11 @@ public class StratConContractInitializer {
 
         // Now that facilities exist, fold the planet-owner's facilities into each sector's road network via the GM's
         // sector-generation strategy (a road-less generator ignores this). Facilities are only placed outside mapless.
+        // Before that, a side left with facilities but no source of supply in a sector is given one, so the roads and
+        // supply routes laid next can reach it.
         if (!isUseMaplessMode) {
             for (StratConTrackState track : campaignState.getTracks()) {
+                addMissingSupplySources(track, contract, campaign);
                 connectFacilitiesToRoads(track, contract, campaign);
                 relocateUnroutedFacilities(track, contract, campaign, existingFacilities);
             }
@@ -1617,9 +1620,183 @@ public class StratConContractInitializer {
         relocateUnroutedFacilities(track, contract, campaign, Collections.emptySet());
     }
 
+    /** The facility types a side's supply starts from; see {@link StratConFacilitySupply}. */
+    static final List<FacilityType> SUPPLY_SOURCE_TYPES = List.of(FacilityType.SupplyDepot,
+          FacilityType.BaseOfOperations,
+          FacilityType.SpacePort);
+
     /**
-     * Moves every facility in a newly laid out sector that no supply route can reach - one on an island with no road
-     * out, say - to a random free hex its side's routes can, carrying along whatever shares its hex. One with nowhere
+     * Gives each side that has facilities in a sector but no Supply Depot, Base of Operations or Space Port there one
+     * of those, picked at random, so its facilities have somewhere for their supply to start from. A side with no
+     * facilities in the sector gets nothing. The new facility is made as the contract's other facilities are, and
+     * stands where supply routes can reach the side's facilities; it is placed even if the sector is already at its
+     * facility cap. The player's side gets one held by the employer.
+     *
+     * <p>Done once per sector, when its contract is accepted (see {@link StratConTrackState#isSupplySourcesChecked}),
+     * so a side that later loses its last source is not given another. Call before {@link #connectFacilitiesToRoads}
+     * and {@link #relocateUnroutedFacilities}, which lay the routes to it. Does nothing while supply lines are out of
+     * use.</p>
+     *
+     * @param track    the sector
+     * @param contract the contract, for the new facility's tier and type rules
+     * @param campaign the current campaign
+     *
+     * @return {@code true} if a source was added for either side
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static boolean addMissingSupplySources(StratConTrackState track, AbstractContract contract,
+          Campaign campaign) {
+        if (track.isSupplySourcesChecked() || !StratConFacilitySupply.isSupplyLinesActive(campaign)) {
+            return false;
+        }
+
+        boolean isAdded = false;
+        for (boolean isPlayerSide : new boolean[] { true, false }) {
+            if (StratConFacilitySupply.isSideWithoutSource(track, isPlayerSide)) {
+                isAdded |= addSupplySource(track, contract, campaign, isPlayerSide);
+            }
+        }
+        track.setSupplySourcesChecked(true);
+        return isAdded;
+    }
+
+    /**
+     * Gives the sectors of contracts already under way when a campaign is loaded the sources of supply they would have
+     * been given when accepted (see {@link #addMissingSupplySources}), if that was never done: they were saved while
+     * supply could still come in from beyond the sector by road, or before supply lines were in use. The supply routes
+     * of a sector given a source are brought up to date, and which of its facilities are cut off is worked out afresh,
+     * without reporting it; the next day's supply step reports as usual.
+     *
+     * @param campaign the campaign that has just been loaded
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static void addMissingSupplySourcesOnLoad(Campaign campaign) {
+        if (!StratConFacilitySupply.isSupplyLinesActive(campaign)) {
+            return;
+        }
+
+        for (AbstractContract contract : campaign.getActiveContracts(true)) {
+            StratConCampaignState campaignState = contract.getStratConCampaignState();
+            if (campaignState == null) {
+                continue;
+            }
+
+            for (StratConTrackState track : campaignState.getTracks()) {
+                if (track.isSupplySourcesChecked()) {
+                    continue;
+                }
+
+                if (addMissingSupplySources(track, contract, campaign)) {
+                    LOGGER.info("Gave {} the sources of supply it was missing.", track.getDisplayableName());
+                }
+                StratConFacilitySupply.reconcileNetworks(track);
+                Set<StratConCoords> cutOff = StratConFacilitySupply.updateCutOffFacilities(track);
+                track.getCutOffFacilities().clear();
+                track.getCutOffFacilities().addAll(cutOff);
+            }
+        }
+    }
+
+    /**
+     * Places a new Supply Depot, Base of Operations or Space Port, picked at random, for a side, on a free hex that
+     * supply routes can reach the side's facilities from, or any free hex if there is none.
+     *
+     * @return {@code true} if one was placed
+     */
+    private static boolean addSupplySource(StratConTrackState track, AbstractContract contract, Campaign campaign,
+          boolean isPlayerSide) {
+        ForceAlignment owner = isPlayerSide ? ForceAlignment.Allied : ForceAlignment.Opposing;
+        StratConFacility source = createMidContractSupplySource(campaign, contract, owner);
+        if (source == null) {
+            LOGGER.warn("No source of supply could be made for the {} side in {}.", owner, track.getDisplayableName());
+            return false;
+        }
+
+        Collection<StratConCoords> forceCoords = track.getAssignedForceCoords().values();
+        List<StratConCoords> candidates = new ArrayList<>();
+        for (StratConCoords coords : StratConFacilitySupply.getSourceCandidateHexes(track, isPlayerSide)) {
+            if (isUnoccupied(track, coords, forceCoords, false, false)) {
+                candidates.add(coords);
+            }
+        }
+        StratConCoords coords = candidates.isEmpty() ?
+                                      getUnoccupiedCoords(track) :
+                                      candidates.get(Compute.randomInt(candidates.size()));
+        if (coords == null) {
+            LOGGER.warn("No room for a source of supply for the {} side in {}.", owner, track.getDisplayableName());
+            return false;
+        }
+
+        track.addFacility(coords, source);
+        return true;
+    }
+
+    /**
+     * Creates a source of supply for a side - a Supply Depot, Base of Operations or Space Port, picked at random among
+     * those the side has a definition for - made as {@link #createMidContractFacility} makes any other facility: its
+     * tier follows the contract's scale and facility profile, it rolls traits, and it starts with a full garrison.
+     *
+     * @param campaign the current campaign
+     * @param contract the contract whose map gets the facility
+     * @param owner    the side that holds it
+     *
+     * @return the facility, not yet placed, or {@code null} if no source type has a definition for that side
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static @Nullable StratConFacility createMidContractSupplySource(Campaign campaign,
+          AbstractContract contract, ForceAlignment owner) {
+        StratConFacility facility = createRandomSupplySource(owner);
+        if (facility == null) {
+            return null;
+        }
+
+        StratConContractDefinition contractDefinition =
+              StratConContractDefinition.getContractDefinition(contract.getObjectiveType());
+        StratConContractFacilityProfile facilityProfile = (contractDefinition == null) ?
+                                                                null :
+                                                                contractDefinition.getFacilityProfile();
+        boolean isFactorSupportPointsIntoScale = campaign.getCampaignOptions()
+                                                       .get(CampaignOption.USE_CHAOS_SCALE_SUPPORT_POINT_CONVERSION);
+        facility.setTier(adjustTier(facilityProfile,
+              getFacilityTier(contract.getScale(), isFactorSupportPointsIntoScale, false)));
+        FacilityTrait.assignRandomTraits(facility);
+        facility.setGarrison(facility.getGarrisonMaximum());
+        return facility;
+    }
+
+    /**
+     * @param owner the side that holds it
+     *
+     * @return a new Supply Depot, Base of Operations or Space Port, picked at random among those the side has a
+     *       definition for, with its definition's defaults: no tier, traits or garrison are set. {@code null} if no
+     *       source type has a definition for that side.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static @Nullable StratConFacility createRandomSupplySource(ForceAlignment owner) {
+        List<FacilityType> sourceTypes = new ArrayList<>(SUPPLY_SOURCE_TYPES);
+        Collections.shuffle(sourceTypes);
+
+        for (FacilityType sourceType : sourceTypes) {
+            StratConFacility facility = StratConContractFacilityProfile.createFacility(sourceType, owner);
+            if (facility != null) {
+                return facility;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Moves every facility in a newly laid out sector that no supply route can reach - one on an island where its side
+     * has no source of supply, say - to a random free hex its side's routes can, carrying along whatever shares its
+     * hex. One with nowhere
      * to go is left where it is, cut off. Does nothing while supply lines are out of use.
      *
      * <p>Call after {@link #connectFacilitiesToRoads}, once the roads and the rest of the sector's sources of supply
