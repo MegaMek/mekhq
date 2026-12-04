@@ -66,7 +66,8 @@ public enum MissionLocationProfile {
     },
     /**
      * The mission happens in the defender's interior, away from the front: training cadres and standing retainers are
-     * stationed where it's safe, not on a contested border world.
+     * stationed where it's safe, not on a contested border world. A cadre, whose opposition is the employer itself,
+     * stays away from every foreign border instead (see {@link MissionTargetFinder#findRearAreaTargets}).
      */
     REAR_AREA {
         @Override
