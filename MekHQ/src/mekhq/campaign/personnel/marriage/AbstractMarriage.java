@@ -47,10 +47,10 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonChangedEvent;
-import mekhq.campaign.location.LocationDispatch;
 import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.PersonalLogger;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.education.EducationController;
 import mekhq.campaign.personnel.enums.MergingSurnameStyle;
 import mekhq.campaign.personnel.enums.RandomMarriageMethod;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
@@ -272,13 +272,10 @@ public abstract class AbstractMarriage {
         origin.getGenealogy().setOriginSpouse(origin);
         spouse.getGenealogy().setOriginSpouse(origin);
 
-        // recruit the spouse if they're not already in the unit, and have them join their partner unless the
-        // partner is away at school
+        // recruit the spouse if they're not already in the unit, and have them join their partner
         if ((!isBackground) && (spouse.getJoinedCampaign() == null)) {
             campaign.getPlayerForce().getHumanResources().recruitPerson(campaign, spouse, PrisonerStatus.FREE, true, false, false);
-            if (!origin.getStatus().isStudent()) {
-                LocationDispatch.movePersonToLocationOf(campaign, spouse, origin);
-            }
+            EducationController.joinRelative(campaign, today, spouse, origin);
 
             ResourceBundle recruitmentResources = ResourceBundle.getBundle("mekhq.resources.Campaign",
                   MekHQ.getMHQOptions().getLocale());

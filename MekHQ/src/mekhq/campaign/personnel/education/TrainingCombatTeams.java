@@ -207,20 +207,21 @@ public class TrainingCombatTeams {
         // Then build a set of their skills
         Map<String, Integer> educatorSkills = createSkillsList(campaign, educators);
 
-        int formationSize = formation.getUnits().size();
+        // Units away from the commander's place are not in the class, so they don't count towards its size
+        List<Unit> trainingUnits = getUnitsTrainingWith(campaign, formation, commander);
+        int formationSize = trainingUnits.size();
         int standardLanceSize = campaign.getPlayerForce().getFaction().getFormationBaseSize();
         int classSizeModifier = getClassSizeModifier(formationSize, standardLanceSize);
 
         ActionCheckResult actionCheckResult = performTrainingSkillCheck(campaign, commander, classSizeModifier);
 
-        performTraining(campaign, formation, commander, educatorSkills, actionCheckResult);
+        performTraining(campaign, trainingUnits, commander, educatorSkills, actionCheckResult);
     }
 
     /**
      * Processes training for all eligible trainees within a force.
      *
-     * <p>This method iterates through every unit assigned to the specified {@link Formation} that is at the commander's
-     * place and, for each unit,
+     * <p>This method iterates through every unit training with the commander and, for each unit,
      * processes training for all of its active crew members (trainees). For each trainee, it determines which skills
      * are eligible for improvement by comparing the educator's skills against the trainee's skill and experience
      * levels. Only skills where the trainee's experience is less than one level below the educators are eligible.</p>
@@ -234,13 +235,13 @@ public class TrainingCombatTeams {
      * determine training time awarded and progress.</p>
      *
      * @param campaign          the current {@link Campaign} in which training is occurring
-     * @param formation         the {@link Formation} containing the units and trainees to train
+     * @param trainingUnits     the units of the {@link Formation} at the commander's place, whose crews are trained
      * @param commander         the {@link Person} acting as the educator/commander providing the training
      * @param educatorSkills    a map containing all skills and their experience levels available for teaching by the
      *                          educator(s)
      * @param actionCheckResult the result of the training check
      */
-    private static void performTraining(Campaign campaign, Formation formation, Person commander,
+    private static void performTraining(Campaign campaign, List<Unit> trainingUnits, Person commander,
           Map<String, Integer> educatorSkills, ActionCheckResult actionCheckResult) {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean useReasoningXPChanges = campaignOptions.isUseTalentXpCostMultiplier();
@@ -260,7 +261,7 @@ public class TrainingCombatTeams {
         }
 
         List<Person> educatorCrew = commander.getUnit().getActiveCrew();
-        for (Unit unit : getUnitsTrainingWith(campaign, formation, commander)) {
+        for (Unit unit : trainingUnits) {
             for (Person trainee : unit.getActiveCrew()) {
                 if (isUseFatigue) {
                     LOGGER.info("adding fatigue to {}", trainee.getFullTitle());

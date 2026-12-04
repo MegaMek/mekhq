@@ -424,7 +424,7 @@ public final class LocationDispatch {
             }
         }
         for (Person person : people) {
-            for (Unit unit : person.getTechUnits()) {
+            for (Unit unit : findUnitsLookedAfterBy(campaign, person)) {
                 if (!unitsToRelease.contains(unit) && !areBoundForTheSamePlace(campaign, person, unit)) {
                     unitsToRelease.add(unit);
                 }
@@ -437,6 +437,21 @@ public final class LocationDispatch {
             campaign.addReport(TECHNICAL, getFormattedTextAt(RESOURCE_BUNDLE, "LocationDispatch.techReleased.report",
                   tech.getHyperlinkedFullTitle(), unit.getHyperlinkedName()));
         }
+    }
+
+    /**
+     * The units {@code tech} looks after: their assigned units, plus any unit they are mothballing or activating, which
+     * names them as its tech without being in their list.
+     */
+    private static List<Unit> findUnitsLookedAfterBy(Campaign campaign, Person tech) {
+        List<Unit> unitsLookedAfter = new ArrayList<>(tech.getTechUnits());
+        for (Unit unit : campaign.getAllUnits()) {
+            if (unit.isMothballing() && (unit.getEngineer() == null) && tech.equals(unit.getTech())
+                      && !unitsLookedAfter.contains(unit)) {
+                unitsLookedAfter.add(unit);
+            }
+        }
+        return unitsLookedAfter;
     }
 
     /**

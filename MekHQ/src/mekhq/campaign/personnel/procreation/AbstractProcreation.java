@@ -64,7 +64,6 @@ import mekhq.campaign.ExtraData.StringKey;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
-import mekhq.campaign.location.LocationDispatch;
 import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.log.PersonalLogger;
@@ -72,6 +71,7 @@ import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
+import mekhq.campaign.personnel.education.EducationController;
 import mekhq.campaign.personnel.enums.BabySurnameStyle;
 import mekhq.campaign.personnel.enums.FamilialRelationshipType;
 import mekhq.campaign.personnel.enums.GenderDescriptors;
@@ -504,16 +504,8 @@ public abstract class AbstractProcreation {
             // Recruit the baby but do not employ the baby. Babies can't have jobs. They don't have object permanence.
             campaign.getPlayerForce().getHumanResources().recruitPerson(campaign, baby, prisonerStatus, true, true, false);
 
-            // if the mother is at school, add the baby to the list of tag along
-            if (mother.getStatus().isStudent()) {
-                mother.addEduTagAlong(baby.getId());
-                if (!baby.getStatus().isCampFollower()) {
-                    baby.changeStatus(campaign, today, PersonnelStatus.ON_LEAVE);
-                }
-            } else {
-                // A student's tag-alongs join her when she comes home; any other baby stays with the mother
-                LocationDispatch.movePersonToLocationOf(campaign, baby, mother);
-            }
+            // The baby stays with the mother, or tags along if she is at school
+            EducationController.joinRelative(campaign, today, baby, mother);
 
             // Apply postpartum effects (first baby only)
             if ((i == 0) && !isStartingSimulation) {
@@ -904,14 +896,11 @@ public abstract class AbstractProcreation {
 
         applyFounderStatus(campaignOptions, child, false);
 
-        // Recruit the child but do not employ them, the same as a newborn, and have them join the parent unless the
-        // parent is away at school
+        // Recruit the child but do not employ them, the same as a newborn, and have them join the parent
         campaign.getPlayerForce()
               .getHumanResources()
               .recruitPerson(campaign, child, PrisonerStatus.FREE, true, true, false);
-        if (!parent.getStatus().isStudent()) {
-            LocationDispatch.movePersonToLocationOf(campaign, child, parent);
-        }
+        EducationController.joinRelative(campaign, today, child, parent);
 
         if (arrivalType.isBiological()) {
             applyHereditaryConditions(campaign, child, getParentInjuryTypes(parent, coParent), parent, coParent);

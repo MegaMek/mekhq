@@ -7747,16 +7747,16 @@ public class Person implements ILocatable {
 
     public void removeAllTechJobs(final Campaign campaign) {
         // The person's jobs can be at any place, not just with the main force
-        for (Unit u : campaign.getAllUnits()) {
-            if (equals(u.getTech())) {
-                u.remove(this, true);
+        for (Unit unit : campaign.getAllUnits()) {
+            if (equals(unit.getTech())) {
+                unit.remove(this, true);
             }
 
-            if ((u.getRefit() != null) && equals(u.getRefit().getTech())) {
-                u.getRefit().setTech(null);
+            if ((unit.getRefit() != null) && equals(unit.getRefit().getTech())) {
+                unit.getRefit().setTech(null);
             }
 
-            for (PodSpace podSpace : u.getPodSpace()) {
+            for (PodSpace podSpace : unit.getPodSpace()) {
                 if (equals(podSpace.getTech())) {
                     podSpace.cancelAssignment(true);
                 }
