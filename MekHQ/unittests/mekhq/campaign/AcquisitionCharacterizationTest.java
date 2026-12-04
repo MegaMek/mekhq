@@ -62,6 +62,7 @@ import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.equipment.EquipmentPart;
 import mekhq.campaign.parts.missing.MissingPart;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.TestSystems;
 import mekhq.campaign.work.IAcquisitionWork;
@@ -201,7 +202,7 @@ class AcquisitionCharacterizationTest {
      *       when shopping by planet
      */
     private int targetNumberFor(Person procurer, IAcquisitionWork order) {
-        return PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, order,
+        return PlanetaryAcquisitionModifiers.addForSearchArea(campaign, order,
               campaign.checkAcquisition(order, procurer)).getTargetNumber().getValue();
     }
 
@@ -498,6 +499,57 @@ class AcquisitionCharacterizationTest {
         assertTrue(acquisitionsReportContains("at TN: " + OUT_OF_REACH_TARGET));
         assertTrue(acquisitionsReportContains(OUT_OF_REACH_REPORT));
         assertEquals(0, tech.getAcquisitions());
+    }
+
+    /**
+     * Shopping by planet used to start every remaining order's waiting period at the end of the day, so an order the
+     * procurer never reached, because they spent their one search on the order before it, waited a full period
+     * instead of being tried again the next day as under standard shopping.
+     */
+    @Test
+    void planetaryOrderNobodyHadTimeForIsDueAgainTomorrow() {
+        shopByPlanetInTheCurrentSystem();
+        campaign.getCampaignOptions().set(CampaignOption.MAX_ACQUISITIONS, 1);
+        IAcquisitionWork laserOrder = orderReplacementLaser();
+        IAcquisitionWork machineGunOrder = orderReplacementMachineGun();
+        assertEquals(List.of(laserOrder, machineGunOrder), shoppingList().getShoppingList());
+
+        // A roll of 12 finds a contact for the laser and buys it, which spends the tech's one search of the day
+        shopForTheDayWithEveryDieShowing(6);
+
+        assertEquals(List.of(machineGunOrder), shoppingList().getShoppingList());
+        assertEquals(1, tech.getAcquisitions());
+        assertTrue(machineGunOrder.getDaysToWait() <= 0, "an order nobody had time for is due again tomorrow");
+    }
+
+    @Test
+    void planetaryOrderSearchedForOnEveryWorldWaitsOutThePeriod() {
+        shopByPlanetInTheCurrentSystem();
+        IAcquisitionWork order = orderReplacementLaser();
+
+        // A roll of 2 finds no contact on the only world in range
+        shopForTheDayWithEveryDieShowing(1);
+
+        assertSame(order, shoppingList().getShoppingList().getFirst());
+        assertEquals(WAITING_PERIOD_DAYS, order.getDaysToWait());
+        assertEquals(0, tech.getAcquisitions(), "a failed contact roll costs no acquisition attempt");
+    }
+
+    /**
+     * The Logistician ability promises shorter deliveries on anything its holder procures, but only the planetary
+     * search applied it.
+     */
+    @Test
+    void aLogisticianShortensTheDeliveryOfAStandardPurchase() {
+        tech.getOptions().getOption(PersonnelOptions.ADMIN_LOGISTICIAN).setValue(true);
+        orderReplacementLaser();
+
+        // A roll of 12 finds the laser; the transit roll of 6 sets three months, as without the ability
+        shopForTheDayWithEveryDieShowing(6);
+
+        LocalDate today = campaign.getLocalDate();
+        long threeMonthsInDays = ChronoUnit.DAYS.between(today, today.plusMonths(3));
+        assertEquals((int) Math.round(threeMonthsInDays * 0.9), deliveredLaser().getDaysToArrival());
     }
 
     /**
