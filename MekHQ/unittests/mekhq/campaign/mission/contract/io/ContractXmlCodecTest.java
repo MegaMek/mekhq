@@ -55,6 +55,7 @@ import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.icons.Camouflage;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosActOfPiracy;
@@ -135,14 +136,14 @@ class ContractXmlCodecTest {
               null,
               null,
               SkillLevel.VETERAN,
-              5,
+              DragoonRating.DRAGOON_A.getRating(),
               new Camouflage(Camouflage.COLOUR_CAMOUFLAGE, "Blue"),
               PlayerColour.BLUE));
         contract.setEnemyData(new EnemyData("DC",
               "MERC",
               "Draconis Combine",
               SkillLevel.ELITE,
-              7,
+              DragoonRating.DRAGOON_B.getRating(),
               null,
               new Camouflage(Camouflage.COLOUR_CAMOUFLAGE, "Red"),
               PlayerColour.RED,
