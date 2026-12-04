@@ -4722,7 +4722,7 @@ public class StratConRulesManager {
             return false;
         }
 
-        if (entity.calculateBattleValue(true, true) > totalBudget) {
+        if (entity.calculateBattleValue(true, true, true) > totalBudget) {
             return false;
         }
 

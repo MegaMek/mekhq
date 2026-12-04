@@ -253,7 +253,7 @@ public class DeploymentItemRenderer implements ListCellRenderer<Object> {
         nameLabel.setText(unit.getName());
         nameLabel.setForeground(TEXT);
         roleLabel.setText("");
-        int battleValue = (unit.getEntity() == null) ? 0 : unit.getEntity().calculateBattleValue(true, true);
+        int battleValue = (unit.getEntity() == null) ? 0 : unit.getEntity().calculateBattleValue(true, true, true);
         subLabel.setText(getFormattedTextAt(RESOURCE_BUNDLE, "deploymentWizard.row.unitSub",
               unit.getStatus(), battleValue));
     }
