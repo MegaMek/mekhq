@@ -281,7 +281,7 @@ public class TaskTableModel extends DataTableModel<IPartWork> {
                         mekhq.campaign.Campaign campaign = gui.getCampaign();
                         List<Person> techs = campaign.getPlayerForce()
                                                    .getHumanResources()
-                                                   .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                                   .getTechs(campaign.getAllUnits(),
                                                          campaign.getCampaignOptions(),
                                                          campaign.getPlayerForce().isClanForce(),
                                                          campaign.getLocalDate());

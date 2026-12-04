@@ -105,6 +105,7 @@ import mekhq.campaign.events.units.UnitRefitEvent;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.icons.StandardFormationIcon;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ShellContract;
@@ -127,6 +128,7 @@ import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.NewsItem;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.utilities.AutomatedTechAssignments;
+import mekhq.campaign.work.RepairTechEligibility;
 import mekhq.campaign.work.TechTaskEstimate;
 import mekhq.campaign.work.WorkTimeEstimate;
 import mekhq.gui.baseComponents.ScalingWidthConstrainedPanel;
@@ -1217,7 +1219,7 @@ public class CampaignGUI extends JPanel {
         List<String> techLabels = new ArrayList<>();
         int lastRightTechIndex = 0;
         for (Person tech : techs) {
-            if (humanResources.isWorkingOnRefit(hangar, tech) || tech.isEngineer()) {
+            if ((RepairTechEligibility.findUnitRefitBy(campaign, tech) != null) || tech.isEngineer()) {
                 continue;
             }
             // Only offer techs who can actually do the work: at the unit's location, with a possible target
@@ -1548,7 +1550,7 @@ public class CampaignGUI extends JPanel {
         Campaign campaign = getCampaign();
         for (Person tech : campaign.getPlayerForce()
                                  .getHumanResources()
-                                 .getTechsExpanded(campaign.getPlayerForce().getHangar().getUnits(),
+                                 .getTechsExpanded(campaign.getAllUnits(),
                                        campaign.getCampaignOptions(),
                                        campaign.getPlayerForce().isClanForce(),
                                        campaign.getLocalDate())) {
@@ -1569,7 +1571,8 @@ public class CampaignGUI extends JPanel {
                 }
             }
 
-            if (!tech.isMothballing() && tech.canTech(unit.getEntity())) {
+            if (!tech.isMothballing() && tech.canTech(unit.getEntity())
+                      && LocationUtils.areSameEffectiveLocation(tech, unit)) {
                 int time = tech.getMinutesLeft();
                 if (!ignoreMaintenance) {
                     time -= Math.max(0, tech.getMaintenanceTimeUsing());

@@ -43,6 +43,7 @@ import mekhq.MekHQ;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonMedicalAssignmentEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.medical.SurgeonRanking;
 
@@ -212,6 +213,10 @@ public class OptimizeInfirmaryAssignments {
             }
 
             if (doctor.getId().equals(patient.getId())) {
+                continue;
+            }
+
+            if (!LocationUtils.areSameEffectiveLocation(doctor, patient)) {
                 continue;
             }
 

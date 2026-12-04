@@ -64,12 +64,14 @@ import mekhq.campaign.ExtraData.StringKey;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.log.PersonalLogger;
 import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
+import mekhq.campaign.personnel.education.EducationController;
 import mekhq.campaign.personnel.enums.BabySurnameStyle;
 import mekhq.campaign.personnel.enums.FamilialRelationshipType;
 import mekhq.campaign.personnel.enums.GenderDescriptors;
@@ -312,6 +314,10 @@ public abstract class AbstractProcreation {
                     return getFormattedTextAt(RESOURCE_BUNDLE, "cannotProcreate.DeployedSpouse.text");
                 }
 
+                if (!LocationUtils.areSameEffectiveLocation(person, person.getGenealogy().getSpouse())) {
+                    return getFormattedTextAt(RESOURCE_BUNDLE, "cannotProcreate.SpouseElsewhere.text");
+                }
+
                 // Not allowing under-18s to procreate is project policy
                 // This conditional shouldn't be relevant in 2025, due to changes made in 2024.
                 // However, we're keeping it as we don't want campaigns from pre-policy
@@ -470,13 +476,13 @@ public abstract class AbstractProcreation {
         final Set<InjuryType> parentInjuryTypes = getParentInjuryTypes(mother, father);
 
         for (int i = 0; i < size; i++) {
-            // Create a baby
+            // Create a baby, born wherever the mother is
             final Person baby = createChild(campaign,
                   today,
                   mother,
                   father,
                   mother.getOriginFaction(),
-                  campaign.getPlayerForce().getForceDetachment().getCurrentLocation().getPlanet());
+                  LocationUtils.findCurrentLocation(mother, campaign).getPlanet());
             baby.setOptions(new PersonnelOptions()); // Stop babies being born with SPAs
 
             inheritBloodGroup(baby, mother, father);
@@ -498,13 +504,8 @@ public abstract class AbstractProcreation {
             // Recruit the baby but do not employ the baby. Babies can't have jobs. They don't have object permanence.
             campaign.getPlayerForce().getHumanResources().recruitPerson(campaign, baby, prisonerStatus, true, true, false);
 
-            // if the mother is at school, add the baby to the list of tag along
-            if (mother.getStatus().isStudent()) {
-                mother.addEduTagAlong(baby.getId());
-                if (!baby.getStatus().isCampFollower()) {
-                    baby.changeStatus(campaign, today, PersonnelStatus.ON_LEAVE);
-                }
-            }
+            // The baby stays with the mother, or tags along if she is at school
+            EducationController.joinRelative(campaign, today, baby, mother);
 
             // Apply postpartum effects (first baby only)
             if ((i == 0) && !isStartingSimulation) {
@@ -872,13 +873,10 @@ public abstract class AbstractProcreation {
             surnameFather = parent;
         }
 
-        // A biological child comes from their parent's home; an adopted child from wherever the force is now
+        // A biological child comes from their parent's home; an adopted child from wherever the parent is now
         final Planet originPlanet = arrivalType.isBiological() ?
                                           parent.getOriginPlanet() :
-                                          campaign.getPlayerForce()
-                                                .getForceDetachment()
-                                                .getCurrentLocation()
-                                                .getPlanet();
+                                          LocationUtils.findCurrentLocation(parent, campaign).getPlanet();
         final Person child = createChild(campaign,
               dateOfBirth,
               surnameMother,
@@ -898,10 +896,11 @@ public abstract class AbstractProcreation {
 
         applyFounderStatus(campaignOptions, child, false);
 
-        // Recruit the child but do not employ them, the same as a newborn
+        // Recruit the child but do not employ them, the same as a newborn, and have them join the parent
         campaign.getPlayerForce()
               .getHumanResources()
               .recruitPerson(campaign, child, PrisonerStatus.FREE, true, true, false);
+        EducationController.joinRelative(campaign, today, child, parent);
 
         if (arrivalType.isBiological()) {
             applyHereditaryConditions(campaign, child, getParentInjuryTypes(parent, coParent), parent, coParent);

@@ -54,6 +54,7 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonMedicalAssignmentEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.education.Academy;
@@ -383,6 +384,13 @@ public class MedicalController {
 
         if (!doctor.isDoctor()) {
             campaign.addReport(MEDICAL, getFormattedTextAt(RESOURCE_BUNDLE, "MedicalController.report.notADoctor",
+                  doctor.getHyperlinkedFullTitle(), patient.getHyperlinkedFullTitle()));
+            unassignDoctor(patient, doctor);
+            return false;
+        }
+
+        if (!LocationUtils.areSameEffectiveLocation(doctor, patient)) {
+            campaign.addReport(MEDICAL, getFormattedTextAt(RESOURCE_BUNDLE, "MedicalController.report.doctorElsewhere",
                   doctor.getHyperlinkedFullTitle(), patient.getHyperlinkedFullTitle()));
             unassignDoctor(patient, doctor);
             return false;

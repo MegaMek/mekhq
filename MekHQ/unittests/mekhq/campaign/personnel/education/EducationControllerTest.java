@@ -1166,4 +1166,63 @@ class EducationControllerTest {
                   EducationController.getAdultGraduationRoll(firstRoll, secondRoll, isHomeSchool, reasoningModifier));
         }
     }
+
+    /** Tests for {@link EducationController#joinRelative}: where a new spouse or child of a student ends up. */
+    @Nested
+    class JoinRelative {
+        Campaign campaign;
+        PlayerBase base;
+        AcademyCampusLocation campus;
+        Person student;
+        Person newcomer;
+
+        @BeforeEach
+        void setUp() {
+            campaign = buildMinimalCampaignMock();
+            base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+            campus = new AcademyCampusLocation(ACADEMY_SET, ACADEMY_NAME);
+
+            student = buildStudentPerson();
+            student.setStatus(PersonnelStatus.STUDENT);
+            student.setEduAcademySet(ACADEMY_SET);
+            student.setEduAcademyNameInSet(ACADEMY_NAME);
+
+            newcomer = new Person("New", "Comer", null, "MERC");
+            newcomer.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        }
+
+        private void joinStudentAt(Academy academy) {
+            try (MockedStatic<AcademyFactory> mockFactory = mockStatic(AcademyFactory.class)) {
+                AcademyFactory factory = mock(AcademyFactory.class);
+                mockFactory.when(AcademyFactory::getInstance).thenReturn(factory);
+                when(factory.getAllSetNames()).thenReturn(List.of(ACADEMY_SET));
+                when(factory.getAllAcademiesForSet(ACADEMY_SET)).thenReturn(List.of(academy));
+
+                EducationController.joinRelative(campaign, campaign.getLocalDate(), newcomer, student);
+            }
+        }
+
+        @Test
+        void homeSchooledStudentAtABase_newcomerJoinsThemAtTheBase() {
+            assertTrue(campus.setParent(base), "the home school should hang under the base");
+            assertTrue(student.setParent(campus.getPersonnel()), "the student should attend the home school");
+
+            joinStudentAt(buildAcademy(true, false));
+
+            assertSame(base, LocationUtils.findEffectivePlace(newcomer));
+            assertTrue(student.getEduTagAlongs().contains(newcomer.getId()));
+        }
+
+        @Test
+        void studentAwayAtAnAcademy_newcomerTagsAlongWithoutMoving() {
+            assertTrue(campus.setParent(new FixedLocation(mock(PlanetarySystem.class))),
+                  "the campus should stand on its own world");
+            assertTrue(student.setParent(campus.getPersonnel()), "the student should attend the academy");
+
+            joinStudentAt(buildAcademy(false, false));
+
+            assertTrue(student.getEduTagAlongs().contains(newcomer.getId()));
+            assertNull(LocationUtils.findEffectivePlace(newcomer), "the newcomer waits for the student to come home");
+        }
+    }
 }

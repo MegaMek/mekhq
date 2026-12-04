@@ -661,7 +661,7 @@ public final class WarehouseTab extends CampaignGuiTab implements ITechWorkPanel
         Campaign campaign = getCampaign();
         techsModel.setData(campaign.getPlayerForce()
                                  .getHumanResources()
-                                 .getTechs(campaign.getPlayerForce().getHangar().getUnits(),
+                                 .getTechs(campaign.getAllUnits(),
                                        campaign.getCampaignOptions(),
                                        campaign.getPlayerForce().isClanForce(),
                                        campaign.getLocalDate(),
