@@ -67,6 +67,7 @@ import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.personnel.skills.SkillType.S_ADMIN;
 import static mekhq.campaign.personnel.skills.SkillType.S_TACTICS;
 import static mekhq.utilities.EntityUtilities.hasActiveProbe;
+import static mekhq.utilities.EntityUtilities.hasEnhancedImaging;
 import static mekhq.utilities.EntityUtilities.hasImprovedCommunications;
 import static mekhq.utilities.EntityUtilities.hasImprovedSensors;
 import static mekhq.utilities.EntityUtilities.hasReconCamera;
@@ -2453,8 +2454,8 @@ public class StratConRulesManager {
     /**
      * Generates a {@link TargetRollModifier} representing the effect of unit sensor equipment.
      *
-     * <p>Improved Sensors, Active Probes, Recon Cameras (mounted or carried as a pod), Satellite Imagers, and the
-     * Improved Communications quirk all count as sensor equipment. They do not stack.</p>
+     * <p>Improved Sensors, Active Probes, Recon Cameras (mounted or carried as a pod), Satellite Imagers, Enhanced
+     * Imaging, and the Improved Communications quirk all count as sensor equipment. They do not stack.</p>
      *
      * @param unitHasSensorEquipment flag signifying presence of sensor equipment
      *
@@ -2555,7 +2556,8 @@ public class StratConRulesManager {
                                            || hasActiveProbe(entity)
                                            || hasReconCamera(entity)
                                            || hasSatelliteImager(entity)
-                                           || hasImprovedCommunications(entity);
+                                           || hasImprovedCommunications(entity)
+                                           || hasEnhancedImaging(entity);
 
                 if (unit.isOnlyCommandersMatter(campaign.getCampaignOptions())) {
                     Person commander = unit.getCommander();
