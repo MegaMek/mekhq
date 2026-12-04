@@ -38,6 +38,7 @@ import java.text.MessageFormat;
 import java.time.LocalDate;
 import java.util.Collection;
 import java.util.ResourceBundle;
+import java.util.stream.Collectors;
 
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
@@ -170,10 +171,11 @@ public class MedicalLogger {
     }
 
     public static void returnedWithInjuries(Person person, LocalDate date, Collection<Injury> newInjuries) {
-        StringBuilder sb = new StringBuilder(logEntriesResourceMap.getString("returnedWithInjuries.text"));
-        newInjuries.forEach((inj) -> sb.append("\n\t\t").append(inj.getFluff()));
-        MedicalLogEntry entry = new MedicalLogEntry(date, sb.toString());
-        person.addMedicalLogEntry(entry);
+        String injuryList = newInjuries.stream().map(Injury::getFluff).collect(Collectors.joining(", "));
+        String message = MessageFormat.format(logEntriesResourceMap.getString("returnedWithInjuries.text"),
+              injuryList);
+        MedicalLogEntry medicalLogEntry = new MedicalLogEntry(date, message);
+        person.addMedicalLogEntry(medicalLogEntry);
     }
 
     public static void docMadeAMistake(Person doctor, Person patient, Injury injury, LocalDate date) {
