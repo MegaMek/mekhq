@@ -42,6 +42,7 @@ import megamek.common.equipment.EquipmentType;
 import megamek.common.units.CrewArmorKitRules;
 import megamek.common.units.Entity;
 import megamek.common.units.Jumpship;
+import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
 import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
@@ -312,11 +313,11 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
     }
 
     /**
-     * The kit group this person draws from: MekWarriors (and LAM pilots) wear MekWarrior kits, aerospace and
-     * conventional fighter pilots wear aerospace kits, large-craft crews (vessel pilots, gunners, crew, and navigators)
-     * are space crew, and everyone else — vehicle crews — wears infantry kits. A person who is both (a LAM pilot) is
-     * treated as a MekWarrior. Someone who is both a vehicle crew member and a large-craft crew member is grouped by
-     * their primary role.
+     * The kit group this person draws from: MekWarriors wear MekWarrior kits, aerospace, LAM, and conventional fighter
+     * pilots wear aerospace kits, large-craft crews (vessel pilots, gunners, crew, and navigators) are space crew, and
+     * everyone else — vehicle crews — wears infantry kits. A LAM pilot always wears the aerospace kit, even when
+     * their other role is MekWarrior. Someone who is both a vehicle crew member and a large-craft crew member is
+     * grouped by their primary role.
      *
      * @param person the person whose kit group is wanted
      *
@@ -329,7 +330,10 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
         PersonnelRole primary = person.getPrimaryRole();
         PersonnelRole secondary = person.getSecondaryRole();
 
-        if (primary.isMekWarriorGrouping() || secondary.isMekWarriorGrouping()) {
+        if (primary.isLAMPilot() || secondary.isLAMPilot()) {
+            return Category.AIRCRAFT;
+        }
+        if (primary.isMekWarrior() || secondary.isMekWarrior()) {
             return Category.MEKWARRIOR;
         }
         if (primary.isAerospaceGrouping()
@@ -382,7 +386,7 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
      *
      * <p>MekWarriors take the Clan kit when the faction is Clan and it exists in the year, falling back to the cooling
      * suit; Inner Sphere MekWarriors take the cooling suit, or the cooling vest while the suit is extinct. Tankers take
-     * the smock, small craft and large-craft crews a spacesuit, and fighter pilots the aerospace kit. Anything
+     * the smock, small craft and large-craft crews a spacesuit, and fighter and LAM pilots the aerospace kit. Anything
      * unavailable in the year yields {@code null}.</p>
      *
      * @param entity      the generated unit whose crew is being kitted
@@ -397,6 +401,9 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
     public static @Nullable String npcKitFor(@Nullable Entity entity, boolean clanFaction, int year) {
         if (!canWearIssuedKit(entity)) {
             return null;
+        }
+        if (entity instanceof LandAirMek) {
+            return availableOrNull(KIT_AEROSPACE_PILOT, year, clanFaction);
         }
         if (entity instanceof Mek) {
             String advancedKit = availableOrNull(KIT_MEKWARRIOR_ADVANCED, year, false);
