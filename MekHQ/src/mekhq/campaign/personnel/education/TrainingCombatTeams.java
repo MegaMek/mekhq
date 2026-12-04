@@ -60,6 +60,7 @@ import java.util.Vector;
 import jakarta.annotation.Nonnull;
 import megamek.codeUtilities.StringUtility;
 import megamek.logging.MMLogger;
+import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
@@ -648,10 +649,15 @@ public class TrainingCombatTeams {
                     .resolve(isUseEdge, getTextAt(RESOURCE_BUNDLE, "trainingCombatTeam.skillCheck"));
         campaign.addReport(SKILL_CHECKS, actionCheckResult.getReport());
 
+        // With the Unified Daily Report, the Skill Checks tab doesn't exist; the check's details are posted to the
+        // General tab immediately above this report, so pointing the player at the tab would only mislead them.
+        String skillChecksTabHint = MekHQ.getMHQOptions().getUnifiedDailyReport() ? "" :
+                                          getFormattedTextAt(RESOURCE_BUNDLE, "learnedProgress.skillChecksTabHint");
+
         MarginOfSuccess reportMargin = actionCheckResult.getReportMargin();
         String personnelReport = getFormattedTextAt(RESOURCE_BUNDLE, "learnedProgress.text",
               educator.getHyperlinkedFullTitle(), spanOpeningWithCustomColor(reportMargin.getColor()),
-              reportMargin.getLabel(), CLOSING_SPAN_TAG);
+              reportMargin.getLabel(), CLOSING_SPAN_TAG, skillChecksTabHint);
         campaign.addReport(PERSONNEL, personnelReport);
 
         return actionCheckResult;
