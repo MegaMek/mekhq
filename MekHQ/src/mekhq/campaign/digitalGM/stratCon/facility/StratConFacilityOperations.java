@@ -1030,8 +1030,9 @@ public final class StratConFacilityOperations {
      *     <li>{@link FacilityCaptureChoice#HOLD}: the player holds it, at full garrison.</li>
      *     <li>{@link FacilityCaptureChoice#RAZE}: it is destroyed, raising Escalation by 3d6 for a civilian facility
      *     (a Space Port, Data Center or Industrial Center), or 1d6 otherwise.</li>
-     *     <li>{@link FacilityCaptureChoice#HAND_OVER}: it stays with the employer, at full garrison, and the contract's
-     *     combat bonus is paid.</li>
+     *     <li>{@link FacilityCaptureChoice#HAND_OVER}: it stays with the employer, at full garrison. No combat bonus is
+     *     paid: a facility can change hands more than once, and enemy engineers can raise new ones, so paying on each
+     *     hand-over could be farmed.</li>
      * </ul>
      *
      * @param campaign the current campaign
@@ -1096,10 +1097,12 @@ public final class StratConFacilityOperations {
             case HAND_OVER -> {
                 facility.setOwner(ForceAlignment.Allied);
                 facility.setGarrison(facility.getGarrisonMaximum());
-                StratConRulesManager.awardCombatBonus(campaign, contract);
             }
         }
         report(campaign, "report.capture." + choice.name(), facilityName);
+
+        // However it is dealt with, taking it meets its objective; one that pays the combat bonus pays it, once.
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
     }
 
     /**

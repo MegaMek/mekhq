@@ -1020,8 +1020,9 @@ public class StratConContractInitializer {
 
     /**
      * Places a random hostile facility at an eligible hex of a sector, reveals it, and makes destroying it a strategic
-     * objective of the sector - as the contract's own objective facilities are, but revealed. Respects the sector's
-     * facility capacity.
+     * objective of the sector - as the contract's own objective facilities are, but revealed. Unlike those, meeting
+     * this objective pays the contract's combat bonus, once (see
+     * {@link StratConRulesManager#awardFacilityObjectiveCombatBonus}). Respects the sector's facility capacity.
      *
      * @param track    the sector to place the facility in
      * @param contract the contract whose map holds the sector
@@ -1056,6 +1057,7 @@ public class StratConContractInitializer {
         StratConStrategicObjective objective = new StratConStrategicObjective();
         objective.setObjectiveCoords(coords);
         objective.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+        objective.setCombatBonusOnCompletion(true);
         track.addStrategicObjective(objective);
 
         // The roads are left as they are: a base that turns up mid-contract lays no new road.

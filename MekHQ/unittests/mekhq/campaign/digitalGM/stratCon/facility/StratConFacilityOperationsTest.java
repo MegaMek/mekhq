@@ -39,8 +39,14 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.StringReader;
@@ -73,7 +79,10 @@ import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityTier;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityType;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityEffects.LocalModifiersEffect;
+import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
@@ -82,6 +91,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 
 /**
@@ -96,6 +107,7 @@ class StratConFacilityOperationsTest {
     private static final int FORMATION_ID = 7;
     private static final StratConCoords FACILITY_COORDS = new StratConCoords(3, 3);
     private static final LocalDate TODAY = LocalDate.of(3050, 1, 1);
+    private static final Money COMBAT_PAY = Money.of(25000);
 
     private StratConCampaignState campaignState;
     private StratConTrackState track;
@@ -557,6 +569,67 @@ class StratConFacilityOperationsTest {
 
             assertEquals(ForceAlignment.Allied, facility.getOwner());
             assertEquals(facility.getGarrisonMaximum(), facility.getGarrison());
+        }
+
+        @Test
+        void handingAFacilityOverPaysNoCombatBonus() {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+
+            StratConFacilityOperations.resolveCapture(campaign,
+                  contract,
+                  track,
+                  FACILITY_COORDS,
+                  FacilityCaptureChoice.HAND_OVER);
+
+            verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        }
+
+        @ParameterizedTest
+        @EnumSource(FacilityCaptureChoice.class)
+        void takingAFacilityWhoseObjectivePaysTheCombatBonusPaysItOnce(FacilityCaptureChoice choice) {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+            StratConStrategicObjective objective = facilityObjective(true);
+
+            StratConFacilityOperations.resolveCapture(campaign, contract, track, FACILITY_COORDS, choice);
+            StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, FACILITY_COORDS);
+
+            verify(campaign.getPlayerForce().getFinances(), times(1)).credit(eq(TransactionType.CONTRACT_PAYMENT),
+                  eq(TODAY),
+                  eq(COMBAT_PAY),
+                  anyString());
+            assertTrue(objective.isCombatBonusPaid());
+        }
+
+        @Test
+        void takingAnObjectiveFacilityNotMarkedToPayPaysNothing() {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+            facilityObjective(false);
+
+            StratConFacilityOperations.resolveCapture(campaign,
+                  contract,
+                  track,
+                  FACILITY_COORDS,
+                  FacilityCaptureChoice.HOLD);
+
+            verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        }
+
+        private void givenCombatPay() {
+            when(contract.getContractFinanceData()).thenReturn(new ContractFinanceData(Money.zero(),
+                  Money.zero(),
+                  COMBAT_PAY));
+        }
+
+        private StratConStrategicObjective facilityObjective(boolean isCombatBonusOnCompletion) {
+            StratConStrategicObjective objective = new StratConStrategicObjective();
+            objective.setObjectiveCoords(FACILITY_COORDS);
+            objective.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+            objective.setCombatBonusOnCompletion(isCombatBonusOnCompletion);
+            track.addStrategicObjective(objective);
+            return objective;
         }
 
         @Test

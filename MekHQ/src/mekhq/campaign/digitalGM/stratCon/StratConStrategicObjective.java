@@ -55,6 +55,11 @@ public class StratConStrategicObjective {
     // Kept so the objective still knows what its point of interest was once that point of interest is off the map.
     private String pointOfInterestTypeId;
 
+    // Whether meeting this objective pays the contract's combat bonus, as an Objective Raid's revealed facilities do,
+    // and whether it has been paid: it is paid once, however often the facility later changes hands.
+    private boolean combatBonusOnCompletion;
+    private boolean combatBonusPaid;
+
     public StratConCoords getObjectiveCoords() {
         return objectiveCoords;
     }
@@ -105,6 +110,34 @@ public class StratConStrategicObjective {
 
     public void setPointOfInterestTypeId(@Nullable String pointOfInterestTypeId) {
         this.pointOfInterestTypeId = pointOfInterestTypeId;
+    }
+
+    /**
+     * @return {@code true} if meeting this objective pays the contract's combat bonus, once
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isCombatBonusOnCompletion() {
+        return combatBonusOnCompletion;
+    }
+
+    public void setCombatBonusOnCompletion(boolean combatBonusOnCompletion) {
+        this.combatBonusOnCompletion = combatBonusOnCompletion;
+    }
+
+    /**
+     * @return {@code true} if the combat bonus for meeting this objective has already been paid
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isCombatBonusPaid() {
+        return combatBonusPaid;
+    }
+
+    public void setCombatBonusPaid(boolean combatBonusPaid) {
+        this.combatBonusPaid = combatBonusPaid;
     }
 
     public int getDesiredObjectiveCount() {
