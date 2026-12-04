@@ -53,6 +53,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.swing.*;
 
 import jakarta.annotation.Nullable;
@@ -169,6 +170,9 @@ public class ContractNegotiationDialog extends JDialog {
 
     private final TermRow[] termRows = new TermRow[Clause.values().length];
 
+    /** The monthly overhead plus food and housing, which straight support pays a share of. Worked out once. */
+    private final transient Money monthlySupportedCosts;
+
     private final int[] facilityUnitCost = new int[3];
     private final int[] facilityQuantity = new int[3];
     private final int[] initialFacilityQuantity = new int[3];
@@ -256,6 +260,7 @@ public class ContractNegotiationDialog extends JDialog {
         facilityQuantity[1] = contract.getRentedKitchens();
         facilityQuantity[2] = contract.getRentedHoldingCells();
         System.arraycopy(facilityQuantity, 0, initialFacilityQuantity, 0, facilityQuantity.length);
+        this.monthlySupportedCosts = ContractProfitEstimate.getMonthlySupportedCosts(campaign, contract);
 
         initializeComponents();
     }
@@ -1566,20 +1571,22 @@ public class ContractNegotiationDialog extends JDialog {
     }
 
     /**
-     * The impact on pay: monthly pay at the proposed base-pay step against the employer's offer, the total payout,
-     * the facility rental, and the overall change against the offer. Support, transport and salvage pay out during the
-     * contract, so they are not counted here.
+     * The impact on pay: monthly pay, transport and straight support at the proposed steps against the employer's
+     * offer, the total payout, the facility rental, and the overall change against the offer. Salvage and combat pay
+     * depend on how the contract goes, so they are not counted here.
      */
     private void refreshImpact() {
-        double originalMultiplier = ChaosContractStepsTable.fromStepValue(
-              originalStep[Clause.PAY.ordinal()]).getBasePayMultiplier();
-        double proposedMultiplier = ChaosContractStepsTable.fromStepValue(
-              currentStep[Clause.PAY.ordinal()]).getBasePayMultiplier();
-        Money baseMonthly = contract.getMonthlyPayOut();
-        Money projectedMonthly = originalMultiplier == 0 ? baseMonthly
-                                       : baseMonthly.multipliedBy(proposedMultiplier / originalMultiplier);
-        Money payChange = projectedMonthly.minus(baseMonthly).multipliedBy(contract.getLengthInMonths());
-        Money totalPay = contract.getTotalPay().plus(payChange);
+        int months = contract.getLengthInMonths();
+        Money offeredMonthly = monthlyPayAt(originalStep[Clause.PAY.ordinal()]);
+        Money proposedMonthly = monthlyPayAt(currentStep[Clause.PAY.ordinal()]);
+        Money offeredTransport = transportPayAt(originalStep[Clause.TRANSPORT.ordinal()]);
+        Money proposedTransport = transportPayAt(currentStep[Clause.TRANSPORT.ordinal()]);
+        Money offeredSupport = straightSupportAt(originalStep[Clause.SUPPORT.ordinal()]);
+        Money proposedSupport = straightSupportAt(currentStep[Clause.SUPPORT.ordinal()]);
+        Money totalPay = proposedMonthly.multipliedBy(months).plus(proposedTransport);
+        Money payChange = proposedMonthly.minus(offeredMonthly).multipliedBy(months)
+                                .plus(proposedTransport.minus(offeredTransport))
+                                .plus(proposedSupport.minus(offeredSupport));
 
         Money rental = Money.zero();
         Money initialRental = Money.zero();
@@ -1592,16 +1599,19 @@ public class ContractNegotiationDialog extends JDialog {
         Money change = payChange.minus(rental.minus(initialRental));
 
         JPanel impact = Hud.section(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.section.impact.money"));
-        String monthly = baseMonthly.toAmountString();
-        if (proposedMultiplier != originalMultiplier) {
-            monthly = "<html>" + Hud.escape(baseMonthly.toAmountString()) + " &rarr; <b style='color:"
-                            + hex(proposedMultiplier > originalMultiplier ? READY : DANGER) + "'>"
-                            + Hud.escape(projectedMonthly.toAmountString()) + "</b></html>";
+        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.pay"),
+              offerToProposed(offeredMonthly, proposedMonthly), null, null, false);
+        // Without a jump to make there is no transport pay to negotiate, so the row would only ever read zero.
+        if (!isWithoutTravel) {
+            Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.transport"),
+                  offerToProposed(offeredTransport, proposedTransport), null, null, false);
         }
-        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.pay"), monthly, null, null,
-              false);
         Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.total"),
               totalPay.toAmountString(), null, totalPay.toAmountAndSymbolString(), false);
+        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport"),
+              offerToProposed(offeredSupport, proposedSupport), null,
+              Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport.tooltip")),
+              false);
         if (!isPirateContract()) {
             Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.impact.rental"),
                   ContractMarketFormatting.costAmount(rental),
@@ -1617,6 +1627,65 @@ public class ContractNegotiationDialog extends JDialog {
         impactHolder.add(card(impact), BorderLayout.CENTER);
         impactHolder.revalidate();
         impactHolder.repaint();
+    }
+
+    /**
+     * An amount at the offer, or the offer and the proposed amount side by side once they differ, the proposed one
+     * coloured by whether it is better or worse.
+     */
+    private static String offerToProposed(Money offered, Money proposed) {
+        if (proposed.equals(offered)) {
+            return offered.toAmountString();
+        }
+        return "<html>" + Hud.escape(offered.toAmountString()) + " &rarr; <b style='color:"
+                     + hex(proposed.isGreaterThan(offered) ? READY : DANGER) + "'>"
+                     + Hud.escape(proposed.toAmountString()) + "</b></html>";
+    }
+
+    /**
+     * The monthly pay at a base-pay step. The contract's pay was set at its own step, so it is scaled from there; this
+     * keeps a reopened negotiation, whose contract already carries the confirmed pay, measured against the offer.
+     */
+    private Money monthlyPayAt(int stepValue) {
+        Money contractMonthly = contract.getMonthlyPayOut();
+        ChaosContractStepsTable contractStep = contract.getBasePayRateStep();
+        double contractMultiplier = contractStep.getBasePayMultiplier();
+        if (stepValue == contractStep.stepValue() || contractMultiplier == 0) {
+            return contractMonthly;
+        }
+        double multiplier = ChaosContractStepsTable.fromStepValue(stepValue).getBasePayMultiplier();
+        return contractMonthly.multipliedBy(multiplier / contractMultiplier);
+    }
+
+    /** The up-front transport pay at a transport step, worked out as confirming would. */
+    private Money transportPayAt(int stepValue) {
+        if (stepValue == contract.getTransportStep().stepValue()) {
+            return contract.getTransportPayment();
+        }
+        return withTerms(contract.getContractTerms().withTransport(ChaosContractStepsTable.fromStepValue(stepValue)),
+              () -> AbstractContractDeterminationPay.forCampaign(campaign).getTransportPay(campaign,
+                    campaign.getLocalDate(), contract, currentLocation));
+    }
+
+    /** The straight support across the contract term at a support step, estimated as on the contract's dossier. */
+    private Money straightSupportAt(int stepValue) {
+        return withTerms(contract.getContractTerms().withSupport(ChaosContractStepsTable.fromStepValue(stepValue)),
+              () -> ContractProfitEstimate.getStraightSupport(contract, monthlySupportedCosts,
+                    contract.getLengthInMonths()));
+    }
+
+    /**
+     * Works out a pay figure with the given terms on the contract, so it follows the same rules the contract itself
+     * does, then puts the contract's own terms back. Nothing changes on the contract until the player confirms.
+     */
+    private <T> T withTerms(ContractTermsData terms, Supplier<T> calculation) {
+        ContractTermsData contractTerms = contract.getContractTerms();
+        contract.setContractTerms(terms);
+        try {
+            return calculation.get();
+        } finally {
+            contract.setContractTerms(contractTerms);
+        }
     }
 
     /** A bordered deep-surface card around a side-column block. */
