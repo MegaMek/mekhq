@@ -205,8 +205,10 @@ public class ScenarioObjectiveProcessor {
                                                            entityIsDestroyed(entity, opponentHasBattlefieldControl);
                         break;
                     case ForceWithdraw:
-                        entityMeetsObjective = forceEntityDestruction ||
-                                                     !forceEntityEscape && entityIsForcedWithdrawal(entity);
+                        // Escaping after the battle doesn't undo being destroyed, crippled or driven off the field,
+                        // so the escape flag is ignored here. Otherwise, crippled units left on the field (which
+                        // default to 'escaped' in the salvage screen) would never count toward the objective.
+                        entityMeetsObjective = forceEntityDestruction || entityIsForcedWithdrawal(entity);
                         break;
                     case Capture:
                         entityMeetsObjective = !forceEntityEscape &&
