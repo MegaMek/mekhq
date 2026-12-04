@@ -295,12 +295,17 @@ public class ScenarioObjectiveProcessor {
     }
 
     /**
-     * Check whether the entity can be considered as having reached the destination edge in the given objective
+     * Check whether the entity can be considered as having reached the destination edge in the given objective, for
+     * both ReachMapEdge and PreventReachMapEdge objectives.
+     *
+     * <p>Crippled units retreat toward their force's destination edge, so a unit that was already crippled when it
+     * left the field was withdrawing, not getting through, and doesn't count as having reached the edge.</p>
      */
     private boolean entityHasReachedDestinationEdge(Entity entity, ScenarioObjective objective) {
-        // we've reached the destination edge if we've reached an edge, and it's the right one
-        return ((entity.getRetreatedDirection() != OffBoardDirection.NONE) &&
-                      (entity.getRetreatedDirection() == objective.getDestinationEdge()));
+        // we've reached the destination edge if we've reached an edge, it's the right one, and we weren't withdrawing
+        return (entity.getRetreatedDirection() != OffBoardDirection.NONE) &&
+                     (entity.getRetreatedDirection() == objective.getDestinationEdge()) &&
+                     !entity.isCrippled(true);
     }
 
     /**
