@@ -209,7 +209,7 @@ public class ChaosContractDeterminationDifficulty {
     /**
      * Measures the player's force the way the scenario generator sizes OpFors against it. The result depends only on
      * the campaign, not on any contract, so it can be reused to rate every contract generated or loaded in one go. It
-     * reflects the campaign as it stands, so measure it again after the TO&E, crews or balancing options change.
+     * reflects the campaign as it stands, so measure it again after the TOE, crews or balancing options change.
      *
      * @param campaign the active campaign
      *
