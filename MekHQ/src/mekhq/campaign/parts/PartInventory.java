@@ -41,7 +41,6 @@ public class PartInventory {
     private int ordered;
     private boolean hasArrivals;
     private int daysToFirstArrival;
-    private int daysToLastArrival;
     private String countModifier = "";
 
     /**
@@ -99,19 +98,17 @@ public class PartInventory {
     }
 
     /**
-     * Notes when one lot of the parts in transit arrives, so the soonest and latest arrivals are known.
+     * Notes when one lot of the parts in transit arrives, so the soonest arrival is known.
      *
      * @param daysToArrival the days until that lot arrives
      */
     public void recordArrival(int daysToArrival) {
         if (!hasArrivals) {
             daysToFirstArrival = daysToArrival;
-            daysToLastArrival = daysToArrival;
             hasArrivals = true;
             return;
         }
         daysToFirstArrival = Math.min(daysToFirstArrival, daysToArrival);
-        daysToLastArrival = Math.max(daysToLastArrival, daysToArrival);
     }
 
     /**
@@ -127,13 +124,6 @@ public class PartInventory {
      */
     public int getDaysToFirstArrival() {
         return daysToFirstArrival;
-    }
-
-    /**
-     * @return the days until the last parts in transit arrive, or {@code 0} when no arrival is known
-     */
-    public int getDaysToLastArrival() {
-        return daysToLastArrival;
     }
 
     /**

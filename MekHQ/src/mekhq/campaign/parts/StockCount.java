@@ -45,13 +45,14 @@ import jakarta.annotation.Nullable;
 
 /**
  * The spares a Repair Bay task can draw on. Every task, whether it repairs, salvages, reloads or replaces armor, writes
- * its stock line through {@link #describe()}, so they all read the same way: {@code Stock: 0 (8 due in 3 days)}, or
+ * its stock line through {@link #describe()}, so they all read the same way: {@code Stock: 0 (8, 1st due 3d)}, or
  * {@code Stock: 12/40 points} when there is less than the job needs. Salvaging once counted parts still on their way as
  * in stock (#11071).
  *
  * <p>The line does not wrap and the task cell is narrow, so it names the count unit once and puts one thing in its
- * brackets: when parts arrive on different days, or some are due and some ordered, it gives only how many are coming,
- * and {@link #describeDetails()} gives the rest for the task's tooltip.</p>
+ * brackets. Parts on their way give only when the soonest of them arrives, since that is when the job could start. When
+ * some are due and some ordered, it gives only how many are coming, and {@link #describeDetails()} gives the rest for
+ * the task's tooltip.</p>
  *
  * @param inStock   the spares here now and ready to use
  * @param needed    how many the job needs, or {@code 0} when it needs none, as when salvaging
@@ -101,10 +102,10 @@ public record StockCount(int inStock, int needed, PartInventory inventory) {
         return "";
     }
 
-    // Lots arriving on different days, or some arriving and some ordered, are too much for the line
+    // Some arriving and some ordered are too much for the line. Lots arriving on different days are not, since the
+    // line gives only when the soonest arrives, which is when the job could start
     private boolean isLeavingOutDetails() {
-        boolean isArrivingTogether = inventory.getDaysToFirstArrival() == inventory.getDaysToLastArrival();
-        return (inventory.getTransit() > 0) && ((inventory.getOrdered() > 0) || !isArrivingTogether);
+        return (inventory.getTransit() > 0) && (inventory.getOrdered() > 0);
     }
 
     /**
@@ -119,11 +120,8 @@ public record StockCount(int inStock, int needed, PartInventory inventory) {
         }
         String countUnit = inventory.getCountModifier();
         List<String> lines = new ArrayList<>();
-        // Lots arriving on different days give the soonest, since that is when the job could start
-        boolean isArrivingTogether = inventory.getDaysToFirstArrival() == inventory.getDaysToLastArrival();
         if (inventory.hasArrivals()) {
-            String arrivingKey = isArrivingTogether ? "StockCount.arriving" : "StockCount.arrivingFirst";
-            lines.add(getFormattedTextAt(RESOURCE_BUNDLE, arrivingKey, inventory.getTransit(), countUnit,
+            lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.arriving", inventory.getTransit(), countUnit,
                   inventory.getDaysToFirstArrival()));
         } else {
             lines.add(getFormattedTextAt(RESOURCE_BUNDLE, "StockCount.onTheWay", inventory.getTransit(), countUnit));

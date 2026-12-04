@@ -113,7 +113,7 @@ class TaskTableModelSalvageDemandTest {
     }
 
     @Test
-    void theTooltipAddsWhenStockArrivesAboveTheUnits() {
+    void stockArrivingOnDifferentDaysGivesTheSoonestOnTheLine() {
         Unit stripped = locustBeingStripped();
         Unit wolverine = scenario.withUnit(UnitFixture.WOLVERINE_WVR_6R);
         mediumLaser(wolverine).remove(false);
@@ -123,9 +123,8 @@ class TaskTableModelSalvageDemandTest {
 
         model.setData(List.of(task));
 
-        assertTrue(plainText(model.getValueAt(0, 0)).contains("Stock: 0 (8 coming)"));
-        assertEquals("<html>8 due, the first in 2 days<br>Wolverine WVR-6R needs one</html>",
-              TaskTableModel.getTaskTooltip(task));
+        assertTrue(plainText(model.getValueAt(0, 0)).contains("Stock: 0 (8, 1st due 2d)"));
+        assertEquals("<html>Wolverine WVR-6R needs one</html>", TaskTableModel.getTaskTooltip(task));
     }
 
     @Test

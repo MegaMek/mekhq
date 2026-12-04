@@ -152,7 +152,7 @@ public class MissingBattleArmorSuit extends MissingPart {
      * usual same-part check, which compares prices, never counted a bought suit and the repair showed none in transit.
      */
     @Override
-    protected PartInventory getReplacementInventory() {
+    public PartInventory getReplacementInventory() {
         PartInventory inventory = super.getReplacementInventory();
         LocalWarehouse warehouse = getWarehouse();
         if (warehouse == null) {
@@ -168,6 +168,8 @@ public class MissingBattleArmorSuit extends MissingPart {
                 suitsOnHand += spare.getTotalQuantity();
             } else {
                 suitsInTransit += spare.getTotalQuantity();
+                // Without this the repair line had no arrival day and said the suits were due today
+                inventory.recordArrival(spare.getDaysToArrival());
             }
         }
         inventory.setSupply(suitsOnHand);
