@@ -33,6 +33,7 @@
 package mekhq.gui.dialog.crewAssignment;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -40,6 +41,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
 import megamek.common.units.Entity;
@@ -58,9 +60,9 @@ import mekhq.gui.dialog.crewAssignment.CrewAssignmentData.UnitEntry;
 
 /**
  * What the player has chosen in the {@link CrewAssignmentDialog}: the filters on its list of people and on its unit
- * cards, and the one person and the one unit selected. The selection is kept here rather than in the lists, so it
+ * cards, the people selected and the one unit selected. The selection is kept here rather than in the lists, so it
  * survives filtering. Selecting a unit only highlights its card and sets what the Familiarity filter measures against:
- * the player assigns the selected person by pressing a button on the seat or tech slot of the unit they should go to.
+ * the player assigns the people selected by pressing a button on the seat or tech slot of the unit they should go to.
  *
  * <p>The filter rules are here too, as plain methods, so the pages only show their results.</p>
  *
@@ -68,6 +70,16 @@ import mekhq.gui.dialog.crewAssignment.CrewAssignmentData.UnitEntry;
  * @since 0.51.01
  */
 final class CrewAssignmentState {
+    /** How a click or key on a row of the people list changes who is selected. */
+    enum SelectionGesture {
+        /** A plain click: selects only that person, or no one if they were the only one selected. */
+        REPLACE,
+        /** A Ctrl-click (Cmd-click on a Mac), or Space: adds the person to the selection, or takes them out of it. */
+        TOGGLE,
+        /** A Shift-click: adds every row from the one last clicked to this one. */
+        RANGE
+    }
+
     /**
      * Which units the unit cards show, by how well they are crewed once the plan is applied. Seats temporary crew
      * hold count as crewed, so a unit running on temporary crew does not need crew; {@link #ON_TEMP_CREW} finds those
@@ -261,8 +273,10 @@ final class CrewAssignmentState {
     FamiliarityBand familiarity = FamiliarityBand.ANY;
     String peopleQuery = "";
 
-    /** The selected person, or {@code null} for none. */
-    @Nullable Person selectedPerson;
+    /** The people selected in the list, in the order they were selected. */
+    private final Set<Person> selectedPeople = new LinkedHashSet<>();
+    /** The person last clicked or toggled, where a Shift-click range starts, or {@code null} for none. */
+    private @Nullable Person selectionAnchor;
 
     /** The seat auto-fill fills on the units shown, or {@code null} to pick the first one with room. */
     @Nullable SeatType targetSeat;
@@ -298,6 +312,114 @@ final class CrewAssignmentState {
             targetTech = (needTech > 0) && (targetSeat == null);
         }
     }
+
+    // region Selection
+
+    /**
+     * @return the selected person while exactly one is selected; {@code null} while no one, or several people, are.
+     *       Whatever acts on one person alone, such as Replace or giving a unit its tech, uses this.
+     */
+    @Nullable Person selectedPerson() {
+        return (selectedPeople.size() == 1) ? selectedPeople.iterator().next() : null;
+    }
+
+    boolean isSelected(Person person) {
+        return selectedPeople.contains(person);
+    }
+
+    /** @return how many people are selected */
+    int selectedCount() {
+        return selectedPeople.size();
+    }
+
+    /** @return {@code true} while two or more people are selected, to be seated together */
+    boolean isGroupSelected() {
+        return selectedPeople.size() > 1;
+    }
+
+    /**
+     * @param listed the people listed, in list order
+     *
+     * @return the people selected, in list order, followed by any the filters now hide, in the order they were
+     *       selected
+     */
+    List<Person> selectedInListOrder(List<Person> listed) {
+        List<Person> ordered = new ArrayList<>(selectedPeople.size());
+        for (Person person : listed) {
+            if (selectedPeople.contains(person)) {
+                ordered.add(person);
+            }
+        }
+        for (Person person : selectedPeople) {
+            if (!ordered.contains(person)) {
+                ordered.add(person);
+            }
+        }
+        return ordered;
+    }
+
+    /**
+     * Changes the selection for a click or key on a person's row.
+     *
+     * @param person  the person whose row it was
+     * @param listed  the people listed, in list order, which a Shift-click range runs through
+     * @param gesture what the player did
+     */
+    void choosePerson(Person person, List<Person> listed, SelectionGesture gesture) {
+        switch (gesture) {
+            case REPLACE -> {
+                boolean wasOnlyOne = (selectedPeople.size() == 1) && selectedPeople.contains(person);
+                selectedPeople.clear();
+                if (!wasOnlyOne) {
+                    selectedPeople.add(person);
+                }
+                selectionAnchor = person;
+            }
+            case TOGGLE -> {
+                if (!selectedPeople.remove(person)) {
+                    selectedPeople.add(person);
+                }
+                selectionAnchor = person;
+            }
+            case RANGE -> {
+                int from = (selectionAnchor == null) ? -1 : listed.indexOf(selectionAnchor);
+                int to = listed.indexOf(person);
+                if ((from < 0) || (to < 0)) {
+                    // With nowhere listed to start from, the click selects just the one row and starts the next range
+                    selectedPeople.add(person);
+                    selectionAnchor = person;
+                } else {
+                    // The anchor stays, so a second Shift-click stretches the range from the same row
+                    selectedPeople.addAll(listed.subList(Math.min(from, to), Math.max(from, to) + 1));
+                }
+            }
+        }
+    }
+
+    /** Adds people to the selection, for example everyone listed. */
+    void select(Collection<Person> people) {
+        selectedPeople.addAll(people);
+    }
+
+    /** Takes people out of the selection, for example once they have been seated. */
+    void deselect(Collection<Person> people) {
+        people.forEach(selectedPeople::remove);
+        if ((selectionAnchor != null) && !selectedPeople.contains(selectionAnchor)) {
+            selectionAnchor = null;
+        }
+    }
+
+    /** Takes out of the selection everyone who fails a test, such as anyone not a tech on the Techs page. */
+    void keepSelectedOnly(Predicate<Person> test) {
+        deselect(selectedPeople.stream().filter(test.negate()).toList());
+    }
+
+    void clearSelection() {
+        selectedPeople.clear();
+        selectionAnchor = null;
+    }
+
+    // endregion Selection
 
     // region Filters
 

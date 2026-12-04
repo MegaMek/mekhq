@@ -1146,7 +1146,7 @@ public class CompleteMissionDialog extends AbstractButtonDialog {
             try {
                 int width = getWidth();
                 int height = getHeight();
-                Color background = selected ? SURFACE : (hovered ? SURFACE_HIGHLIGHT : SURFACE_DEEP);
+                Color background = selected ? SURFACE_HIGHLIGHT : (hovered ? SURFACE : SURFACE_DEEP);
                 g2.setColor(background);
                 g2.fillRect(0, 0, width, height);
 

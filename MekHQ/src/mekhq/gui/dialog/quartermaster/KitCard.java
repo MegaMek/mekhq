@@ -224,7 +224,7 @@ class KitCard extends JPanel {
             int height = getHeight();
             boolean isSelected = Boolean.TRUE.equals(drawnSelected);
 
-            g2.setColor(isSelected ? SURFACE : (hovered ? SURFACE_HIGHLIGHT : SURFACE_DEEP));
+            g2.setColor(isSelected ? SELECTED_SURFACE : (hovered ? SURFACE : SURFACE_DEEP));
             g2.fillRect(0, 0, width, height);
 
             int bandHeight = scaleForGUI(BAND_HEIGHT);

@@ -1751,7 +1751,7 @@ public class GlossaryConsole extends JDialog {
         public Component getListCellRendererComponent(JList<? extends Row> source, Row row, int rowIndex,
               boolean isSelected, boolean cellHasFocus) {
             int width = Math.max(scaleForGUI(120), source.getWidth() - scaleForGUI(36));
-            label.setBackground(isSelected ? SURFACE_HIGHLIGHT : SURFACE_DEEP);
+            label.setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
             label.setForeground(TEXT);
             label.setFont(hudFont(Font.PLAIN, 0.9f, 0.0f));
             label.setToolTipText(null);
@@ -1770,8 +1770,9 @@ public class GlossaryConsole extends JDialog {
             }
 
             label.setBorder(BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, scaleForGUI(2), 0, 0, isSelected ? ACCENT : SURFACE_DEEP),
-                  BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(12), scaleForGUI(5), scaleForGUI(8))));
+                  BorderFactory.createMatteBorder(0, scaleForGUI(SELECTION_BAR_WIDTH), 0, 0,
+                        isSelected ? ACCENT : SURFACE_DEEP),
+                  BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(11), scaleForGUI(5), scaleForGUI(8))));
             StringBuilder html = new StringBuilder("<html><div style='width:").append(width).append("px'>");
             if (row instanceof EntryRow entryRow) {
                 Item item = entryRow.item();
