@@ -175,6 +175,62 @@ class ContractAutomationTest {
                 verify(dropShip, never()).startMothballing(null, true);
             }
         }
+
+        /**
+         * Regression test: a contract start mothballs the force, then the player plots the route by hand and confirms
+         * the map's mothball prompt. With every unit already mothballed the second run finds nothing to mothball, and
+         * it must not wipe the units the first run is holding for activation on arrival.
+         */
+        @Test
+        void secondRunWithNothingLeftToMothballKeepsPendingUnits() {
+            UUID alreadyMothballedId = UUID.randomUUID();
+
+            PlayerForce force = mock(PlayerForce.class);
+            Formation formation = mock(Formation.class);
+            // Mothballing took the unit out of its formation, so nothing is considered this time.
+            when(formation.getUnits()).thenReturn(new Vector<>());
+            Campaign campaign = campaignWithFormationUnits(force, formation);
+
+            Detachment detachment = spy(new Detachment());
+            LocalHangar hangar = mock(LocalHangar.class);
+            doReturn(hangar).when(detachment).getHangar();
+            when(hangar.getUnits()).thenReturn(List.of());
+            detachment.setAutomatedMothballUnits(List.of(alreadyMothballedId));
+
+            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
+                ContractAutomation.performAutomatedMothballing(campaign, detachment);
+
+                assertIterableEquals(List.of(alreadyMothballedId), detachment.getAutomatedMothballUnits());
+            }
+        }
+
+        @Test
+        void secondRunAddsNewUnitsWithoutDuplicatingPendingOnes() {
+            UUID alreadyMothballedId = UUID.randomUUID();
+            UUID newUnitId = UUID.randomUUID();
+
+            Unit newUnit = mothballableUnit();
+            when(newUnit.getId()).thenReturn(newUnitId);
+
+            PlayerForce force = mock(PlayerForce.class);
+            Formation formation = mock(Formation.class);
+            when(formation.getUnits()).thenReturn(new Vector<>(List.of(newUnitId)));
+            Campaign campaign = campaignWithFormationUnits(force, formation);
+            when(campaign.getUnit(newUnitId)).thenReturn(newUnit);
+
+            Detachment detachment = spy(new Detachment());
+            LocalHangar hangar = mock(LocalHangar.class);
+            doReturn(hangar).when(detachment).getHangar();
+            when(hangar.getUnits()).thenReturn(List.of(newUnit));
+            detachment.setAutomatedMothballUnits(List.of(alreadyMothballedId, newUnitId));
+
+            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
+                ContractAutomation.performAutomatedMothballing(campaign, detachment);
+
+                assertIterableEquals(List.of(alreadyMothballedId, newUnitId), detachment.getAutomatedMothballUnits());
+                verify(newUnit).startMothballing(null, true);
+            }
+        }
     }
 
     /**
@@ -508,6 +564,75 @@ class ContractAutomationTest {
 
                 verify(alreadyActive, never()).startActivating(null, true);
                 assertTrue(detachment.getAutomatedMothballUnits().isEmpty());
+            }
+        }
+    }
+
+    /**
+     * Tests {@link ContractAutomation#performActivationAfterCancelledTrip}, which brings back units mothballed for a
+     * trip that was cancelled before the force left its world.
+     */
+    @Nested
+    class CancelledTrip {
+        private record Fixture(Campaign campaign, Detachment detachment, Unit unit, UUID unitId) {}
+
+        private static Fixture fixture(boolean isOnPlanet) {
+            UUID unitId = UUID.randomUUID();
+            Unit unit = mock(Unit.class);
+            when(unit.isMothballed()).thenReturn(true);
+
+            Campaign campaign = mock(Campaign.class);
+            when(campaign.getUnit(unitId)).thenReturn(unit);
+
+            PlayerForce playerForce = mock(PlayerForce.class);
+            when(campaign.getPlayerForce()).thenReturn(playerForce);
+            ForceHumanResources forceHumanResources = mock(ForceHumanResources.class);
+            when(playerForce.getHumanResources()).thenReturn(forceHumanResources);
+
+            AbstractLocation currentLocation = mock(AbstractLocation.class);
+            when(currentLocation.isOnPlanet()).thenReturn(isOnPlanet);
+
+            Detachment detachment = spy(new Detachment());
+            doReturn(currentLocation).when(detachment).getCurrentLocation();
+            detachment.setAutomatedMothballUnits(List.of(unitId));
+
+            return new Fixture(campaign, detachment, unit, unitId);
+        }
+
+        @Test
+        void activatesPendingUnitsWhenStillOnPlanet() {
+            Fixture fixture = fixture(true);
+
+            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
+                ContractAutomation.performActivationAfterCancelledTrip(fixture.campaign(), fixture.detachment());
+
+                verify(fixture.unit()).startActivating(null, true);
+                assertTrue(fixture.detachment().getAutomatedMothballUnits().isEmpty());
+            }
+        }
+
+        @Test
+        void keepsPendingUnitsMothballedWhenInSpace() {
+            Fixture fixture = fixture(false);
+
+            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
+                ContractAutomation.performActivationAfterCancelledTrip(fixture.campaign(), fixture.detachment());
+
+                verify(fixture.unit(), never()).startActivating(null, true);
+                assertIterableEquals(List.of(fixture.unitId()), fixture.detachment().getAutomatedMothballUnits());
+            }
+        }
+
+        @Test
+        void doesNothingWithoutALocation() {
+            Fixture fixture = fixture(true);
+            doReturn(null).when(fixture.detachment()).getCurrentLocation();
+
+            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
+                ContractAutomation.performActivationAfterCancelledTrip(fixture.campaign(), fixture.detachment());
+
+                verify(fixture.unit(), never()).startActivating(null, true);
+                assertIterableEquals(List.of(fixture.unitId()), fixture.detachment().getAutomatedMothballUnits());
             }
         }
     }
