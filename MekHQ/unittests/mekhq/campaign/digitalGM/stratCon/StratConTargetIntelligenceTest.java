@@ -40,10 +40,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -62,7 +64,12 @@ import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterest
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterestRules;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConScheduledPointOfInterest;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConTargetIntelligenceBehavior;
+import mekhq.campaign.finances.Finances;
+import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.enums.TransactionType;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
@@ -74,7 +81,8 @@ import org.junit.jupiter.api.Test;
 /**
  * Tests for target intelligence on Objective Raid contracts: which intelligence leads to a facility (settled at
  * contract start, one per point of scale at most), the intelligence never being an objective itself while the facility
- * it turns up is, the facility spawning, and ordinary intelligence proving worthless.
+ * it turns up is, the facility spawning, the combat bonus paid once when its objective is met, and ordinary
+ * intelligence proving worthless.
  *
  * @author Illiani
  * @since 0.51.01
@@ -84,6 +92,7 @@ class StratConTargetIntelligenceTest {
     private static final LocalDate TODAY = LocalDate.of(3151, 1, 1);
     private static final StratConCoords INTEL_COORDS = new StratConCoords(0, 0);
     private static final int FORMATION_ID = 7;
+    private static final Money COMBAT_PAY = Money.of(25000);
 
     private StratConTrackState track;
     private StratConCampaignState campaignState;
@@ -141,6 +150,22 @@ class StratConTargetIntelligenceTest {
         when(campaign.getCampaignOptions()).thenReturn(options);
         when(campaign.getLocalDate()).thenReturn(TODAY);
         when(campaign.getActiveContracts()).thenReturn(List.of(contract));
+        return campaign;
+    }
+
+    /**
+     * @return a campaign that can be paid, for a contract that carries combat pay
+     */
+    private Campaign payingCampaign() {
+        when(contract.getContractFinanceData()).thenReturn(new ContractFinanceData(Money.zero(),
+              Money.zero(),
+              COMBAT_PAY));
+
+        Campaign campaign = campaign();
+        PlayerForce playerForce = mock(PlayerForce.class);
+        Finances finances = mock(Finances.class);
+        when(playerForce.getFinances()).thenReturn(finances);
+        when(campaign.getPlayerForce()).thenReturn(playerForce);
         return campaign;
     }
 
@@ -238,6 +263,103 @@ class StratConTargetIntelligenceTest {
 
         track.removeFacility(coords);
         assertTrue(objective.isObjectiveCompleted(track), "met once the facility is destroyed");
+    }
+
+    // The combat bonus for meeting its objective
+
+    @Test
+    void aSpawnedFacilitysObjectivePaysTheCombatBonusOnCompletion() {
+        StratConCoords coords = StratConContractInitializer.spawnObjectiveFacility(track, contract, campaign());
+
+        assertNotNull(coords);
+        StratConStrategicObjective objective = track.getObjectivesByCoords().get(coords);
+        assertTrue(objective.isCombatBonusOnCompletion());
+        assertFalse(objective.isCombatBonusPaid());
+    }
+
+    @Test
+    void aSpawnedFacilityStillStandingPaysNothing() {
+        Campaign campaign = payingCampaign();
+        StratConCoords coords = StratConContractInitializer.spawnObjectiveFacility(track, contract, campaign);
+
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+
+        verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        assertFalse(track.getObjectivesByCoords().get(coords).isCombatBonusPaid());
+    }
+
+    @Test
+    void destroyingASpawnedFacilityPaysTheCombatBonusOnce() {
+        Campaign campaign = payingCampaign();
+        StratConCoords coords = StratConContractInitializer.spawnObjectiveFacility(track, contract, campaign);
+        StratConStrategicObjective objective = track.getObjectivesByCoords().get(coords);
+
+        track.removeFacility(coords);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+
+        verify(campaign.getPlayerForce().getFinances(), times(1)).credit(eq(TransactionType.CONTRACT_PAYMENT),
+              eq(TODAY),
+              eq(COMBAT_PAY),
+              anyString());
+        assertTrue(objective.isCombatBonusPaid());
+    }
+
+    @Test
+    void takingASpawnedFacilityPaysTheCombatBonus() {
+        Campaign campaign = payingCampaign();
+        StratConCoords coords = StratConContractInitializer.spawnObjectiveFacility(track, contract, campaign);
+
+        track.getFacility(coords).setOwner(ForceAlignment.Allied);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+
+        verify(campaign.getPlayerForce().getFinances(), times(1)).credit(eq(TransactionType.CONTRACT_PAYMENT),
+              eq(TODAY),
+              eq(COMBAT_PAY),
+              anyString());
+    }
+
+    @Test
+    void aSpawnedFacilityRetakenAndTakenAgainPaysNothingMore() {
+        Campaign campaign = payingCampaign();
+        StratConCoords coords = StratConContractInitializer.spawnObjectiveFacility(track, contract, campaign);
+        StratConFacility facility = track.getFacility(coords);
+
+        facility.setOwner(ForceAlignment.Player);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+        facility.setOwner(ForceAlignment.Opposing);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+        facility.setOwner(ForceAlignment.Player);
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+
+        verify(campaign.getPlayerForce().getFinances(), times(1)).credit(any(), any(), any(), anyString());
+    }
+
+    @Test
+    void aFacilityObjectiveNotMarkedToPayPaysNothingWhenMet() {
+        Campaign campaign = payingCampaign();
+        StratConCoords coords = new StratConCoords(2, 2);
+        StratConStrategicObjective objective = new StratConStrategicObjective();
+        objective.setObjectiveCoords(coords);
+        objective.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+        track.addStrategicObjective(objective);
+
+        // No facility on the hex, so the objective is met
+        assertTrue(objective.isObjectiveCompleted(track));
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, coords);
+
+        verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        assertFalse(objective.isCombatBonusPaid());
+    }
+
+    @Test
+    void aHexWithNoObjectivePaysNothing() {
+        Campaign campaign = payingCampaign();
+
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, new StratConCoords(4, 4));
+        StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, null);
+
+        verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
     }
 
     // Following it up
