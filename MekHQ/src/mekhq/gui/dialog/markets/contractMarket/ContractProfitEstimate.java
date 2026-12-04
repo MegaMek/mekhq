@@ -117,12 +117,14 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
      * @param campaign            the campaign
      * @param contract            the offer to estimate
      * @param mothballOnDeparture whether eligible units will be mothballed for the journey out
+     * @param isUsedStratCon      whether the contract will be played with StratCon; without it, the combat bonus is
+     *                            projected from the combat bonus scenarios the player declared
      *
      * @author Illiani
      * @since 0.51.01
      */
     public static ContractProfitEstimate estimate(Campaign campaign, AbstractContract contract,
-          boolean mothballOnDeparture) {
+          boolean mothballOnDeparture, boolean isUsedStratCon) {
         PlayerForce playerForce = campaign.getPlayerForce();
         Detachment detachment = playerForce.getForceDetachment();
         FactionStandings factionStandings = playerForce.getFactionStandings();
@@ -193,7 +195,8 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
         Money straightSupport = getStraightSupport(campaign, contract, monthlyOverhead, months);
         Money estimatedNet = guaranteedIncome.plus(straightSupport).minus(operatingCosts);
 
-        StratConCombatBonusProjection combatBonus = StratConCombatBonusProjection.project(campaign, contract);
+        StratConCombatBonusProjection combatBonus = StratConCombatBonusProjection.project(campaign, contract,
+              isUsedStratCon);
         Money potentialCombatPay = contract.getContractFinanceData().combatPay()
                                          .multipliedBy(combatBonus.bonusCount());
 

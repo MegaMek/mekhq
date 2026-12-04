@@ -74,6 +74,7 @@ import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
+import mekhq.campaign.digitalGM.stratCon.StratConCombatBonusProjection;
 import mekhq.campaign.digitalGM.stratCon.StratConScenarioTempo;
 import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.finances.Money;
@@ -270,6 +271,8 @@ public class ContractEditorDialog extends JDialog {
     private JCheckBox transportPayAutomatic;
     private JSpinner combatPaySpinner;
     private JCheckBox combatPayAutomatic;
+    private JSpinner combatBonusScenariosSpinner;
+    private JCheckBox combatBonusScenariosAutomatic;
 
     // Intel obfuscation (hidden from the player in the market; always GM-editable, never auto-applied here)
     private JCheckBox obfuscateAlliedCommandCheckbox;
@@ -972,6 +975,18 @@ public class ContractEditorDialog extends JDialog {
               withAutomatic(combatPaySpinner, combatPayAutomatic), null,
               () -> List.of(combatPaySpinner.getValue(), combatPayAutomatic.isSelected()), combatPaySpinner,
               combatPayAutomatic));
+
+        // Only read when the contract is played without StratCon, where nothing else lays out its combat bonuses. An
+        // undeclared contract opens on "Automatic", showing the count its combat pay was spread across.
+        combatBonusScenariosSpinner = intSpinner(
+              StratConCombatBonusProjection.getCombatBonusScenariosWithoutStratCon(campaign.getCampaignOptions(),
+                    contract), 0);
+        combatBonusScenariosAutomatic = financeAutomatic(combatBonusScenariosSpinner,
+              !contract.isCombatBonusScenariosDeclared());
+        grid.add(trackedRow("edit.contractMarket.field.combatBonusScenarios",
+              withAutomatic(combatBonusScenariosSpinner, combatBonusScenariosAutomatic), null,
+              () -> List.of(combatBonusScenariosSpinner.getValue(), combatBonusScenariosAutomatic.isSelected()),
+              combatBonusScenariosSpinner, combatBonusScenariosAutomatic));
         section.add(leftAligned(grid.panel));
         linkPayToTerm(payRateTrack, monthlyPaySpinner, monthlyPayAutomatic,
               ChaosContractStepsTable::getBasePayMultiplier);
@@ -1826,6 +1841,10 @@ public class ContractEditorDialog extends JDialog {
               AbstractContractGeneration.determineCombatPay(campaign, contract), contract)
                                      : EditorHud.moneyValue(combatPaySpinner);
         contract.setContractFinanceData(new ContractFinanceData(transportPay, monthlyPayValue, combatPayValue));
+        // "Automatic" leaves the count undeclared, so it keeps following the contract's Scale and length
+        contract.setDeclaredCombatBonusScenarios(combatBonusScenariosAutomatic.isSelected()
+                                                       ? AbstractContract.UNDECLARED_COMBAT_BONUS_SCENARIOS
+                                                       : intValue(combatBonusScenariosSpinner));
         // The salvage taper follows the contract's (possibly edited) Scale
         contract.setSalvageTaperMultiplier(AbstractContractDeterminationPay.forCampaign(campaign)
                                                  .getSalvageTaperMultiplier(campaign, contract));

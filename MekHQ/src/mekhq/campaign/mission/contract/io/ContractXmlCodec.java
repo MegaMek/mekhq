@@ -117,6 +117,10 @@ public final class ContractXmlCodec {
             MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "salvageTaperMultiplier",
                   contract.getSalvageTaperMultiplier());
         }
+        if (contract.isCombatBonusScenariosDeclared()) {
+            MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "declaredCombatBonusScenarios",
+                  contract.getDeclaredCombatBonusScenarios());
+        }
         MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "requiredVictoryPoints",
               contract.getRequiredVictoryPoints());
         MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "trackCount", contract.getTrackCount());
@@ -446,6 +450,9 @@ public final class ContractXmlCodec {
               (contract, node, campaign, version) -> contract.setScale(MathUtility.parseDouble(text(node), 0.0)));
         readers.put("salvageTaperMultiplier", (contract, node, campaign, version) ->
               contract.setSalvageTaperMultiplier(MathUtility.parseDouble(text(node), 1.0)));
+        readers.put("declaredCombatBonusScenarios", (contract, node, campaign, version) ->
+              contract.setDeclaredCombatBonusScenarios(MathUtility.parseInt(text(node),
+                    AbstractContract.UNDECLARED_COMBAT_BONUS_SCENARIOS)));
         readers.put("requiredVictoryPoints",
               (contract, node, campaign, version) -> contract.setRequiredVictoryPoints(parseInt(node)));
         readers.put("trackCount", (contract, node, campaign, version) -> contract.setTrackCount(parseInt(node)));

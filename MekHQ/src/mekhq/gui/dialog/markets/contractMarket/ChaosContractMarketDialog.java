@@ -347,6 +347,12 @@ public class ChaosContractMarketDialog extends JDialog implements ContractMarket
         if (campaign.getCampaignOptions().isUseStratCon()) {
             options.add(Box.createHorizontalStrut(scaleForGUI(14)));
             options.add(useStratConCheckbox);
+            // A contract played without StratCon projects its combat bonus from the scenarios the player declares, so
+            // the estimates follow this choice too.
+            useStratConCheckbox.addItemListener(event -> {
+                estimates.clear();
+                refresh(true);
+            });
         }
 
         selectedLabel = Hud.hint("");
@@ -621,12 +627,13 @@ public class ChaosContractMarketDialog extends JDialog implements ContractMarket
 
     /**
      * Returns the offer's profit estimate, computed once and kept until the offer's terms or the mothball on departure
-     * choice change. Estimating plots the jump path to the target, so it is too slow to repeat every time a row or cell
+     * or StratCon choices change. Estimating plots the jump path to the target, so it is too slow to repeat every time a row or cell
      * is drawn.
      */
     ContractProfitEstimate estimate(AbstractContract contract) {
         return estimates.computeIfAbsent(contract.getId(),
-              id -> ContractProfitEstimate.estimate(campaign, contract, isMothballOnDepartureSelected()));
+              id -> ContractProfitEstimate.estimate(campaign, contract, isMothballOnDepartureSelected(),
+                    isUseStratConSelected()));
     }
 
     /**
