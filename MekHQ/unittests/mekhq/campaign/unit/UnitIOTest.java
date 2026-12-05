@@ -35,7 +35,6 @@ package mekhq.campaign.unit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -53,25 +52,19 @@ import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
-import megamek.Version;
 import megamek.common.equipment.EquipmentType;
-import megamek.common.loaders.MekSummary;
-import megamek.common.loaders.MekSummaryCache;
-import megamek.common.units.BipedMek;
 import megamek.common.units.Crew;
 import megamek.common.units.Entity;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
-import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import testUtilities.MHQTestUtilities;
 
@@ -493,236 +486,6 @@ public class UnitIOTest {
                 assertTrue(count >= 1 && count <= 8,
                       String.format("Count for role %s should be between 1 and 8", role));
             }
-        }
-    }
-
-    /**
-     * Nested test class for temp crew deserialization from XML. Tests
-     * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-     */
-    @Nested
-    @Disabled // TODO: Fix test / Entity mocking
-    public class GenerateInstanceFromXMLTests {
-
-        private Campaign mockCampaign;
-        private Entity mockEntity;
-
-        @BeforeAll
-        public static void setupAll() {
-            EquipmentType.initializeTypes();
-        }
-
-        @BeforeEach
-        public void setup() throws Exception {
-            mockCampaign = spy(MHQTestUtilities.getTestCampaign());
-
-            // Enable blob crew for all roles
-            mekhq.campaign.ForceHumanResources spyHumanResources = spy(mockCampaign.getPlayerForce()
-                                                                             .getHumanResources());
-            mockCampaign.getPlayerForce().setHumanResources(spyHumanResources);
-            doReturn(true).when(spyHumanResources)
-                  .isBlobCrewEnabled(any(mekhq.campaign.personnel.enums.PersonnelRole.class),
-                        any(mekhq.campaign.campaignOptions.CampaignOptions.class));
-
-            // Mock getEntities() for XML operations
-            doReturn(new Vector<>()).when(mockCampaign).getEntities();
-
-            // Use a real Entity instead of mock for proper serialization/deserialization
-            MekSummary mekSummary = MekSummaryCache.getInstance()
-                                          .getMek("Atlas AS7-D");
-            if (mekSummary != null) {
-                mockEntity = mekSummary.loadEntity();
-            } else {
-                // Fallback: create a simple Mek if Atlas not found
-                mockEntity = new BipedMek();
-            }
-            mockEntity.setGame(mockCampaign.getGame());
-        }
-
-        /**
-         * Provides all temp crew roles for parameterized tests.
-         */
-        private static Stream<PersonnelRole> getTempCrewRoles() {
-            return Stream.of(
-                  PersonnelRole.SOLDIER,
-                  PersonnelRole.BATTLE_ARMOUR,
-                  PersonnelRole.VEHICLE_CREW_GROUND,
-                  PersonnelRole.VEHICLE_CREW_VTOL,
-                  PersonnelRole.VEHICLE_CREW_NAVAL,
-                  PersonnelRole.VESSEL_PILOT,
-                  PersonnelRole.VESSEL_GUNNER,
-                  PersonnelRole.VESSEL_CREW
-            );
-        }
-
-        /**
-         * Helper method to serialize a unit to XML, then deserialize it back.
-         */
-        private Unit serializeAndDeserialize(Unit originalUnit) throws Exception {
-            // Ensure the unit has an ID for serialization
-            if (originalUnit.getId() == null) {
-                originalUnit.setId(java.util.UUID.randomUUID());
-            }
-
-            // Serialize to XML
-            StringWriter stringWriter = new StringWriter();
-            PrintWriter printWriter = new PrintWriter(stringWriter);
-            originalUnit.writeToXML(printWriter, 0);
-            printWriter.flush();
-            String xmlString = stringWriter.toString();
-
-            // Parse XML into Document
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            DocumentBuilder builder = factory.newDocumentBuilder();
-            Document doc = builder.parse(new java.io.ByteArrayInputStream(
-                  xmlString.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
-
-            // Get the unit element
-            Element unitElement = doc.getDocumentElement();
-            assertEquals("unit", unitElement.getNodeName(), "Root element should be 'unit'");
-
-            // Deserialize using generateInstanceFromXML
-            return Unit.generateInstanceFromXML(unitElement, new Version(), mockCampaign);
-        }
-
-        /**
-         * Tests that unit with no temp crew deserializes correctly without tempCrewMap. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-         */
-        @Test
-        void testNoTempCrewDeserialization() throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            // Verify all temp crew roles are 0
-            assertEquals(0, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.SOLDIER));
-            assertEquals(0, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.BATTLE_ARMOUR));
-            assertEquals(0, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_CREW));
-        }
-
-        /**
-         * Tests that a single temp crew role deserializes correctly. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)} for each PersonnelRole.
-         *
-         * @param role the personnel role to test
-         */
-        @ParameterizedTest
-        @MethodSource("getTempCrewRoles")
-        void testSingleTempCrewRoleDeserialization(PersonnelRole role) throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-            int expectedCount = 3;
-            originalUnit.setTempCrew(role, expectedCount);
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            assertEquals(expectedCount, deserializedUnit.getTempCrewByPersonnelRole(role),
-                  String.format("Count for %s should be %d", role, expectedCount));
-        }
-
-        /**
-         * Tests that multiple temp crew roles deserialize correctly. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-         */
-        @Test
-        void testMultipleTempCrewRolesDeserialization() throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-            originalUnit.setTempCrew(PersonnelRole.SOLDIER, 5);
-            originalUnit.setTempCrew(PersonnelRole.VEHICLE_CREW_GROUND, 3);
-            originalUnit.setTempCrew(PersonnelRole.VESSEL_CREW, 10);
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            assertEquals(5, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.SOLDIER),
-                  "SOLDIER count should be 5");
-            assertEquals(3, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VEHICLE_CREW_GROUND),
-                  "VEHICLE_CREW_GROUND count should be 3");
-            assertEquals(10, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_CREW),
-                  "VESSEL_CREW count should be 10");
-        }
-
-        /**
-         * Tests that large temp crew counts deserialize correctly. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-         */
-        @Test
-        void testLargeTempCrewCountDeserialization() throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-            int largeCount = 1000;
-            originalUnit.setTempCrew(PersonnelRole.VESSEL_CREW, largeCount);
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            assertEquals(largeCount, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_CREW),
-                  "Large count should be deserialized correctly");
-        }
-
-        /**
-         * Tests that all supported temp crew roles deserialize correctly together. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-         */
-        @Test
-        void testAllTempCrewRolesDeserialization() throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-            originalUnit.setTempCrew(PersonnelRole.SOLDIER, 1);
-            originalUnit.setTempCrew(PersonnelRole.BATTLE_ARMOUR, 2);
-            originalUnit.setTempCrew(PersonnelRole.VEHICLE_CREW_GROUND, 3);
-            originalUnit.setTempCrew(PersonnelRole.VEHICLE_CREW_VTOL, 4);
-            originalUnit.setTempCrew(PersonnelRole.VEHICLE_CREW_NAVAL, 5);
-            originalUnit.setTempCrew(PersonnelRole.VESSEL_PILOT, 6);
-            originalUnit.setTempCrew(PersonnelRole.VESSEL_GUNNER, 7);
-            originalUnit.setTempCrew(PersonnelRole.VESSEL_CREW, 8);
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            assertEquals(1, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.SOLDIER));
-            assertEquals(2, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.BATTLE_ARMOUR));
-            assertEquals(3, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VEHICLE_CREW_GROUND));
-            assertEquals(4, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VEHICLE_CREW_VTOL));
-            assertEquals(5, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VEHICLE_CREW_NAVAL));
-            assertEquals(6, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_PILOT));
-            assertEquals(7, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_GUNNER));
-            assertEquals(8, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.VESSEL_CREW));
-        }
-
-        /**
-         * Tests that zero count temp crew is not deserialized. Verifies
-         * {@link Unit#generateInstanceFromXML(Node, Version, Campaign)}.
-         */
-        @Test
-        void testZeroTempCrewNotDeserialized() throws Exception {
-            // Arrange
-            Unit originalUnit = new Unit(mockEntity, mockCampaign);
-            originalUnit.setTempCrew(PersonnelRole.SOLDIER, 5);
-            originalUnit.setTempCrew(PersonnelRole.SOLDIER, 0); // Remove it
-
-            // Act
-            Unit deserializedUnit = serializeAndDeserialize(originalUnit);
-
-            // Assert
-            assertNotNull(deserializedUnit, "Deserialized unit should not be null");
-            assertEquals(0, deserializedUnit.getTempCrewByPersonnelRole(PersonnelRole.SOLDIER),
-                  "SOLDIER count should be 0 after removal");
         }
     }
 }

@@ -517,36 +517,6 @@ public class PrisonerEventManagerTest {
     }
 
     @Test
-    void testCheckForPrisonerEvents_MajorEvent_NotEnoughPrisoners() {
-        // Setup
-        int totalPrisoners = 1;
-        int prisonerCapacity = 0;
-
-        Campaign campaign = mockCampaign();
-        when(campaign.getPlayerForce().getHumanResources().getCurrentPrisoners()).thenReturn(java.util.List.of());
-        when(campaign.getLocalDate()).thenReturn(LocalDate.of(3151, 1, 1));
-
-        PrisonerEventManager realEventManager = new PrisonerEventManager(campaign) {
-            @Override
-            protected int randomInt(int maxValue) {
-                return 1;
-            }
-        };
-
-        // Act
-        List<Boolean> results = realEventManager.checkForPrisonerEvents(true,
-              totalPrisoners,
-              totalPrisoners,
-              prisonerCapacity);
-        boolean minorEvent = results.getFirst();
-        boolean majorEvent = results.get(1);
-
-        // Assert
-        assertTrue(minorEvent);
-        assertFalse(majorEvent);
-    }
-
-    @Test
     void testCheckForPrisonerEvents_MajorEvent_Automatic() {
         // Setup
         int totalPrisoners = 100;

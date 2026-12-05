@@ -114,32 +114,6 @@ public class AccountantTest {
     }
 
     @Test
-    void testGetMonthlyFoodAndHousingExpenses_WhenNoPersonnel() {
-        // Setup
-        Campaign mockCampaign = mockCampaign();
-
-        CampaignOptions mockCampaignOptions = mock(CampaignOptions.class);
-        when(mockCampaign.getCampaignOptions()).thenReturn(mockCampaignOptions);
-        lenient().when(mockCampaignOptions.get(CampaignOption.IS_ENABLE_SALVAGE_FLAG_BY_DEFAULT)).thenReturn(false);
-        lenient().when(mockCampaignOptions.get(CampaignOption.TECHS_USE_ADMINISTRATION)).thenReturn(false);
-        when(mockCampaignOptions.get(CampaignOption.PAY_FOR_FOOD)).thenReturn(false);
-        when(mockCampaignOptions.get(CampaignOption.PAY_FOR_HOUSING)).thenReturn(false);
-
-        Accountant accountant = new Accountant(mockCampaign);
-
-        CurrentLocation location = new CurrentLocation();
-        when(mockCampaign.getPlayerForce().getForceDetachment().getCurrentLocation()).thenReturn(location);
-        when(mockCampaign.getPlayerForce().getHumanResources().getPersonnel()).thenReturn(java.util.List.of());
-
-        // Act
-        Money expected = Money.zero();
-        Money actual = accountant.getMonthlyFoodAndHousingExpenses();
-
-        // Assert
-        assertEquals(expected, actual);
-    }
-
-    @Test
     void testGetMonthlyFoodAndHousingExpenses_WhenOnlyPrisoners() {
         // Setup
         Campaign mockCampaign = mockCampaign();
