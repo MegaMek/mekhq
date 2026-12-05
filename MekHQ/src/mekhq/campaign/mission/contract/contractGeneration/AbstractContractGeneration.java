@@ -61,6 +61,7 @@ import mekhq.campaign.location.ILocation;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosContract;
 import mekhq.campaign.mission.contract.contractData.*;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.PlayerForceStrength;
 import mekhq.campaign.mission.contract.utilities.ContractCharacteristics;
 import mekhq.campaign.mission.contract.utilities.MHQMorale;
 import mekhq.campaign.mission.contract.utilities.NegotiationStepMath.Term;
@@ -95,6 +96,9 @@ public abstract class AbstractContractGeneration {
      */
     private static final int COMSTAR_WOB_FALSE_FLAG_ODDS = 2;
 
+    /** The player's force, measured once for a batch of offers; {@code null} to measure it for each contract. */
+    private @Nullable PlayerForceStrength playerForceStrength;
+
     /**
      * Returns the contract generator appropriate to the search type. Each search type has its own concrete generator,
      * mirroring {@link AbstractContractDeterminationEmployer#forSearchType}: the shared generation skeleton lives here,
@@ -120,6 +124,25 @@ public abstract class AbstractContractGeneration {
      * @since 0.51.01
      */
     protected abstract ContractSearchType getSearchType();
+
+    /**
+     * Rates the contracts this generator creates against an already measured player force, instead of measuring the
+     * force again for each one. Measuring the force is the costly part of the difficulty rating, and it is the same
+     * for every offer generated in one go.
+     *
+     * @param playerForceStrength the player's force, as
+     *                            {@link ChaosContractDeterminationDifficulty#measurePlayerForce} returns it;
+     *                            {@code null} to measure it for each contract
+     *
+     * @return this generator, for chaining
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public AbstractContractGeneration withPlayerForceStrength(@Nullable PlayerForceStrength playerForceStrength) {
+        this.playerForceStrength = playerForceStrength;
+        return this;
+    }
 
     public @Nullable AbstractContract createContract(Campaign campaign, CampaignOptions campaignOptions,
           LocalDate currentDate, Detachment detachment, int contractGenerationModifier,
@@ -219,7 +242,8 @@ public abstract class AbstractContractGeneration {
 
         // Step 10: Difficulty estimate (cached; enemy force and skill are finalized by this point)
         contract.setCachedContractDifficulty(
-              ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract));
+              ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract,
+                    playerForceStrength));
 
         // Step 11: Return the Contract
         return contract;

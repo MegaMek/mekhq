@@ -40,6 +40,7 @@ import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.PlayerForceStrength;
 import mekhq.campaign.mission.contract.contractGeneration.ContractSearchType;
 import mekhq.campaign.mission.contract.io.ContractExchange.ImportResult;
 import mekhq.campaign.mission.contract.io.ContractExchange.ImportedOffer;
@@ -93,11 +94,17 @@ record ContractImportPlan(List<Placement> placements, List<SkippedOffer> skipped
           ContractSearchType boardOnScreen) {
         List<Placement> placements = new ArrayList<>();
         List<SkippedOffer> skipped = new ArrayList<>(result.skipped());
+        // Every offer is rated against the same force, so it is measured once - the costly part of the rating.
+        PlayerForceStrength playerForceStrength = null;
         for (ImportedOffer offer : result.imported()) {
             AbstractContract contract = offer.contract();
             try {
+                if (playerForceStrength == null) {
+                    playerForceStrength = ChaosContractDeterminationDifficulty.measurePlayerForce(campaign);
+                }
                 contract.setCachedContractDifficulty(
-                      ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract));
+                      ChaosContractDeterminationDifficulty.calculateContractDifficulty(campaign, contract,
+                            playerForceStrength));
             } catch (Exception ex) {
                 LOGGER.error(ex, "Unable to rate imported contract offer '{}'", contract.getName());
                 skipped.add(new SkippedOffer(contract.getName(), SkipReason.UNREADABLE));
