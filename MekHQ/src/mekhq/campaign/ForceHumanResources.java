@@ -442,10 +442,8 @@ public class ForceHumanResources {
 
     /**
      * Gives the AsTechs a fresh day: no time has been spent yet at any place.
-     *
-     * @param campaign the campaign, which decides who is with the main force
      */
-    public void resetAsTechMinutes(Campaign campaign) {
+    public void resetAsTechMinutes() {
         mainForceAsTechTime.minutes = 0;
         mainForceAsTechTime.overtime = 0;
         savedAsTechPoolMinutes = null;

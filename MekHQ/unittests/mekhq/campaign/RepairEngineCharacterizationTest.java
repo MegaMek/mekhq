@@ -334,7 +334,7 @@ class RepairEngineCharacterizationTest {
     void carriedOverJobIsFinishedByTheNewDayPass() {
         MekActuator actuator = actuatorCarriedOverAfterThirtyMinutes();
         tech.resetMinutesLeft(false);
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign);
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         FixedDieRolls.everyDieShows(3);
         LocationNewDayUtil.processAllLocationUnits(campaign);

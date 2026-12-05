@@ -521,7 +521,7 @@ public class Campaign implements ITechManager {
 
         // Secondary initialization from passed / derived values
         news = new News(getGameYear(), id.getLeastSignificantBits());
-        getPlayerForce().getHumanResources().resetAsTechMinutes(this);
+        getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         // These classes require a Campaign reference to operate/initialize
         currencyManager.setCampaign(this);
