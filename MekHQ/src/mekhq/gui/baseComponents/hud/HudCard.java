@@ -33,9 +33,8 @@
 package mekhq.gui.baseComponents.hud;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
-import static mekhq.gui.baseComponents.hud.HudStyle.ACCENT;
 import static mekhq.gui.baseComponents.hud.HudStyle.DIVIDER;
-import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE;
+import static mekhq.gui.baseComponents.hud.HudStyle.SELECTED_SURFACE;
 import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE_DEEP;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT_FAINT;
@@ -60,8 +59,8 @@ import jakarta.annotation.Nullable;
 
 /**
  * A board card in the style of the StratCon deployment wizard: a leading status ring, a bold name followed by a muted
- * role and small coloured tags, a muted sub-line, and an optional figure on the right. A selected card is raised to
- * the surface colour with an accent bar on its left.
+ * role and small coloured tags, a muted sub-line, and an optional figure on the right. A selected card is lit with
+ * the selected surface colour and an accent bar on its left.
  *
  * <p>A card is meant to be reused as a list cell renderer: configure it with {@link #show} for each row. A
  * {@link #sectionHeader(String) section header} renders the divider rows that caption groups of cards.</p>
@@ -217,13 +216,8 @@ public class HudCard extends JPanel {
         figureUnitLabel.setText((figureUnit == null) ? "" : figureUnit);
 
         setOpaque(true);
-        setBackground(isSelected ? SURFACE : SURFACE_DEEP);
-        setBorder(BorderFactory.createCompoundBorder(
-              BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-              BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                    BorderFactory.createEmptyBorder(scaleForGUI(8), scaleForGUI(isSelected ? 7 : 10), scaleForGUI(8),
-                          scaleForGUI(10)))));
+        setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
+        setBorder(Hud.selectableRowBorder(isSelected, 8, 7, 10));
         return this;
     }
 

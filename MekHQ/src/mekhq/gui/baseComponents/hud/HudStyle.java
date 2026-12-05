@@ -56,6 +56,13 @@ public final class HudStyle {
     public static final Color SURFACE = new Color(15, 30, 43);
     public static final Color SURFACE_DEEP = new Color(7, 16, 27);
     public static final Color SURFACE_HIGHLIGHT = new Color(18, 45, 56);
+    /**
+     * The background of the selected row or card in a list. A hovered row is drawn no brighter than {@link #SURFACE},
+     * so the selection always reads stronger than the pointer.
+     */
+    public static final Color SELECTED_SURFACE = SURFACE_HIGHLIGHT;
+    /** How wide, before GUI scaling, the accent bar down the left edge of a selected row is. */
+    public static final int SELECTION_BAR_WIDTH = 3;
     public static final Color BORDER = new Color(35, 66, 82);
     public static final Color BORDER_CYAN = new Color(65, 210, 224, 107);
     public static final Color DIVIDER = new Color(65, 210, 224, 40);

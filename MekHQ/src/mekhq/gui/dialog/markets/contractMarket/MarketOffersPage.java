@@ -428,12 +428,7 @@ final class MarketOffersPage {
 
         /** The row's divider beneath, and for the selected row the accent bar down its left edge. */
         private static Border rowBorder(boolean isSelected) {
-            return BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-                  BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                        BorderFactory.createEmptyBorder(scaleForGUI(8), scaleForGUI(isSelected ? 7 : 10),
-                              scaleForGUI(8), scaleForGUI(10))));
+            return Hud.selectableRowBorder(isSelected, 8, 7, 10);
         }
 
         /** Drops every prepared text, so offers no longer on the board are not kept. */
@@ -475,7 +470,7 @@ final class MarketOffersPage {
             figure.setForeground(profit.isNegative() ? DANGER : READY);
 
             setOpaque(true);
-            setBackground(isSelected ? SURFACE : SURFACE_DEEP);
+            setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
             setBorder(isSelected ? selectedBorder : plainBorder);
             // The row's tooltip is answered by the list itself, without drawing the row.
             return this;

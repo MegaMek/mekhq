@@ -46,6 +46,7 @@ import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
@@ -77,12 +78,13 @@ import mekhq.gui.dialog.crewAssignment.CrewAssignmentData.UnitEntry;
  * The right-hand panel of the {@link CrewAssignmentDialog}'s Assign and Techs pages: one card per unit, beside the list
  * of people. On the Assign page a card lists the unit's tech and every seat; on the Techs page, only its tech.
  *
- * <p>One person and one unit can be selected at a time. Selecting a unit assigns nothing: it highlights the card,
- * which then shows its whole crew and extra actions, and sets the unit the Familiarity filter measures against. Each
- * seat and tech slot has its own button, which assigns the person selected in the list to that slot on that unit, so
- * the player always chooses who goes where. Where they cannot take a slot, the card says why. Everyone aboard has a
- * mark that takes them out again, and a full seat offers to replace whoever holds it. Above the cards are the unit
- * search and filters, and the actions that work on every unit shown at once: auto-fill and temporary crew.</p>
+ * <p>Several people, and one unit, can be selected at a time. Selecting a unit assigns nothing: it highlights the
+ * card, which then shows its whole crew and extra actions, and sets the unit the Familiarity filter measures against.
+ * Each seat and tech slot has its own button, which assigns the person selected in the list to that slot on that unit,
+ * or with several people selected, seats as many of them as fit, so the player always chooses who goes where. Where
+ * they cannot take a slot, the card says why. Everyone aboard has a mark that takes them out again, and a full seat
+ * offers to replace whoever holds it. Above the cards are the unit search and filters, and the actions that work on
+ * every unit shown at once: auto-fill and temporary crew.</p>
  *
  * <p>Only the first cards are built, with a link to build more, so a location with hundreds of units stays quick.</p>
  *
@@ -98,6 +100,11 @@ final class CrewUnitBoard extends JPanel {
     private static final int CARD_STEP = 40;
     /** How many of a seat's crew a closed card names before it says "+N more". */
     private static final int CLOSED_CARD_NAMES = 3;
+    /**
+     * The fill behind the selected person's name on a card: the accent colour washed over {@code SELECTED_SURFACE}, so
+     * it still stands out on the selected unit's card.
+     */
+    private static final Color SELECTED_PERSON_SURFACE = new Color(27, 78, 90);
 
     /** What the board asks the dialog to do. */
     interface Actions {
@@ -106,14 +113,15 @@ final class CrewUnitBoard extends JPanel {
         /** Assigns the selected person to one seat on one unit. */
         void assignToSeat(Unit unit, SeatType seat);
 
-        /** Seats as many of {@link #listedGroup()} as fit in one seat on one unit, in list order. */
-        void assignListedToSeat(Unit unit, SeatType seat);
+        /** Seats as many of {@link #seatGroup()} as fit in one seat on one unit, in list order. */
+        void assignGroupToSeat(Unit unit, SeatType seat);
 
         /**
-         * @return the people listed, in list order, while the list is held to the group the dialog was opened for;
+         * @return the people the seats seat together, in list order: the people selected while there are several, or
+         *       with no one selected, everyone listed while the list is held to the group the dialog was opened for;
          *       empty otherwise
          */
-        List<Person> listedGroup();
+        List<Person> seatGroup();
 
         /** Makes the selected tech the unit's tech, replacing any it has. */
         void assignTech(Unit unit);
@@ -248,10 +256,7 @@ final class CrewUnitBoard extends JPanel {
     private CrewAssignmentData data;
     private List<UnitEntry> shown = List.of();
     private Work work = new Work(Map.of(), Map.of(), 0, false, false, 0, 0, false);
-    /**
-     * The people listed that the seats' Assign buttons seat together while no one is selected; see
-     * {@link Actions#listedGroup()}.
-     */
+    /** The people the seats' Assign buttons seat together; see {@link Actions#seatGroup()}. */
     private List<Person> group = List.of();
 
     CrewUnitBoard(Actions actions) {
@@ -341,8 +346,8 @@ final class CrewUnitBoard extends JPanel {
         this.data = data;
         this.shown = List.copyOf(shown);
         this.work = work;
-        // With no one selected, the group listed can be seated together; a selected person comes first
-        this.group = ((state.selectedPerson == null) && !isTechsPage()) ? actions.listedGroup() : List.of();
+        // Several people selected, or with no one selected the group listed, can be seated together
+        this.group = ((state.selectedPerson() == null) && !isTechsPage()) ? actions.seatGroup() : List.of();
 
         // Narrowing or widening the list starts the cards over; "Show more" only lasts while the list stays the same
         List<Object> signature = Arrays.asList(state.page, state.unitStatus, state.techStatus, state.unitType,
@@ -408,7 +413,7 @@ final class CrewUnitBoard extends JPanel {
 
     private void buildBasket() {
         basket.removeAll();
-        Person person = state.selectedPerson;
+        Person person = state.selectedPerson();
 
         JPanel top = Hud.transparentPanel(new BorderLayout(scaleForGUI(8), 0));
         top.add(Hud.eyebrow(text("board.assigning")), BorderLayout.WEST);
@@ -420,6 +425,8 @@ final class CrewUnitBoard extends JPanel {
             links.add(Box.createHorizontalStrut(scaleForGUI(14)));
             links.add(Hud.link(text("people.clear"), actions::clearSelection));
             top.add(links, BorderLayout.EAST);
+        } else if (state.selectedCount() > 0) {
+            top.add(Hud.link(text("people.clear"), actions::clearSelection), BorderLayout.EAST);
         }
         basket.add(leftAligned(top));
 
@@ -428,6 +435,9 @@ final class CrewUnitBoard extends JPanel {
         if (person != null) {
             titleText = person.getFullTitle();
             hintText = person.getPrimaryRole().getLabel(false);
+        } else if (state.isGroupSelected()) {
+            titleText = getFormattedTextAt(RESOURCE_BUNDLE, "board.selectedGroup", state.selectedCount());
+            hintText = text(isTechsPage() ? "board.selectedGroup.hint.techs" : "board.selectedGroup.hint");
         } else if (!group.isEmpty()) {
             titleText = getFormattedTextAt(RESOURCE_BUNDLE, "board.group", group.size());
             hintText = text("board.group.hint");
@@ -544,7 +554,7 @@ final class CrewUnitBoard extends JPanel {
                 arrivals.computeIfAbsent(change.toUnit(), key -> new ArrayList<>()).add(change);
             }
         }
-        Person selected = state.selectedPerson;
+        Person selected = state.selectedPerson();
         int built = Math.min(cardLimit, shown.size());
         for (UnitEntry entry : shown.subList(0, built)) {
             JComponent card = card(entry, plan, arrivals.getOrDefault(entry.unit(), List.of()), selected);
@@ -579,15 +589,9 @@ final class CrewUnitBoard extends JPanel {
 
         JPanel card = column();
         card.setOpaque(true);
-        Color background = isOpen ? SURFACE : SURFACE_DEEP;
-        card.setBackground(background);
+        card.setBackground(isOpen ? SELECTED_SURFACE : SURFACE_DEEP);
         // A hairline under every card, and an accent bar on the left of the selected one, as a selected person has
-        card.setBorder(BorderFactory.createCompoundBorder(
-              BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-              BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, scaleForGUI(2), 0, 0, isOpen ? ACCENT : background),
-                    BorderFactory.createEmptyBorder(scaleForGUI(8), scaleForGUI(10), scaleForGUI(8),
-                          scaleForGUI(12)))));
+        card.setBorder(Hud.selectableRowBorder(isOpen, 8, 9, 12));
         // A click anywhere on the card that is not a link or a button selects the unit, or deselects it
         card.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         card.addMouseListener(new MouseAdapter() {
@@ -774,8 +778,12 @@ final class CrewUnitBoard extends JPanel {
             JPanel occupant = Hud.transparentPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
             boolean isStaged = plan.techChangeFor(unit) != null;
             String title = tech.getFullTitle();
-            occupant.add(Hud.link(isStaged ? getFormattedTextAt(RESOURCE_BUNDLE, "board.staged", title) : title,
-                  () -> actions.openPerson(tech)));
+            JLabel techName = Hud.link(isStaged ? getFormattedTextAt(RESOURCE_BUNDLE, "board.staged", title) : title,
+                  () -> actions.openPerson(tech));
+            occupant.add(techName);
+            if (state.isSelected(tech)) {
+                markSelected(occupant, techName);
+            }
             occupant.add(Box.createHorizontalStrut(scaleForGUI(5)));
             occupant.add(removeMark(getFormattedTextAt(RESOURCE_BUNDLE, "board.removeTech.toolTipText", title),
                   () -> actions.removeTech(unit)));
@@ -821,10 +829,11 @@ final class CrewUnitBoard extends JPanel {
             }
             int places = Math.min(canTake, plan.openSeats(unit, type));
             if (places > 0) {
-                HudButton assignGroup = assignButton(getFormattedTextAt(RESOURCE_BUNDLE, "board.assign.group",
-                      places), () -> actions.assignListedToSeat(unit, type));
-                assignGroup.setToolTipText(getFormattedTextAt(RESOURCE_BUNDLE, "board.assign.group.toolTipText",
-                      places, seatName, canTake));
+                String key = state.isGroupSelected() ? "board.assign.selected" : "board.assign.group";
+                HudButton assignGroup = assignButton(getFormattedTextAt(RESOURCE_BUNDLE, key, places),
+                      () -> actions.assignGroupToSeat(unit, type));
+                assignGroup.setToolTipText(getFormattedTextAt(RESOURCE_BUNDLE, key + ".toolTipText", places,
+                      seatName, canTake));
                 right.add(assignGroup);
             }
         }
@@ -857,6 +866,10 @@ final class CrewUnitBoard extends JPanel {
                 arriving.add(change.person());
             }
         }
+
+        // The people selected lead their seat's names, so a closed card never hides them behind "+N more"
+        selectedFirst(staying);
+        selectedFirst(arriving);
 
         Person replacer = ((selected != null) && (plan.openSeats(unit, seat.type()) <= 0)
                                  && plan.couldTake(selected, unit, seat.type())) ? selected : null;
@@ -896,8 +909,12 @@ final class CrewUnitBoard extends JPanel {
     private JComponent occupant(Person person, AssignmentPlan plan, boolean isStaged, Person replacer) {
         JPanel holder = Hud.transparentPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         String title = person.getFullTitle();
-        holder.add(Hud.link(isStaged ? getFormattedTextAt(RESOURCE_BUNDLE, "board.staged", title) : title,
-              () -> actions.openPerson(person)));
+        JLabel name = Hud.link(isStaged ? getFormattedTextAt(RESOURCE_BUNDLE, "board.staged", title) : title,
+              () -> actions.openPerson(person));
+        holder.add(name);
+        if (state.isSelected(person)) {
+            markSelected(holder, name);
+        }
         if (plan.canUnassign(person)) {
             holder.add(Box.createHorizontalStrut(scaleForGUI(5)));
             holder.add(removeMark(getFormattedTextAt(RESOURCE_BUNDLE, "board.remove.toolTipText", title),
@@ -918,6 +935,27 @@ final class CrewUnitBoard extends JPanel {
             holder.add(replace);
         }
         return holder;
+    }
+
+    /** Moves the people selected to the front of a list, keeping the order within each part. */
+    private void selectedFirst(List<Person> people) {
+        people.sort(Comparator.comparing(person -> !state.isSelected(person)));
+    }
+
+    /**
+     * Picks out each person selected in the list wherever they are named on a card: their name sits in a framed, lit
+     * box, in bold, as the selected row in the list is lit, so they stand out among a large crew.
+     *
+     * @param holder the panel holding the person's name and its links
+     * @param name   the person's name
+     */
+    private static void markSelected(JPanel holder, JLabel name) {
+        holder.setOpaque(true);
+        holder.setBackground(SELECTED_PERSON_SURFACE);
+        holder.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(ACCENT, scaleForGUI(1)),
+              BorderFactory.createEmptyBorder(scaleForGUI(1), scaleForGUI(6), scaleForGUI(1), scaleForGUI(6))));
+        name.setFont(name.getFont().deriveFont(Font.BOLD));
+        name.getAccessibleContext().setAccessibleDescription(text("board.selected.accessibleDescription"));
     }
 
     // endregion Cards
