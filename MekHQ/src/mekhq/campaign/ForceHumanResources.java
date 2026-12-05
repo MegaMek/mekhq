@@ -35,6 +35,7 @@ package mekhq.campaign;
 
 import static java.lang.Math.floor;
 import static java.lang.Math.max;
+import static java.lang.Math.min;
 import static megamek.common.compute.Compute.d6;
 import static megamek.common.compute.Compute.randomInt;
 import static mekhq.campaign.personnel.PersonUtility.setVeterancyAwardEligibility;
@@ -158,8 +159,8 @@ public class ForceHumanResources {
     /** AsTech time spent today at each place away from the main force, keyed as {@link #findAsTechTimeSpent} describes. */
     private final Map<Object, AsTechTimeSpent> awayAsTechTime = new IdentityHashMap<>();
     /**
-     * The main force's AsTech minutes, and overtime, left as saved. A save keeps what is left, so it is turned into
-     * time spent once everyone is loaded; {@code null} once settled.
+     * The main force's AsTech minutes, and overtime, left as an older save kept them. They are turned into time spent
+     * once everyone is loaded; {@code null} once settled.
      */
     private @Nullable Integer savedAsTechPoolMinutes;
     private @Nullable Integer savedAsTechPoolOvertime;
@@ -453,21 +454,19 @@ public class ForceHumanResources {
     }
 
     /**
-     * Charges AsTech time at a work site, taking the normal minutes first and then the overtime.
+     * Charges AsTech time at a work site, taking the normal minutes first and then the overtime. The charge is added to
+     * the time spent, never worked back from the time left, so time spent beyond what the AsTechs there now can give,
+     * say after some of them deploy, is kept.
      *
      * @param campaign      the campaign, which decides who is with the main force
      * @param workSite      where the work is done, such as the unit being repaired; {@code null} for the main force
      * @param asTechMinutes the AsTech minutes the work took, counting every AsTech who helped
      */
     public void spendAsTechTime(Campaign campaign, @Nullable ILocation workSite, int asTechMinutes) {
-        int poolMinutes = getAsTechPoolMinutes(campaign, workSite);
-        if (poolMinutes < asTechMinutes) {
-            setAsTechPoolMinutes(campaign, workSite, 0);
-            setAsTechPoolOvertime(campaign, workSite,
-                  getAsTechPoolOvertime(campaign, workSite) - (asTechMinutes - poolMinutes));
-        } else {
-            setAsTechPoolMinutes(campaign, workSite, poolMinutes - asTechMinutes);
-        }
+        int fromMinutes = min(asTechMinutes, getAsTechPoolMinutes(campaign, workSite));
+        AsTechTimeSpent spent = findAsTechTimeSpent(campaign, workSite);
+        spent.minutes += fromMinutes;
+        spent.overtime += asTechMinutes - fromMinutes;
     }
 
     /**
@@ -532,8 +531,8 @@ public class ForceHumanResources {
     }
 
     /**
-     * Records the main force's AsTech minutes left, as read from a save. They become time spent once everyone is
-     * loaded, see {@link #settleSavedAsTechTime}.
+     * Records the main force's AsTech minutes left, as read from an older save. They become time spent once everyone
+     * is loaded, see {@link #settleSavedAsTechTime}.
      *
      * @param minutes the AsTech minutes left when the campaign was saved
      */
@@ -542,8 +541,8 @@ public class ForceHumanResources {
     }
 
     /**
-     * Records the main force's AsTech overtime left, as read from a save. It becomes time spent once everyone is
-     * loaded, see {@link #settleSavedAsTechTime}.
+     * Records the main force's AsTech overtime left, as read from an older save. It becomes time spent once everyone
+     * is loaded, see {@link #settleSavedAsTechTime}.
      *
      * @param overtime the AsTech overtime minutes left when the campaign was saved
      */
@@ -552,8 +551,8 @@ public class ForceHumanResources {
     }
 
     /**
-     * Turns the main force's AsTech time left, as saved, into time spent, so a loaded campaign has the time left that
-     * it was saved with. Call once everyone is loaded and placed; later calls do nothing.
+     * Turns the main force's AsTech time left, as an older save kept it, into time spent, so a loaded campaign has the
+     * time left that it was saved with. Call once everyone is loaded and placed; later calls do nothing.
      *
      * @param campaign the campaign, which decides who is with the main force
      */
@@ -1883,6 +1882,10 @@ public class ForceHumanResources {
                 } else if (nodeName.equalsIgnoreCase("asTechPoolOvertime") ||
                                  nodeName.equalsIgnoreCase("astechPoolOvertime")) {
                     hr.setSavedAsTechPoolOvertime(MathUtility.parseInt(childNode.getTextContent().trim()));
+                } else if (nodeName.equalsIgnoreCase("asTechMinutesSpent")) {
+                    hr.mainForceAsTechTime.minutes = MathUtility.parseInt(childNode.getTextContent().trim());
+                } else if (nodeName.equalsIgnoreCase("asTechOvertimeSpent")) {
+                    hr.mainForceAsTechTime.overtime = MathUtility.parseInt(childNode.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("medicPool")) {
                     hr.medicPool = MathUtility.parseInt(childNode.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("tempCrewPools")) {
@@ -3200,8 +3203,10 @@ public class ForceHumanResources {
 
         // Pool fields
         MHQXMLUtility.writeSimpleXMLTag(writer, indent, "asTechPool", asTechPool);
-        MHQXMLUtility.writeSimpleXMLTag(writer, indent, "asTechPoolMinutes", getAsTechPoolMinutes(campaign, null));
-        MHQXMLUtility.writeSimpleXMLTag(writer, indent, "asTechPoolOvertime", getAsTechPoolOvertime(campaign, null));
+        // The time spent, not the time left, so time spent beyond what the AsTechs there now can give is kept
+        settleSavedAsTechTime(campaign);
+        MHQXMLUtility.writeSimpleXMLTag(writer, indent, "asTechMinutesSpent", mainForceAsTechTime.minutes);
+        MHQXMLUtility.writeSimpleXMLTag(writer, indent, "asTechOvertimeSpent", mainForceAsTechTime.overtime);
         MHQXMLUtility.writeSimpleXMLTag(writer, indent, "medicPool", medicPool);
 
         // Temp crew pools

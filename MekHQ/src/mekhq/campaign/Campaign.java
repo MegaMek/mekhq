@@ -2873,9 +2873,7 @@ public class Campaign implements ITechManager {
 
             tech.setMinutesLeft(tech.getMinutesLeft() - minutes);
             if (!unit.isSelfCrewed()) {
-                ForceHumanResources humanResources = getPlayerForce().getHumanResources();
-                humanResources.setAsTechPoolMinutes(this, unit,
-                      humanResources.getAsTechPoolMinutes(this, unit) - 6 * minutes);
+                getPlayerForce().getHumanResources().spendAsTechTime(this, unit, 6 * minutes);
             }
 
             report = String.format(resources.getString("timeSpent.mothballing.tech"),
@@ -2962,9 +2960,7 @@ public class Campaign implements ITechManager {
 
             tech.setMinutesLeft(tech.getMinutesLeft() - minutes);
             if (!unit.isSelfCrewed()) {
-                ForceHumanResources humanResources = getPlayerForce().getHumanResources();
-                humanResources.setAsTechPoolMinutes(this, unit,
-                      humanResources.getAsTechPoolMinutes(this, unit) - 6 * minutes);
+                getPlayerForce().getHumanResources().spendAsTechTime(this, unit, 6 * minutes);
             }
 
             report = String.format(resources.getString("timeSpent.activation.tech"),

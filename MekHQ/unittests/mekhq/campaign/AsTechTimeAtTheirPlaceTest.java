@@ -37,6 +37,14 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.io.ByteArrayInputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import megamek.Version;
 import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.parts.meks.MekActuator;
@@ -47,6 +55,7 @@ import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.unit.Maintenance;
 import mekhq.campaign.unit.Unit;
 import mekhq.gui.dialog.nagDialogs.nagLogic.InsufficientAsTechTimeNagLogic;
+import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -325,6 +334,54 @@ class AsTechTimeAtTheirPlaceTest {
 
         assertEquals(TEAM_POOL_MINUTES - MINUTES_LEFT_ON_THE_FIRST_DAY,
               humanResources.getAsTechPoolMinutes(campaign, null));
+    }
+
+    /** Has the team and one more AsTech spend more than the team alone can give, then sends that AsTech to battle. */
+    private Unit overspendThenDeployAnAsTech() {
+        Unit locust = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        locust.addPilotOrSoldier(asTechWithMainForce());
+        humanResources.resetAsTechMinutes(campaign);
+        humanResources.spendAsTechTime(campaign, null, TEAM_POOL_MINUTES + MINUTES_LEFT_ON_THE_FIRST_DAY);
+
+        locust.setScenarioId(1);
+        assertEquals(0, humanResources.getAsTechPoolMinutes(campaign, null), "the team alone has nothing left");
+        return locust;
+    }
+
+    @Test
+    void aJobWhileSomeAsTechsAreDeployedKeepsTheTimeAlreadySpent() {
+        Unit locust = overspendThenDeployAnAsTech();
+
+        humanResources.spendAsTechTime(campaign, null, 0);
+        locust.setScenarioId(-1);
+
+        assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME - MINUTES_LEFT_ON_THE_FIRST_DAY,
+              humanResources.getAsTechPoolMinutes(campaign, null), "only the unspent time is back");
+        assertEquals((FULL_ASTECH_TEAM + 1) * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime(campaign, null));
+    }
+
+    @Test
+    void savingWhileSomeAsTechsAreDeployedKeepsTheTimeAlreadySpent() throws Exception {
+        Unit locust = overspendThenDeployAnAsTech();
+        StringWriter saved = new StringWriter();
+        humanResources.writeToXML(new PrintWriter(saved), 0, campaign);
+        StringBuilder poolXml = new StringBuilder("<humanResources>");
+        Matcher spentTags = Pattern.compile("<asTech\\w+Spent>\\d+</asTech\\w+Spent>").matcher(saved.toString());
+        while (spentTags.find()) {
+            poolXml.append(spentTags.group());
+        }
+        poolXml.append("</humanResources>");
+
+        humanResources.resetAsTechMinutes(campaign);
+        ForceHumanResources.loadFromXML(MHQXMLUtility.newSafeDocumentBuilder()
+                                              .parse(new ByteArrayInputStream(poolXml.toString()
+                                                                                    .getBytes(StandardCharsets.UTF_8)))
+                                              .getDocumentElement(), campaign, new Version());
+        locust.setScenarioId(-1);
+
+        assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME - MINUTES_LEFT_ON_THE_FIRST_DAY,
+              humanResources.getAsTechPoolMinutes(campaign, null), "only the unspent time is back");
     }
 
     @Test
