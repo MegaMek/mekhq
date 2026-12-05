@@ -248,6 +248,42 @@ class AsTechTimeAtTheirPlaceTest {
     }
 
     @Test
+    void aSkilledSecondaryAsTechLeavingTheMainForceTakesTheTimeTheyGave() {
+        campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
+        Person skilledAsTech = asTechWithMainForce();
+        makeSecondaryAsTech(skilledAsTech);
+        skilledAsTech.setAdvancedAsTechContribution(1);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+        assertEquals(TEAM_POOL_MINUTES + (2 * Person.SECONDARY_ROLE_SUPPORT_TIME),
+              humanResources.getAsTechPoolMinutes(), "worth two assistants, so a full day");
+
+        humanResources.removePerson(campaign, skilledAsTech, false);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+        assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
+    void anEmployedSkilledSecondaryAsTechAddsTheTimeTheDailyPoolCounts() {
+        campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
+        Person skilledAsTech = asTechWithMainForce();
+        makeSecondaryAsTech(skilledAsTech);
+        skilledAsTech.setAdvancedAsTechContribution(1);
+        skilledAsTech.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+
+        humanResources.employCampFollower(campaign, skilledAsTech);
+
+        assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, null),
+              humanResources.getAsTechPoolMinutes());
+        assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, null),
+              humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
     void maintenanceAtABaseChargesOvertimeOnceTheMinutesRunOut() {
         asTechTeamAtBase();
         locustAtBase.setTech(techAtBase());

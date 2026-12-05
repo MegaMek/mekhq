@@ -686,20 +686,30 @@ public class ForceHumanResources {
         return countAsTechsAt(campaign, workSite, true) + countAsTechsAt(campaign, workSite, false);
     }
 
+    /**
+     * How many AsTechs this person counts as: one, plus their skill bonus when Useful AsTechs is on. The daily pool,
+     * hires and departures all weigh an AsTech this way.
+     */
+    private static int getAsTechWeight(Campaign campaign, Person asTech) {
+        boolean isUseUsefulAsTechs = campaign.getCampaignOptions().get(CampaignOption.USE_USEFUL_AS_TECHS);
+        return 1 + (isUseUsefulAsTechs ? asTech.getAdvancedAsTechContribution() : 0);
+    }
+
     /** The AsTech minutes a full day gives from this AsTech: a secondary AsTech gives half. */
-    private static int getAsTechSupportTime(Person asTech) {
-        return asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_SUPPORT_TIME :
-                     Person.SECONDARY_ROLE_SUPPORT_TIME;
+    private static int getAsTechSupportTime(Campaign campaign, Person asTech) {
+        int roleTime = asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_SUPPORT_TIME :
+                             Person.SECONDARY_ROLE_SUPPORT_TIME;
+        return roleTime * getAsTechWeight(campaign, asTech);
     }
 
     /** The AsTech overtime minutes a full day gives from this AsTech: a secondary AsTech gives half. */
-    private static int getAsTechOvertimeSupportTime(Person asTech) {
-        return asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME :
-                     Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME;
+    private static int getAsTechOvertimeSupportTime(Campaign campaign, Person asTech) {
+        int roleTime = asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME :
+                             Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME;
+        return roleTime * getAsTechWeight(campaign, asTech);
     }
 
     private int countAsTechsAt(Campaign campaign, @Nullable ILocation workSite, boolean isPrimary) {
-        boolean isUseUsefulAsTechs = campaign.getCampaignOptions().get(CampaignOption.USE_USEFUL_AS_TECHS);
         boolean isAtMainForce = LocationUtils.isWithMainForce(workSite, campaign);
 
         int asTechs = (isPrimary && isAtMainForce) ? getTemporaryAsTechPool() : 0;
@@ -712,8 +722,7 @@ public class ForceHumanResources {
                                          LocationUtils.isWithMainForce(person, campaign) :
                                          LocationUtils.areSameEffectiveLocation(person, workSite);
             if (isAtWorkSite) {
-                asTechs++;
-                asTechs += isUseUsefulAsTechs ? person.getAdvancedAsTechContribution() : 0;
+                asTechs += getAsTechWeight(campaign, person);
             }
         }
         return asTechs;
@@ -2574,8 +2583,8 @@ public class ForceHumanResources {
 
         // Only the AsTechs with the main force work from its pool
         if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
-            asTechPoolMinutes += getAsTechSupportTime(person);
-            asTechPoolOvertime += getAsTechOvertimeSupportTime(person);
+            asTechPoolMinutes += getAsTechSupportTime(campaign, person);
+            asTechPoolOvertime += getAsTechOvertimeSupportTime(campaign, person);
         }
 
         MekHQ.triggerEvent(new PersonNewEvent(person));
@@ -2942,8 +2951,8 @@ public class ForceHumanResources {
         if (employ) {
             // Only the AsTechs with the main force work from its pool
             if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
-                asTechPoolMinutes += getAsTechSupportTime(person);
-                asTechPoolOvertime += getAsTechOvertimeSupportTime(person);
+                asTechPoolMinutes += getAsTechSupportTime(campaign, person);
+                asTechPoolOvertime += getAsTechOvertimeSupportTime(campaign, person);
             }
         } else {
             person.setStatus(PersonnelStatus.CAMP_FOLLOWER);
@@ -3066,8 +3075,8 @@ public class ForceHumanResources {
         person.setParent(null);
 
         if (wasWorkingForTheMainForce) {
-            asTechPoolMinutes = max(0, asTechPoolMinutes - getAsTechSupportTime(person));
-            asTechPoolOvertime = max(0, asTechPoolOvertime - getAsTechOvertimeSupportTime(person));
+            asTechPoolMinutes = max(0, asTechPoolMinutes - getAsTechSupportTime(campaign, person));
+            asTechPoolOvertime = max(0, asTechPoolOvertime - getAsTechOvertimeSupportTime(campaign, person));
         }
         MekHQ.triggerEvent(new PersonRemovedEvent(person));
     }
