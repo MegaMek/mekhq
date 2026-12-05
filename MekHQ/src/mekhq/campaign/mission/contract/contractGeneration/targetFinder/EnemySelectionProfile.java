@@ -34,7 +34,6 @@ package mekhq.campaign.mission.contract.contractGeneration.targetFinder;
 
 import java.time.LocalDate;
 
-import megamek.common.compute.Compute;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
@@ -43,7 +42,7 @@ import mekhq.campaign.universe.RandomFactionGenerator;
 /**
  * Describes how a contract's enemy faction should be selected, based on what kind of operation the contract represents.
  * The default weighted pool (regional presence adjusted for diplomatic stance) fits a conventional front-line contract,
- * but not every type does: riots are internal unrest, training cadres are harassed by raiders rather than peer states,
+ * but not every type does: riots are internal unrest, training cadres spar against the employer's own trainees,
  * planetary assaults need an actual war, and covert operations can even target allies.
  *
  * <p>The companion of {@link MissionLocationProfile}: that one decides <em>where</em> a contract type's mission
@@ -52,7 +51,8 @@ import mekhq.campaign.universe.RandomFactionGenerator;
  *
  * <p>Like the location profiles, the pool-based profiles are preferences with fallbacks: an employer at war with
  * nobody still gets a valid enemy from the default pool rather than failing generation. The synthetic-faction profiles
- * ({@link #PIRATES}, {@link #REBELS}, {@link #RAIDERS}) have no pool to run dry and always resolve.</p>
+ * ({@link #PIRATES}, {@link #REBELS}) and the fixed {@link #EMPLOYER} profile have no pool to run dry and always
+ * resolve.</p>
  */
 public enum EnemySelectionProfile {
     /** The standard weighted enemy pool, unmodified. */
@@ -83,14 +83,17 @@ public enum EnemySelectionProfile {
         }
     },
     /**
-     * The enemy is an irregular force &mdash; pirates or rebels &mdash; harassing a rear-area posting: nobody hires a
-     * training cadre to fight a peer state's line regiments.
+     * The enemy is the employer itself: a training cadre's opposition is the employer's own trainees, sparring against
+     * the cadre in simulated combat.
+     *
+     * @author Illiani
+     * @since 0.51.01
      */
-    RAIDERS {
+    EMPLOYER {
         @Override
         public Faction selectEnemy(RandomFactionGenerator generator, ILocation location, LocalDate date,
               Faction employer) {
-            return raiderEnemy(employer);
+            return employer;
         }
     },
     /**
@@ -169,20 +172,5 @@ public enum EnemySelectionProfile {
     private static Faction pirateFactionFor(Faction employer) {
         return Factions.getInstance()
                      .getFaction(employer.isClan() ? Faction.BANDIT_CASTE_FACTION_CODE : Faction.PIRATE_FACTION_CODE);
-    }
-
-    /**
-     * Picks an irregular rear-area harasser: pirates or rebels, even odds. Either can end up as its own enemy (rival
-     * pirate bands, rival rebel cells), so no special-casing is needed when the employer itself is one of the two.
-     *
-     * @param employer the employer faction
-     *
-     * @return the raider enemy faction
-     */
-    private static Faction raiderEnemy(Faction employer) {
-        if (Compute.randomInt(2) == 0) {
-            return Factions.getInstance().getFaction(Faction.REBEL_FACTION_CODE);
-        }
-        return pirateFactionFor(employer);
     }
 }
