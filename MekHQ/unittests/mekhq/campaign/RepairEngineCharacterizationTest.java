@@ -104,7 +104,7 @@ class RepairEngineCharacterizationTest {
     }
 
     private int asTechPoolMinutes() {
-        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes();
+        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes(campaign, null);
     }
 
     private EquipmentPart mediumLaser() {

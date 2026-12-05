@@ -148,7 +148,7 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.resetAsTechMinutes(campaign);
 
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "only the temporary AsTechs");
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null), "only the temporary AsTechs");
         assertEquals(FULL_ASTECH_TEAM, campaign.getNumberAsTechs(), "the AsTechs shown with the main pool");
         assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
     }
@@ -174,7 +174,7 @@ class AsTechTimeAtTheirPlaceTest {
 
         assertEquals(TEAM_POOL_MINUTES - (MINUTES_LEFT_ON_THE_FIRST_DAY * FULL_ASTECH_TEAM),
               humanResources.getAsTechPoolMinutes(campaign, locustAtBase), "the base's AsTechs did the work");
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "the main force's AsTechs did not");
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null), "the main force's AsTechs did not");
     }
 
     @Test
@@ -188,6 +188,18 @@ class AsTechTimeAtTheirPlaceTest {
         assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
         assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
               humanResources.getAsTechPoolOvertime(campaign, locustAtBase));
+    }
+
+    @Test
+    void theMainForceAsTechsGetAFreshDay() {
+        humanResources.setAsTechPoolMinutes(campaign, null, 0);
+        humanResources.setAsTechPoolOvertime(campaign, null, 0);
+
+        humanResources.resetAsTechMinutes(campaign);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null));
+        assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -209,11 +221,11 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.resetAsTechMinutes(campaign);
 
-        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, null),
-              humanResources.getAsTechPoolMinutes());
+              humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, null),
-              humanResources.getAsTechPoolOvertime());
+              humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -222,14 +234,14 @@ class AsTechTimeAtTheirPlaceTest {
         makeSecondaryAsTech(secondaryAsTech);
         humanResources.invalidateActivePersonnelCache();
         humanResources.resetAsTechMinutes(campaign);
-        int minutesBefore = humanResources.getAsTechPoolMinutes();
-        int overtimeBefore = humanResources.getAsTechPoolOvertime();
+        int minutesBefore = humanResources.getAsTechPoolMinutes(campaign, null);
+        int overtimeBefore = humanResources.getAsTechPoolOvertime(campaign, null);
 
         humanResources.removePerson(campaign, secondaryAsTech, false);
 
-        assertEquals(minutesBefore - Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals(minutesBefore - Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals(overtimeBefore - Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME,
-              humanResources.getAsTechPoolOvertime());
+              humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -242,9 +254,9 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.employCampFollower(campaign, secondaryAsTech);
 
-        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals((FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME)
-                           + Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME, humanResources.getAsTechPoolOvertime());
+                           + Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME, humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -256,13 +268,13 @@ class AsTechTimeAtTheirPlaceTest {
         humanResources.invalidateActivePersonnelCache();
         humanResources.resetAsTechMinutes(campaign);
         assertEquals(TEAM_POOL_MINUTES + (2 * Person.SECONDARY_ROLE_SUPPORT_TIME),
-              humanResources.getAsTechPoolMinutes(), "worth two assistants, so a full day");
+              humanResources.getAsTechPoolMinutes(campaign, null), "worth two assistants, so a full day");
 
         humanResources.removePerson(campaign, skilledAsTech, false);
 
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
-              humanResources.getAsTechPoolOvertime());
+              humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -277,9 +289,103 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.removePerson(campaign, campFollower, false);
 
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "they never added any time");
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null), "they never added any time");
         assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
-              humanResources.getAsTechPoolOvertime());
+              humanResources.getAsTechPoolOvertime(campaign, null));
+    }
+
+    @Test
+    void aDeployedAsTechLeavingTakesNoTimeFromTheMainPool() {
+        campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
+        Person deployed = asTechWithMainForce();
+        makeSecondaryAsTech(deployed);
+        deployed.setAdvancedAsTechContribution(1);
+        Unit locust = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        locust.addPilotOrSoldier(deployed);
+        locust.setScenarioId(1);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null), "deployed, so no time");
+
+        humanResources.removePerson(campaign, deployed, false);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null), "they never added any time");
+        assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime(campaign, null));
+    }
+
+    @Test
+    void anAsTechKilledMidDayTakesTheirTimeButNotTheTimeSpent() {
+        Person killed = asTechWithMainForce();
+        humanResources.resetAsTechMinutes(campaign);
+        humanResources.spendAsTechTime(campaign, null, MINUTES_LEFT_ON_THE_FIRST_DAY);
+
+        killed.changeStatus(campaign, campaign.getLocalDate(), PersonnelStatus.KIA);
+        humanResources.invalidateActivePersonnelCache();
+
+        assertEquals(TEAM_POOL_MINUTES - MINUTES_LEFT_ON_THE_FIRST_DAY,
+              humanResources.getAsTechPoolMinutes(campaign, null));
+    }
+
+    @Test
+    void theMainForceTimeLeftSurvivesLoading() {
+        humanResources.setSavedAsTechPoolMinutes(MINUTES_LEFT_ON_THE_FIRST_DAY);
+        humanResources.setSavedAsTechPoolOvertime(2 * MINUTES_LEFT_ON_THE_FIRST_DAY);
+        humanResources.settleSavedAsTechTime(campaign);
+
+        assertEquals(MINUTES_LEFT_ON_THE_FIRST_DAY, humanResources.getAsTechPoolMinutes(campaign, null));
+        assertEquals(2 * MINUTES_LEFT_ON_THE_FIRST_DAY, humanResources.getAsTechPoolOvertime(campaign, null));
+
+        asTechWithMainForce();
+
+        assertEquals(MINUTES_LEFT_ON_THE_FIRST_DAY + Person.PRIMARY_ROLE_SUPPORT_TIME,
+              humanResources.getAsTechPoolMinutes(campaign, null), "a hire after loading brings a full day");
+    }
+
+    /** The main force's time left is always the full day of the AsTechs with it now, less the time spent today. */
+    private void assertMainPoolIsAFullDayLess(int minutesSpent, String afterWhat) {
+        assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, null) - minutesSpent,
+              humanResources.getAsTechPoolMinutes(campaign, null), afterWhat);
+        assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, null),
+              humanResources.getAsTechPoolOvertime(campaign, null), afterWhat);
+    }
+
+    @Test
+    void everyRosterChangeKeepsTheMainPoolAFullDayLessTheTimeSpent() {
+        campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
+        Person primary = asTechWithMainForce();
+        Person moving = asTechWithMainForce();
+        Person secondary = asTechWithMainForce();
+        makeSecondaryAsTech(secondary);
+        secondary.setAdvancedAsTechContribution(1);
+        Person campFollower = asTechWithMainForce();
+        campFollower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        Unit locust = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        locust.addPilotOrSoldier(secondary);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+        humanResources.spendAsTechTime(campaign, null, MINUTES_LEFT_ON_THE_FIRST_DAY);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after the day's first job");
+
+        locust.setScenarioId(1);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a deployment");
+        locust.setScenarioId(-1);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a return from battle");
+        humanResources.removePerson(campaign, secondary, false);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a departure");
+        humanResources.employCampFollower(campaign, campFollower);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a camp follower is employed");
+        asTechWithMainForce();
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a hire");
+        moving.setParent(base.getBasePersonnel());
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after an AsTech moves to a base");
+        primary.changeStatus(campaign, campaign.getLocalDate(), PersonnelStatus.KIA);
+        humanResources.invalidateActivePersonnelCache();
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a death");
+        humanResources.increaseAsTechPool(campaign, 2);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after temporary AsTechs are hired");
+        humanResources.decreaseAsTechPool(campaign, 1);
+        assertMainPoolIsAFullDayLess(MINUTES_LEFT_ON_THE_FIRST_DAY, "after a temporary AsTech is let go");
     }
 
     @Test
@@ -295,9 +401,9 @@ class AsTechTimeAtTheirPlaceTest {
         humanResources.employCampFollower(campaign, skilledAsTech);
 
         assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, null),
-              humanResources.getAsTechPoolMinutes());
+              humanResources.getAsTechPoolMinutes(campaign, null));
         assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, null),
-              humanResources.getAsTechPoolOvertime());
+              humanResources.getAsTechPoolOvertime(campaign, null));
     }
 
     @Test
@@ -349,7 +455,7 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.removePerson(campaign, asTech, false);
 
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null));
     }
 
     @Test
@@ -358,7 +464,7 @@ class AsTechTimeAtTheirPlaceTest {
 
         humanResources.removePerson(campaign, asTech, false);
 
-        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null));
     }
 
     @Test
