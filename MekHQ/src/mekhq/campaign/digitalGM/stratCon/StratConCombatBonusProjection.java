@@ -50,8 +50,12 @@ import mekhq.campaign.mission.contract.AbstractContract;
  * Essential scenarios (under "Contracts Use Special Mechanics"), the bonus is paid for each Nav Point secured instead:
  * {@value StratConSpawnRates#NAV_POINTS_PER_SCALE} a month per point of Scale, also known exactly. An Objective Raid's
  * target intelligence pays nothing itself: the bonus is paid once for each objective facility it leads to that is
- * destroyed or taken, of which there is at most one per point of Scale. Without StratCon, or in mapless play, there
- * are no Essential scenarios or Nav Points, so no combat bonus is paid.</p>
+ * destroyed or taken, of which there is at most one per point of Scale. In mapless play there
+ * are no Essential scenarios or Nav
+ * Points, so no combat bonus is paid. A contract played without StratCon has its battles set up by the player, so the
+ * projection uses the number of combat bonus scenarios the player has declared it will offer (see
+ * {@link AbstractContract#getDeclaredCombatBonusScenarios}). Until they declare it, that is the number its combat pay
+ * was spread across when it was set: {@link #getMonthlyCombatBonusCount} a month over the contract term.</p>
  *
  * <p>Other fights at facilities never pay it: not counterattacks on the player's side's facilities, not other fights
  * at a contract's objective facilities, and not handing a captured facility over to the employer.</p>
@@ -59,13 +63,15 @@ import mekhq.campaign.mission.contract.AbstractContract;
  * @param bonusCount     how many times the bonus can be paid
  * @param isFromNavPoint {@code true} if the bonus comes from the contract's Nav Points rather than its Essential
  *                       scenarios
+ * @param isWithoutStratCon {@code true} if the contract is played without StratCon, so the count is the combat bonus
+ *                          scenarios the player declared rather than chances StratCon will lay out
  *
  * @author Illiani
  * @since 0.51.01
  */
-public record StratConCombatBonusProjection(double bonusCount, boolean isFromNavPoint) {
+public record StratConCombatBonusProjection(double bonusCount, boolean isFromNavPoint, boolean isWithoutStratCon) {
     /**
-     * Projects how many times the given offer can pay its combat bonus.
+     * Projects how many times the given offer can pay its combat bonus, played with StratCon if the campaign uses it.
      *
      * @param campaign the campaign, for its StratCon options
      * @param contract the contract offer
@@ -76,9 +82,33 @@ public record StratConCombatBonusProjection(double bonusCount, boolean isFromNav
      * @since 0.51.01
      */
     public static StratConCombatBonusProjection project(Campaign campaign, AbstractContract contract) {
+        return project(campaign, contract, campaign.getCampaignOptions().isUseStratCon());
+    }
+
+    /**
+     * Projects how many times the given offer can pay its combat bonus.
+     *
+     * @param campaign       the campaign, for its StratCon options
+     * @param contract       the contract offer
+     * @param isUsedStratCon {@code true} if the contract will be played with StratCon; ignored (read as {@code false})
+     *                       when the campaign does not use StratCon
+     *
+     * @return the projection
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static StratConCombatBonusProjection project(Campaign campaign, AbstractContract contract,
+          boolean isUsedStratCon) {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        if (!campaignOptions.isUseStratCon() || campaignOptions.isUseStratConMaplessMode()) {
-            return new StratConCombatBonusProjection(0, false);
+        if (!isUsedStratCon || !campaignOptions.isUseStratCon()) {
+            // Nothing lays the battles out, so the player says how many will pay the bonus
+            return new StratConCombatBonusProjection(getCombatBonusScenariosWithoutStratCon(campaignOptions, contract),
+                  false, true);
+        }
+
+        if (campaignOptions.isUseStratConMaplessMode()) {
+            return new StratConCombatBonusProjection(0, false, false);
         }
 
         boolean isContractsUseSpecialMechanics = campaignOptions.get(CampaignOption.CONTRACTS_USE_SPECIAL_MECHANICS);
@@ -87,12 +117,12 @@ public record StratConCombatBonusProjection(double bonusCount, boolean isFromNav
             for (int monthlyCount : contract.getScenarioSchedule()) {
                 essentialScenarioCount += monthlyCount;
             }
-            return new StratConCombatBonusProjection(essentialScenarioCount, false);
+            return new StratConCombatBonusProjection(essentialScenarioCount, false, false);
         }
 
         if (!StratConContractInitializer.isReplacingEssentialScenarios(contract, isContractsUseSpecialMechanics)) {
             // Neither Essential scenarios nor Nav Points standing in for them
-            return new StratConCombatBonusProjection(0, false);
+            return new StratConCombatBonusProjection(0, false, false);
         }
 
         StratConContractMechanics mechanics = StratConContractMechanics.forContract(contract);
@@ -106,7 +136,40 @@ public record StratConCombatBonusProjection(double bonusCount, boolean isFromNav
             navPointCount = Math.min(navPointCount, max(1, contract.getScale()));
         }
 
-        return new StratConCombatBonusProjection(navPointCount, true);
+        return new StratConCombatBonusProjection(navPointCount, true, false);
+    }
+
+    /**
+     * @param campaignOptions the campaign options, for how the contract's Scale is counted
+     * @param contract        the contract
+     *
+     * @return how many combat bonus scenarios the contract offers played without StratCon: the number the player
+     *       declared, or if they have not, {@link #getDefaultCombatBonusScenarios the number its combat pay was spread
+     *       across}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static int getCombatBonusScenariosWithoutStratCon(CampaignOptions campaignOptions,
+          AbstractContract contract) {
+        if (contract.isCombatBonusScenariosDeclared()) {
+            return contract.getDeclaredCombatBonusScenarios();
+        }
+        return getDefaultCombatBonusScenarios(campaignOptions, contract);
+    }
+
+    /**
+     * @param campaignOptions the campaign options, for how the contract's Scale is counted
+     * @param contract        the contract
+     *
+     * @return the combat bonuses the contract's combat pay was spread across over its whole term:
+     *       {@link #getMonthlyCombatBonusCount} a month
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static int getDefaultCombatBonusScenarios(CampaignOptions campaignOptions, AbstractContract contract) {
+        return max(1, contract.getLengthInMonths()) * getMonthlyCombatBonusCount(campaignOptions, contract);
     }
 
     /**

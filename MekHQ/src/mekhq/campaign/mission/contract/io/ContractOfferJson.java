@@ -64,7 +64,10 @@ import mekhq.campaign.mission.contract.io.ContractNpcJson.IconJson;
  * <p>Only the offer itself is carried: what the employer is proposing, and to whom. Everything that belongs to the
  * campaign holding the offer is left out - its id, mission status, the player's chosen negotiator, any negotiation
  * already under way, salvage and support tallies, StratCon state and scenarios - so the receiving campaign gets a clean
- * offer, the same as one fresh from the market. The NPCs travel as {@link ContractNpcJson} snapshots.</p>
+ * offer, the same as one fresh from the market. The NPCs travel as {@link ContractNpcJson} snapshots. The one piece of
+ * the player's planning that does travel is the number of combat bonus scenarios they declared the offer would bring
+ * without StratCon, since it is what the offer's combat pay estimate is read from; a file without it (an undeclared
+ * offer, or one from an older build) imports undeclared.</p>
  *
  * <p>Enum values are written by name. An unknown name (from a newer build, say) reads as {@code null} and is replaced
  * by a safe default, so one unrecognized value never costs the player the whole offer.</p>
@@ -80,7 +83,8 @@ public record ContractOfferJson(@Nullable String type, @Nullable ContractSearchT
       @Nullable ContractObjectiveType playerObjective, @Nullable ContractObjectiveType opposingObjective,
       @Nullable FinanceJson finance, @Nullable ScheduleJson schedule, @Nullable String targetSystemId,
       @Nullable String targetPlanetId, @Nullable RentedFacilitiesData rentedFacilities,
-      @Nullable NonNegotiableTermsData nonNegotiableTerms, @Nullable ContractMoraleLevel morale) {
+      @Nullable NonNegotiableTermsData nonNegotiableTerms, @Nullable ContractMoraleLevel morale,
+      @Nullable Integer declaredCombatBonusScenarios) {
 
     /**
      * The concrete contract classes an offer may be, keyed by the name written to the file. Restricting the type to
@@ -183,7 +187,8 @@ public record ContractOfferJson(@Nullable String type, @Nullable ContractSearchT
               target == null ? null : target.planetId(),
               contract.getRentedFacilitiesData(),
               contract.getNonNegotiableTermsData(),
-              morale == null ? null : morale.moraleLevel());
+              morale == null ? null : morale.moraleLevel(),
+              contract.isCombatBonusScenariosDeclared() ? contract.getDeclaredCombatBonusScenarios() : null);
     }
 
     private static @Nullable EmployerJson employer(@Nullable EmployerData data) {
@@ -262,6 +267,8 @@ public record ContractOfferJson(@Nullable String type, @Nullable ContractSearchT
         contract.setDescription(Objects.requireNonNullElse(description, ""));
         contract.setScale(scale);
         contract.setSalvageTaperMultiplier(salvageTaperMultiplier <= 0 ? 1.0 : salvageTaperMultiplier);
+        contract.setDeclaredCombatBonusScenarios(Objects.requireNonNullElse(declaredCombatBonusScenarios,
+              AbstractContract.UNDECLARED_COMBAT_BONUS_SCENARIOS));
         contract.setRequiredVictoryPoints(requiredVictoryPoints);
         contract.setTrackCount(trackCount);
         contract.setScenarioSchedule(withoutNulls(scenarioSchedule));
