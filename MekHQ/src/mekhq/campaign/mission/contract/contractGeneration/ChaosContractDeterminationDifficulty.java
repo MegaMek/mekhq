@@ -61,7 +61,6 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
-import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory;
 import mekhq.campaign.mission.utilities.CombatRole;
@@ -379,8 +378,8 @@ public class ChaosContractDeterminationDifficulty {
     }
 
     /**
-     * Measures every one of the player's combat teams in the campaign's balancing currency, counting only units with
-     * the main force, as the scenario generator does.
+     * Measures every one of the player's combat teams in the campaign's balancing currency, as the scenario generator
+     * does.
      *
      * <p>Working out a unit's BV2 is the expensive part, so it is only done where the result is used: for every unit
      * when the campaign balances in BV2, but only for crewed units when it balances in Generic BV.</p>
@@ -402,7 +401,7 @@ public class ChaosContractDeterminationDifficulty {
 
             for (UUID unitId : formation.getAllUnits(false)) {
                 Unit unit = campaign.getUnit(unitId);
-                if ((unit == null) || LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                if (unit == null) {
                     continue;
                 }
 
@@ -562,8 +561,7 @@ public class ChaosContractDeterminationDifficulty {
      *
      * @param role                the team's combat role
      * @param budgetValue         the value the scenario generator budgets the team at: Generic BV or BV2 (with crew
-     *                            skill) of every unit with the main force, depending on the campaign's balancing
-     *                            currency
+     *                            skill) of every unit in the team, depending on the campaign's balancing currency
      * @param fightingBattleValue BV2, with crew skill, of the crewed units only
      *
      * @author Illiani
