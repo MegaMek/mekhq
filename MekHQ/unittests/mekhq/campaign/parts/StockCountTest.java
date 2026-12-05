@@ -61,7 +61,7 @@ class StockCountTest {
     void nothingOnTheShelfStillSaysWhatIsOnItsWay() {
         StockCount stock = new StockCount(0, 0, coming(8, 0, "", 3));
 
-        assertEquals("Stock: 0 (8 due in 3 days)", plainText(stock.describe()));
+        assertEquals("Stock: 0 (8, 1st due 3d)", plainText(stock.describe()));
     }
 
     @Test
@@ -83,7 +83,7 @@ class StockCountTest {
         StockCount stock = new StockCount(0, 1, coming(2, 3, "", 1));
 
         assertEquals("Stock: 0 (5 coming)", plainText(stock.describe()));
-        assertEquals("2 due in 1 day<br>3 ordered", stock.describeDetails());
+        assertEquals("2, 1st due 1 day<br>3 ordered", stock.describeDetails());
     }
 
     @Test
@@ -105,7 +105,7 @@ class StockCountTest {
     void ammunitionNamesItsUnitOnce() {
         StockCount stock = new StockCount(0, 20, coming(100, 0, "shots", 5));
 
-        assertEquals("Stock: 0 shots (100 due in 5 days)", plainText(stock.describe()));
+        assertEquals("Stock: 0 shots (100, 1st due 5d)", plainText(stock.describe()));
     }
 
     @Test
@@ -126,7 +126,14 @@ class StockCountTest {
     void lotsArrivingOnDifferentDaysGiveTheSoonest() {
         StockCount stock = new StockCount(0, 1, coming(8, 0, "", 5, 2));
 
-        assertEquals("Stock: 0 (8 coming)", plainText(stock.describe()));
-        assertEquals("8 due, the first in 2 days", stock.describeDetails());
+        assertEquals("Stock: 0 (8, 1st due 2d)", plainText(stock.describe()));
+        assertNull(stock.describeDetails());
+    }
+
+    @Test
+    void partsDueTodaySaySo() {
+        StockCount stock = new StockCount(0, 1, coming(1, 0, "", 0));
+
+        assertEquals("Stock: 0 (1, 1st due today)", plainText(stock.describe()));
     }
 }
