@@ -32,6 +32,7 @@
  */
 package mekhq.campaign;
 
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
@@ -57,8 +58,8 @@ import mekhq.campaign.personnel.medical.SurgeonRanking;
  * <p>Key features of this class include:</p>
  * <ul>
  *   <li>Sorting doctors by their Surgery skill to ensure the most skilled doctors are utilized first.</li>
- *   <li>Sorting patients by the severity of their medical needs, prioritizing critically injured individuals
- *       and deprioritizing prisoners.</li>
+ *   <li>Sorting patients so all non-prisoners come before all prisoners, then by the severity of their medical
+ *       needs, prioritizing critically injured individuals.</li>
  *   <li>Assigning doctors to patients based on the sorted lists, ensuring capacity limits are adhered to
  *       while maintaining an efficient assignment strategy.</li>
  *   <li>Generating medical assignment events for doctor-patient pairings, which can be tracked throughout
@@ -83,8 +84,9 @@ public class OptimizeInfirmaryAssignments {
      * their injuries. It then assigns doctors to patients until either all doctors or all patients are exhausted. Each
      * doctor is assigned a limited number of patients based on the campaign's configuration.</p>
      *
-     * <p>Priority is given to patients with the most severe injuries, with prisoners considered lower
-     * priority than other personnel. The assignment also generates a medical assignment event for each pairing.</p>
+     * <p>All non-prisoners are given priority over all prisoners, and within each group priority is given to the
+     * patients with the most severe injuries. The assignment also generates a medical assignment event for each
+     * pairing.</p>
      */
     public OptimizeInfirmaryAssignments(Campaign campaign) {
         // Get campaign configuration details
@@ -97,8 +99,8 @@ public class OptimizeInfirmaryAssignments {
         // First, order the doctors based on Surgery skill, highest to lowest
         organizeDoctors();
 
-        // Then, order the patients based on severity of injuries,
-        // rating prisoners as a lower priority than all other personnel.
+        // Then, order the patients so all non-prisoners come before all prisoners, and by severity of injuries
+        // within each group.
         organizePatients();
 
         // Assign doctors to patients
@@ -250,36 +252,19 @@ public class OptimizeInfirmaryAssignments {
     }
 
     /**
-     * Organizes the list of patients in descending order of severity.
+     * Organizes the list of patients so the most deserving are assigned doctors first.
      *
-     * <p>This method sorts the patients based on their medical need. Patients with more severe
-     * injuries are given higher priority, while prisoners are treated as lower priority by artificially increasing the
-     * severity value of non-prisoners.</p>
+     * <p>Non-prisoners (free personnel and bondsmen) always come before prisoners, however minor their injuries.
+     * Within each group, patients with more severe injuries come first.</p>
+     *
+     * <p>Prisoner status must be compared on its own rather than folded into the severity score. Some injuries, such
+     * as postpartum recovery under Alternate Advanced Medical, count as zero hits, so no severity multiplier can lift
+     * those patients above an injured prisoner.</p>
      */
     private void organizePatients() {
         patients = campaign.getPlayerForce().getHumanResources().getPatients();
-        patients.sort((patient1, patient2) -> Integer.compare(getSeverity(patient2), getSeverity(patient1)));
-    }
-
-    /**
-     * Calculates the severity of a patient's injuries.
-     *
-     * <p>This method evaluates the severity of a patient's condition based on their injuries or
-     * health status. Priority is given to patients who need fixing, with the severity based on the number of injuries.
-     * Non-Prisoners are treated as higher priority, with their severity score multiplied by a factor of 10.</p>
-     *
-     * @param patient the {@link Person} to calculate the severity for
-     *
-     * @return the severity score of the patient’s medical condition
-     */
-    private int getSeverity(Person patient) {
-        int severity = patient.getNonPermanentInjurySeverity();
-
-        if (patient.getPrisonerStatus().isFreeOrBondsman()) {
-            severity *= 10; // Prioritize Non-Prisoners
-        }
-
-        return severity;
+        patients.sort(Comparator.comparing((Person patient) -> !patient.getPrisonerStatus().isFreeOrBondsman())
+                            .thenComparing(Person::getNonPermanentInjurySeverity, Comparator.reverseOrder()));
     }
 
     /**

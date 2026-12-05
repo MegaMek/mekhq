@@ -140,11 +140,15 @@ class StratConCombatBonusProjectionTest {
     }
 
     @Test
-    void withoutStratConNoCombatBonusIsPaid() {
+    void withoutStratConCountsTheBonusesCombatPayWasSpreadAcross() {
         campaignOptions.set(CampaignOption.STRAT_CON_PLAY_TYPE, StratConPlayType.DISABLED);
 
-        assertEquals(0.0, StratConCombatBonusProjection.project(campaign,
-              contract(ContractObjectiveType.PLANETARY_ASSAULT)).bonusCount(), DELTA);
+        // One a month per point of Scale: Scale 4 x 6 months
+        StratConCombatBonusProjection projection = StratConCombatBonusProjection.project(campaign,
+              contract(ContractObjectiveType.PLANETARY_ASSAULT));
+
+        assertEquals(24.0, projection.bonusCount(), DELTA);
+        assertTrue(projection.isWithoutStratCon());
     }
 
     // Combat bonuses a month, which combat pay is spread across

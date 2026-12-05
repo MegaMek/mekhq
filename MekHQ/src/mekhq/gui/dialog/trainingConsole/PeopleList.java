@@ -399,11 +399,7 @@ final class PeopleList extends JPanel {
         }
 
         private static Border rowBorder(boolean selected) {
-            return BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-                  BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, scaleForGUI(2), 0, 0, selected ? ACCENT : SURFACE_DEEP),
-                        BorderFactory.createEmptyBorder(0, scaleForGUI(8), 0, scaleForGUI(10))));
+            return Hud.selectableRowBorder(selected, 0, 7, 10);
         }
 
         private static JLabel cell(Font font, Color color) {
@@ -418,7 +414,7 @@ final class PeopleList extends JPanel {
               int index, boolean selectedInList, boolean cellHasFocus) {
             Person person = entry.person();
             boolean selected = isSelected.test(person);
-            setBackground(selected ? SURFACE : SURFACE_DEEP);
+            setBackground(selected ? SELECTED_SURFACE : SURFACE_DEEP);
             setBorder(selected ? selectedBorder : unselectedBorder);
             checkBox.setSelected(selected);
 

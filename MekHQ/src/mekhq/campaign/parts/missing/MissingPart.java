@@ -426,9 +426,12 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
     }
 
     /**
+     * Counts the spares that can replace this part. The repair bay and the parts acquisition dialog both ask here, so
+     * they agree on how many replacements are on their way.
+     *
      * @return the spares on hand and on their way that can replace this part, and how many are on order
      */
-    protected PartInventory getReplacementInventory() {
+    public PartInventory getReplacementInventory() {
         return getPartInventory(getNewPart());
     }
 

@@ -34,34 +34,22 @@ package mekhq.campaign.mission.contract.contractGeneration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.ToDoubleFunction;
 
 import megamek.client.ratgenerator.FactionRecord;
 import megamek.common.enums.SkillLevel;
-import megamek.common.units.Entity;
 import mekhq.campaign.enums.DragoonRating;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.EnemyUnitProfile;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.PlayerTeamValues;
+import mekhq.campaign.mission.utilities.CombatRole;
 import mekhq.campaign.universe.RATGeneratorConnector;
 import org.junit.jupiter.api.Test;
 
 class ChaosContractDeterminationDifficultyTest {
     private static final double DELTA = 0.0001;
-    /** The Total Warfare skill multiplier for a 3/4 (Veteran) crew. */
-    private static final double VETERAN_MULTIPLIER = 1.32;
-    /** Regular (4/5) crews are the neutral point of the skill table. */
-    private static final ToDoubleFunction<Entity> REGULAR_CREWS = unit -> 1.0;
-
-    private static Entity unit(final boolean isMek, final int genericBattleValue) {
-        Entity entity = mock(Entity.class);
-        when(entity.isMek()).thenReturn(isMek);
-        when(entity.getGenericBattleValue()).thenReturn(genericBattleValue);
-        return entity;
-    }
 
     // --- modifySkillLevelBasedOnFaction ---
 
@@ -94,63 +82,113 @@ class ChaosContractDeterminationDifficultyTest {
               ChaosContractDeterminationDifficulty.modifySkillLevelBasedOnFaction("FS", SkillLevel.REGULAR));
     }
 
-    // --- estimatePlayerPower ---
+    // --- ratingFromStrengthRatio ---
 
     @Test
-    void noUnitsHaveNoPower() {
-        assertEquals(0, ChaosContractDeterminationDifficulty.estimatePlayerPower(List.of(), REGULAR_CREWS), DELTA);
+    void evenStrengthRatesAsEvenlyMatched() {
+        assertEquals(5, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(1.0));
     }
 
     @Test
-    void regularCrewsUseGenericBattleValueUnchanged() {
-        List<Entity> units = List.of(unit(true, 1000), unit(true, 1200));
-
-        assertEquals(1100, ChaosContractDeterminationDifficulty.estimatePlayerPower(units, REGULAR_CREWS), DELTA);
+    void eachTwentyPercentStepMovesTheRatingOnePoint() {
+        assertEquals(6, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(1.2));
+        assertEquals(4, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(1 / 1.2));
     }
 
     @Test
-    void crewSkillScalesPlayerPower() {
-        List<Entity> units = List.of(unit(true, 1000));
-
-        assertEquals(1000 * VETERAN_MULTIPLIER,
-              ChaosContractDeterminationDifficulty.estimatePlayerPower(units, unit -> VETERAN_MULTIPLIER), DELTA);
+    void doubleAndHalfStrengthSitEquallyFarFromEven() {
+        assertEquals(9, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(2.0));
+        assertEquals(1, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(0.5));
     }
 
     @Test
-    void crewSkillIsAppliedPerUnit() {
-        Entity veteranMek = unit(true, 1000);
-        Entity regularMek = unit(true, 1000);
-        ToDoubleFunction<Entity> multipliers = unit -> (unit == veteranMek) ? VETERAN_MULTIPLIER : 1.0;
+    void ratingIsClampedToTheScale() {
+        assertEquals(10, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(100));
+        assertEquals(1, ChaosContractDeterminationDifficulty.ratingFromStrengthRatio(0));
+    }
 
-        assertEquals((1000 * VETERAN_MULTIPLIER + 1000) / 2,
-              ChaosContractDeterminationDifficulty.estimatePlayerPower(List.of(veteranMek, regularMek), multipliers),
-              DELTA);
+    // --- estimateClanOvershoot ---
+
+    @Test
+    void smallFormationsOvershootByHalfAFormation() {
+        assertEquals(8500.0 / 8000, ChaosContractDeterminationDifficulty.estimateClanOvershoot(1000, 8000), DELTA);
     }
 
     @Test
-    void nonMeksAreLeftOutWhenTheForceFieldsMeks() {
-        Entity infantry = unit(false, 50);
-        List<Entity> units = List.of(unit(true, 1000), unit(true, 1200), infantry);
-
-        // Infantry would otherwise drag the average from 1100 down to 750.
-        assertEquals(1100, ChaosContractDeterminationDifficulty.estimatePlayerPower(units, REGULAR_CREWS), DELTA);
-        verify(infantry, never()).getGenericBattleValue();
+    void formationLargerThanTheBudgetIsFieldedWhole() {
+        assertEquals(2.5, ChaosContractDeterminationDifficulty.estimateClanOvershoot(10000, 4000), DELTA);
     }
 
     @Test
-    void forceWithoutMeksIsAveragedAcrossEverything() {
-        List<Entity> units = List.of(unit(false, 800), unit(false, 50));
+    void noOvershootWithoutAFormationOrBudget() {
+        assertEquals(1.0, ChaosContractDeterminationDifficulty.estimateClanOvershoot(0, 8000), DELTA);
+        assertEquals(1.0, ChaosContractDeterminationDifficulty.estimateClanOvershoot(1000, 0), DELTA);
+    }
 
-        assertEquals(425, ChaosContractDeterminationDifficulty.estimatePlayerPower(units, REGULAR_CREWS), DELTA);
+    // --- player budget and strength ---
+
+    @Test
+    void stratConSinglesBudgetsFromPatrolTeamsToo() {
+        assertEquals(List.of(CombatRole.FRONTLINE, CombatRole.MANEUVER, CombatRole.PATROL),
+              ChaosContractDeterminationDifficulty.getBudgetRoles(true));
+        assertEquals(List.of(CombatRole.FRONTLINE, CombatRole.MANEUVER),
+              ChaosContractDeterminationDifficulty.getBudgetRoles(false));
     }
 
     @Test
-    void fullBattleValueIsNeverCalculated() {
-        Entity mek = unit(true, 1000);
+    void stratConSinglesBudgetIsEveryTeamCombined() {
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 6000, 15000),
+              new PlayerTeamValues(CombatRole.MANEUVER, 10000, 25000));
 
-        ChaosContractDeterminationDifficulty.estimatePlayerPower(List.of(mek), REGULAR_CREWS);
+        assertEquals(16000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, true));
+    }
 
-        verify(mek, never()).calculateBattleValue();
+    @Test
+    void otherwiseTheBudgetIsATypicalTeam() {
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 6000, 15000),
+              new PlayerTeamValues(CombatRole.MANEUVER, 10000, 25000));
+
+        assertEquals(8000, ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, false));
+    }
+
+    @Test
+    void teamsWithoutValueFallBackToTheDefaultBudget() {
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 0, 0));
+
+        assertEquals(ChaosContractDeterminationDifficulty.DEFAULT_BATTLE_VALUE_BUDGET,
+              ChaosContractDeterminationDifficulty.calculatePlayerBudget(teams, false));
+    }
+
+    @Test
+    void playerStrengthIsMeasuredAgainstTheBudget() {
+        // Budgeted at 1000 points, but one unit is uncrewed, so only 2000 BV2 of it can fight.
+        List<PlayerTeamValues> teams = List.of(new PlayerTeamValues(CombatRole.FRONTLINE, 1000, 2000));
+
+        assertEquals(2.0, ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(teams), DELTA);
+    }
+
+    @Test
+    void noTeamsHaveNoStrength() {
+        assertEquals(0, ChaosContractDeterminationDifficulty.calculatePlayerStrengthPerBudgetPoint(List.of()), DELTA);
+    }
+
+    // --- enemy profile ---
+
+    @Test
+    void genericBattleValueCampaignsCompareBattleValuePerGenericPoint() {
+        EnemyUnitProfile enemy = new EnemyUnitProfile(1000, 1500);
+
+        // Tech and skill both show up: 1500 BV2 at a 2.0 skill multiplier, per 1000 Generic BV.
+        assertEquals(3.0, enemy.strengthPerBudgetPoint(true, 2.0), DELTA);
+        assertEquals(1000, enemy.averageUnitBudgetValue(true, 2.0), DELTA);
+    }
+
+    @Test
+    void battleValueCampaignsAlreadyPriceSkillIntoTheBudget() {
+        EnemyUnitProfile enemy = new EnemyUnitProfile(1000, 1500);
+
+        assertEquals(1.0, enemy.strengthPerBudgetPoint(false, 2.0), DELTA);
+        assertEquals(3000, enemy.averageUnitBudgetValue(false, 2.0), DELTA);
     }
 
     // --- equipment rating reaching the RAT generator ---

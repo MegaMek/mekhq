@@ -36,17 +36,19 @@ import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Image;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.swing.JTable;
+import javax.swing.event.TableModelEvent;
 import javax.swing.table.TableCellRenderer;
 
 import jakarta.annotation.Nullable;
-import megamek.client.ui.util.UIUtil;
 import megamek.common.rolls.TargetRoll;
 import mekhq.IconPackage;
 import mekhq.campaign.LocalHangar;
@@ -74,6 +76,9 @@ public class TaskTableModel extends DataTableModel<IPartWork> {
 
     private final CampaignGUI gui;
     private final ITechWorkPanel panel;
+    // Each task's cell, built the first time it is drawn; see Renderer#getTableCellRendererComponent
+    private final Map<IPartWork, RepairTaskInfo> taskCells = new IdentityHashMap<>();
+    private @Nullable Person taskCellsTech;
 
     private interface REPAIR_STATE { // TODO : Enum Swapover
         int AVAILABLE = 0;
@@ -91,8 +96,8 @@ public class TaskTableModel extends DataTableModel<IPartWork> {
     }
 
     /**
-     * Sets the tasks to show, and works out once which other units need each salvaged part. A task's text is built
-     * every time its row is drawn, so the check is done here rather than there.
+     * Sets the tasks to show, and works out once which other units need each salvaged part. A task's cell is built
+     * again whenever the cells are cleared, so the check is done here rather than there.
      *
      * @param tasks the tasks to show
      */
@@ -204,44 +209,76 @@ public class TaskTableModel extends DataTableModel<IPartWork> {
         return new TaskTableModel.Renderer(icons);
     }
 
-    public class Renderer extends RepairTaskInfo implements TableCellRenderer {
+    /**
+     * Throws away every task's cached cell, so each is built again the next time it is drawn. The task list being
+     * replaced does this by itself; call it when something a cell shows changes without the list changing, such as
+     * stock arriving or the AsTech pool shrinking.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void clearTaskCells() {
+        // The table adopts each cell it draws and never lets go, so detach them or every rebuild would leak one
+        for (RepairTaskInfo cell : taskCells.values()) {
+            Container parent = cell.getParent();
+            if (parent != null) {
+                parent.remove(cell);
+            }
+        }
+        taskCells.clear();
+    }
+
+    @Override
+    public void fireTableChanged(TableModelEvent event) {
+        clearTaskCells();
+        super.fireTableChanged(event);
+    }
+
+    public class Renderer implements TableCellRenderer {
+        private final IconPackage icons;
 
         public Renderer(IconPackage icons) {
-            super(icons);
+            this.icons = icons;
         }
 
+        /**
+         * Hands back the task's own cell, building it the first time. Building it works out the task's state and
+         * parses its HTML text, which are too slow to repeat every time the table is drawn, so it is kept until
+         * {@link TaskTableModel#clearTaskCells()}. The selected tech decides whether a task can be attempted, so selecting another
+         * one rebuilds every cell.
+         */
         @Override
         public Component getTableCellRendererComponent(JTable table, Object value,
               boolean isSelected, boolean hasFocus,
               int row, int column) {
-            // Tall enough for six lines: a salvage task naming the units that need its part has one more than most
-            table.setRowHeight(UIUtil.scaleForGUI(115));
-            Component c = this;
-            int actualCol = table.convertColumnIndexToModel(column);
-            int actualRow = table.convertRowIndexToModel(row);
-            setToolTipText(getTaskTooltip(getTaskAt(actualRow)));
+            IPartWork task = getTaskAt(table.convertRowIndexToModel(row));
+            Person selectedTech = panel.getSelectedTech();
+            if (!Objects.equals(selectedTech, taskCellsTech)) {
+                clearTaskCells();
+                taskCellsTech = selectedTech;
+            }
 
-            String taskDescription = getValueAt(actualRow, actualCol).toString();
-            String requiredSkillText = getRequiredSkillText(getTaskAt(actualRow));
+            RepairTaskInfo cell = taskCells.computeIfAbsent(task, this::buildTaskCell);
+            cell.setHighlighted(isSelected);
+            cell.setBackground(table.getBackground());
+            cell.setForeground(table.getForeground());
+            return cell;
+        }
+
+        private RepairTaskInfo buildTaskCell(IPartWork part) {
+            RepairTaskInfo cell = new RepairTaskInfo(icons);
+            cell.setToolTipText(getTaskTooltip(part));
+
+            String taskDescription = part.getDesc();
+            String requiredSkillText = getRequiredSkillText(part);
             int closingTagIndex = taskDescription.lastIndexOf("</html>");
             if (closingTagIndex >= 0) {
-                setText(taskDescription.substring(0, closingTagIndex) +
-                              requiredSkillText +
-                              taskDescription.substring(closingTagIndex));
+                cell.setText(taskDescription.substring(0, closingTagIndex) +
+                                   requiredSkillText +
+                                   taskDescription.substring(closingTagIndex));
             } else {
-                setText("<html>" + taskDescription + requiredSkillText + "</html>");
+                cell.setText("<html>" + taskDescription + requiredSkillText + "</html>");
             }
-
-            if (isSelected) {
-                highlightBorder();
-            } else {
-                unhighlightBorder();
-            }
-
-            c.setBackground(table.getBackground());
-            c.setForeground(table.getForeground());
-
-            IPartWork part = getTaskAt(actualRow);
 
             int availableLevel = REPAIR_STATE.AVAILABLE;
 
@@ -364,17 +401,17 @@ public class TaskTableModel extends DataTableModel<IPartWork> {
             String[] imgData = Part.findPartImage(part);
             String imgPath = imgData[0] + imgData[1] + imgMod + ".png";
 
-            Image imgTool = getToolkit().getImage(imgPath);
+            Image imgTool = cell.getToolkit().getImage(imgPath);
 
-            this.setImage(imgTool);
+            cell.setImage(imgTool);
 
             if (setSecondary) {
-                this.setSecondaryImage(getToolkit().getImage("data/images/misc/repair/working.png")); // TODO : Remove inline file path
+                cell.setSecondaryImage(cell.getToolkit().getImage("data/images/misc/repair/working.png")); // TODO : Remove inline file path
             } else {
-                this.setSecondaryImage(null);
+                cell.setSecondaryImage(null);
             }
 
-            return c;
+            return cell;
         }
     }
 }

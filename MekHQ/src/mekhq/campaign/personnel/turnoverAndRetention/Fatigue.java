@@ -264,6 +264,10 @@ public class Fatigue {
      * Sends a person on leave if their effective fatigue has reached the campaign's leave threshold, and they are an
      * active, free member of the campaign who isn't busy or injured. Does nothing if the threshold is 0.
      *
+     * <p>The person is marked as being on fatigue leave, so that this leave (and only this leave) ends once their
+     * fatigue has recovered. They are also marked as recovering from fatigue, as a threshold below the "Tired" state
+     * would otherwise send them on leave without it.</p>
+     *
      * @param campaign         the campaign context in which the person operates.
      * @param person           the person to check.
      * @param effectiveFatigue the person's effective fatigue.
@@ -288,6 +292,8 @@ public class Fatigue {
                   !isInjured &&
                   isActive) {
             person.changeStatus(campaign, campaign.getLocalDate(), PersonnelStatus.ON_LEAVE);
+            person.setIsOnFatigueLeave(true);
+            person.setIsRecoveringFromFatigue(true);
         }
     }
 
@@ -445,9 +451,12 @@ public class Fatigue {
      *
      * <p>If the person has fatigue, their fatigue is reduced based on a standard recovery rate,
      * with additional adjustments if they are on leave or if the campaign has no active contracts, and if field
-     * kitchens are within capacity. If fatigue becomes zero or less, the person's recovery state is cleared, and their
-     * status may be updated to {@code ACTIVE} if they were previously on leave. People who are already recovering are
-     * still sent on leave if their fatigue has reached the leave threshold.</p>
+     * kitchens are within capacity. If fatigue becomes zero or less, the person's recovery state is cleared. People
+     * who are already recovering are still sent on leave if their fatigue has reached the leave threshold.</p>
+     *
+     * <p>Someone who was sent on leave because of fatigue returns to {@code ACTIVE} once their fatigue is zero or
+     * less. This happens even if fatigue or the leave threshold has since been turned off, so no one is stranded on
+     * leave. Leave for any other reason (maternity, travelling with a student, or set by hand) is left alone.</p>
      *
      * @param campaign                       the campaign context in which the fatigue recovery occurs.
      * @param person                         the person whose fatigue recovery is being handled.
@@ -490,13 +499,13 @@ public class Fatigue {
                     }
 
                     person.setIsRecoveringFromFatigue(false);
-
-                    if ((campaign.getCampaignOptions().get(CampaignOption.FATIGUE_LEAVE_THRESHOLD) != 0)
-                              && (person.getStatus().isOnLeave())) {
-                        person.changeStatus(campaign, campaign.getLocalDate(), PersonnelStatus.ACTIVE);
-                    }
                 }
             }
+        }
+
+        boolean isOnFatigueLeave = person.getStatus().isOnLeave() && person.isOnFatigueLeave();
+        if (isOnFatigueLeave && (person.getFatigueDirect() <= 0)) {
+            person.changeStatus(campaign, campaign.getLocalDate(), PersonnelStatus.ACTIVE);
         }
     }
 }

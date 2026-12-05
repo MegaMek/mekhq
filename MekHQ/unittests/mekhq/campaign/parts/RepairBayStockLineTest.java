@@ -92,7 +92,7 @@ class RepairBayStockLineTest {
         Unit locust = locustBeingStripped();
         mediumLasersOnTheirWay(locust, 8);
 
-        assertEquals("Stock: 0 (8 due in 5 days)", plainText(mediumLaser(locust).countStock().describe()));
+        assertEquals("Stock: 0 (8, 1st due 5d)", plainText(mediumLaser(locust).countStock().describe()));
     }
 
     @Test
@@ -122,7 +122,7 @@ class RepairBayStockLineTest {
         campaign.getQuartermaster()
               .addPart(new AmmoStorage(0, machineGunAmmo.getType(), 100, campaign), DAYS_TO_ARRIVE, false);
 
-        assertEquals("Stock: 0 shots (100 due in 5 days)",
+        assertEquals("Stock: 0 shots (100, 1st due 5d)",
               plainText(machineGunAmmo.countStock().describe()));
     }
 

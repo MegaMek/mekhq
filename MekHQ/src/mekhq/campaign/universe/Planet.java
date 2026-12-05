@@ -33,6 +33,9 @@
  */
 package mekhq.campaign.universe;
 
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+import static mekhq.utilities.MHQInternationalization.getTextAt;
+
 import java.time.LocalDate;
 import java.util.*;
 
@@ -73,6 +76,7 @@ import mekhq.campaign.universe.enums.PlanetaryType;
 @JsonDeserialize(converter = Planet.PlanetPostLoader.class)
 public class Planet {
     private static final MMLogger logger = MMLogger.create(Planet.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.Universe";
 
     /**
      * Temperature (in degrees Celsius) reported for a planet that records no temperature for the requested date. A
@@ -893,13 +897,29 @@ public class Planet {
      * A function to return any planetary related modifiers to a target roll for acquiring parts. Feeds in the campaign
      * options because this will include important information about these mods as well as faction information.
      *
-     * @param when    - a LocalDate object for the campaign to retrieve information from the planet
-     * @param options - the campaign options from which important values need to be determined
+     * <p>A world no one lives in, or one whose tech is Regressed or whose industry or output is F, supplies nothing.
+     * The returned impossible modifier says which.</p>
+     *
+     * <p>The enemies of the force's active contracts count as being at war with it, whatever the faction hints say.
+     * Without this, a mercenary force (which the hints put at war with almost no one) would count every faction that
+     * hires mercenaries as its own, including the one it is fighting.</p>
+     *
+     * @param when                  - a LocalDate object for the campaign to retrieve information from the planet
+     * @param options               - the campaign options from which important values need to be determined
+     * @param faction               the buyer's faction
+     * @param contractEnemyFactions the enemy factions of the buyer's active contracts
+     * @param clanPart              whether the item is Clan tech
      *
      * @return an updated TargetRoll with planet specific mods
      */
     public @Nonnull List<TargetRollModifier> getAcquisitionMods(LocalDate when, CampaignOptions options,
-          Faction faction, boolean clanPart) {
+          Faction faction, Set<Faction> contractEnemyFactions, boolean clanPart) {
+        // an abandoned world's data is all X, which would otherwise read as a Regressed world
+        if (isEmpty(when)) {
+            return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                  getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.uninhabited")));
+        }
+
         List<TargetRollModifier> result = new ArrayList<>();
         // check faction limitations
         Set<Faction> planetFactions = getFactionSet(when);
@@ -911,10 +931,18 @@ public class Planet {
             boolean clanCrossover = true;
             boolean noClansPresent = true;
             for (Faction planetFaction : planetFactions) {
-                if (faction.equals(planetFaction)) {
+                boolean isAtWar = contractEnemyFactions.contains(planetFaction) ||
+                                        RandomFactionGenerator.getInstance()
+                                              .getFactionHints()
+                                              .isAtWarWith(faction, planetFaction, when);
+                // a mercenary force buys freely from anyone who hires mercenaries and is not at war with it
+                boolean isMercenaryEmployer = faction.isMercenary() &&
+                                                    !isAtWar &&
+                                                    planetFaction.isUsesMercenaries(when.getYear());
+                if (faction.equals(planetFaction) || isMercenaryEmployer) {
                     ownFaction = true;
                 }
-                if (RandomFactionGenerator.getInstance().getFactionHints().isAtWarWith(faction, planetFaction, when)) {
+                if (isAtWar) {
                     enemies = true;
                 } else if (RandomFactionGenerator.getInstance()
                                  .getFactionHints()
@@ -936,26 +964,29 @@ public class Planet {
                           !neutrals &&
                           !allies &&
                           !options.get(CampaignOption.PLANET_ACQUISITION_FACTION_LIMIT).generateOnEnemyPlanets()) {
-                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE, "No supplies from enemy planets"));
+                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                          getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.enemyPlanet")));
                 } else if (neutrals &&
                                  !allies &&
                                  !options.get(CampaignOption.PLANET_ACQUISITION_FACTION_LIMIT).generateOnNeutralPlanets()) {
-                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE, "No supplies from neutral planets"));
+                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                          getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.neutralPlanet")));
                 } else if (allies && !options.get(CampaignOption.PLANET_ACQUISITION_FACTION_LIMIT).generateOnAlliedPlanets()) {
-                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE, "No supplies from allied planets"));
+                    return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                          getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.alliedPlanet")));
                 } else if (clanCrossover && options.get(CampaignOption.PLANET_ACQUISITION_NO_CLAN_CROSSOVER)) {
                     return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
-                          "The clans and inner sphere do not trade supplies"));
+                          getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.clanCrossover")));
                 }
             }
 
             if (noClansPresent && clanPart) {
                 if (options.get(CampaignOption.NO_CLAN_PARTS_FROM_IS)) {
                     return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
-                          "No clan parts from non-clan factions"));
+                          getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.noClanPartsFromNonClan")));
                 }
                 result.add(new TargetRollModifier(options.get(CampaignOption.PENALTY_CLAN_PARTS_FROM_IS),
-                      "clan parts from non-clan faction"));
+                      getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.clanPartsFromNonClan")));
             }
         }
 
@@ -965,19 +996,26 @@ public class Planet {
             socioIndustrial = new SocioIndustrialData();
         }
 
-        // don't allow acquisitions from caveman planets
-        if ((socioIndustrial.tech == PlanetarySophistication.REGRESSED) ||
-                  (socioIndustrial.industry == PlanetaryRating.F) ||
-                  (socioIndustrial.output == PlanetaryRating.F)) {
-            return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE, "Regressed: Pre-industrial world"));
+        // worlds without the tech, industry or output to make parts supply nothing
+        if (socioIndustrial.tech == PlanetarySophistication.REGRESSED) {
+            return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                  getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.regressedTech")));
+        }
+        if (socioIndustrial.industry == PlanetaryRating.F) {
+            return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                  getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.noIndustry")));
+        }
+        if (socioIndustrial.output == PlanetaryRating.F) {
+            return List.of(new TargetRollModifier(TargetRoll.IMPOSSIBLE,
+                  getTextAt(RESOURCE_BUNDLE, "Planet.acquisition.noOutput")));
         }
 
         result.add(new TargetRollModifier(options.getPlanetTechAcquisitionBonus(socioIndustrial.tech),
-              "planet tech: " + socioIndustrial.tech.getName()));
+              getFormattedTextAt(RESOURCE_BUNDLE, "Planet.acquisition.tech", socioIndustrial.tech.getName())));
         result.add(new TargetRollModifier(options.getPlanetIndustryAcquisitionBonus(socioIndustrial.industry),
-              "planet industry: " + socioIndustrial.industry.getName()));
+              getFormattedTextAt(RESOURCE_BUNDLE, "Planet.acquisition.industry", socioIndustrial.industry.getName())));
         result.add(new TargetRollModifier(options.getPlanetOutputAcquisitionBonus(socioIndustrial.output),
-              "planet output: " + socioIndustrial.output.getName()));
+              getFormattedTextAt(RESOURCE_BUNDLE, "Planet.acquisition.output", socioIndustrial.output.getName())));
 
         return result;
     }

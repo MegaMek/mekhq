@@ -128,8 +128,10 @@ public final class ContractAcceptance {
         ContractCharacteristics.paySigningBonus(campaign, contract);
 
         // Taking up arms against the enemy costs standing with them. A covert sponsor, if any, takes the hit in the
-        // visible enemy's place, and the enemy-disposition characteristic scales it.
-        if (campaign.getCampaignOptions().get(CampaignOption.TRACK_FACTION_STANDING)) {
+        // visible enemy's place, and the enemy-disposition characteristic scales it. A cadre duty is exempt: its
+        // opposition is the employer's own trainees, not a genuine enemy.
+        if (campaign.getCampaignOptions().get(CampaignOption.TRACK_FACTION_STANDING)
+                  && !contract.getObjectiveType().isCadreDuty()) {
             FactionStandings factionStandings = campaign.getPlayerForce().getFactionStandings();
             double regardMultiplier = campaign.getCampaignOptions().get(CampaignOption.REGARD_MULTIPLIER)
                                             * ContractCharacteristics.getEnemyRegardMultiplier(contract);

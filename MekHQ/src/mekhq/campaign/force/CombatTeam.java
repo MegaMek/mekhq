@@ -179,11 +179,10 @@ public class CombatTeam {
         List<AbstractContract> activeContracts = campaign.getActiveContracts();
         AbstractContract defaultContract = activeContracts.isEmpty() ? null : activeContracts.getFirst();
         UUID defaultMissionId = (defaultContract == null) ? NO_MISSION : defaultContract.getId();
-        LocalDate today = campaign.getLocalDate();
         int reassignedTeams = 0;
         for (CombatTeam combatTeam : campaign.getPlayerForce().getCombatTeamsAsMap(campaign).values()) {
             AbstractContract contract = combatTeam.getContract(campaign);
-            boolean hasActiveContract = (contract != null) && contract.isActiveOn(today);
+            boolean hasActiveContract = (contract != null) && activeContracts.contains(contract);
             boolean isAlreadyOnDefault = Objects.equals(combatTeam.getMissionId(), defaultMissionId);
             if (hasActiveContract || isAlreadyOnDefault) {
                 continue;

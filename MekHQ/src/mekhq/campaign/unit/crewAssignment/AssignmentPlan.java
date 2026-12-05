@@ -891,6 +891,27 @@ public class AssignmentPlan {
     }
 
     /**
+     * The units that have crew aboard now but would have none once the staged changes are applied, such as after
+     * taking everyone out of the units shown. Temporary crew are not counted, as they cannot crew a unit on their own.
+     *
+     * @return those units, in the order their changes were staged
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public List<Unit> unitsLeftWithoutCrew() {
+        final Set<Unit> units = new LinkedHashSet<>();
+        for (StagedAssignment change : changes.values()) {
+            final Unit unit = change.fromUnit();
+            if ((unit != null) && !units.contains(unit) && !unit.getCrew().isEmpty()
+                      && plannedCrewOf(unit).isEmpty()) {
+                units.add(unit);
+            }
+        }
+        return new ArrayList<>(units);
+    }
+
+    /**
      * Takes a person's staged crew move out of the plan, as one step of history, so they stay where they are now. This
      * is refused when the seat they would go back to has been staged to someone else in the meantime.
      *

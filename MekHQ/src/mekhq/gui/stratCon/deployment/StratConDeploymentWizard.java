@@ -180,11 +180,18 @@ public class StratConDeploymentWizard extends JDialog {
     // been touched and falls back to the client-option default. Applied to the scenario on commit.
     private final transient Map<Integer, Boolean> offBoardChoiceByForceId = new HashMap<>();
 
+    // The player's explicit off-board choice per auxiliary unit ID (artillery only). A unit absent from the map has not
+    // been touched and falls back to the client-option default. Applied to the scenario on commit.
+    private final transient Map<UUID, Boolean> offBoardChoiceByUnitId = new HashMap<>();
+
     // The force or unit whose dossier is showing, and whether it is focused from the staged tray (so Stage acts as
     // Unstage) rather than from the board. A staged item never appears on the board, so these two focus sources never
     // point at the same item.
     private transient Object focusedItem;
     private boolean focusedFromStagedTray;
+    // Every item picked where the focused one is, which Stage or Unstage acts on together. On every page but Primary,
+    // which takes exactly one force, several can be picked on the board; several can always be picked in the tray.
+    private transient List<Object> pickedItems = List.of();
 
     // Budget inputs for the unit pages, gathered from the scenario when its page is loaded.
     private int leadershipSkill;
@@ -335,6 +342,10 @@ public class StratConDeploymentWizard extends JDialog {
         closeGuide();
         guideButton.setText("?  " + guideText(guideKey(mode) + ".button").toUpperCase(Locale.ROOT));
 
+        // Only one force can be the primary, so only the other pages let the player pick several at once
+        boardList.setSelectionMode((mode == DeploymentMode.PRIMARY) ? ListSelectionModel.SINGLE_SELECTION :
+                                         ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+
         // The role filter only applies to formation pages; hide it (and drop any stale selection) on the unit pages.
         boolean showRoleFilter = !mode.isUnitTier();
         if (!showRoleFilter && (roleFilter.getSelectedIndex() != 0)) {
@@ -362,6 +373,7 @@ public class StratConDeploymentWizard extends JDialog {
         deployedReinforcementForces.clear();
         deployedLooseUnits.clear();
         offBoardChoiceByForceId.clear();
+        offBoardChoiceByUnitId.clear();
     }
 
     private JPanel buildCommandBar() {
@@ -435,8 +447,9 @@ public class StratConDeploymentWizard extends JDialog {
     private JPanel buildRoleFilter() {
         roleFilter.addItem(getTextAt(RESOURCE_BUNDLE, "deploymentWizard.filter.allRoles"));
         for (CombatRole role : CombatRole.values()) {
-            // Auxiliary and Reserve are not deployable combat roles, so they are not offered as filters.
-            if ((role == CombatRole.AUXILIARY) || (role == CombatRole.RESERVE)) {
+            // Reserve is never a deployable combat role, so it is not offered as a filter. Auxiliary stays: Auxiliary
+            // formations can be sent as reinforcements.
+            if (role == CombatRole.RESERVE) {
                 continue;
             }
             roleFilter.addItem(role);
@@ -680,7 +693,8 @@ public class StratConDeploymentWizard extends JDialog {
         String query = searchField.getText().trim().toLowerCase(Locale.ROOT);
         Object roleSelection = roleFilter.getSelectedItem();
         CombatRole roleQuery = (roleSelection instanceof CombatRole role) ? role : null;
-        Object focused = boardList.getSelectedValue();
+        List<Object> picked = boardList.getSelectedValuesList();
+        Object focused = boardLeadItem();
 
         boardModel.clear();
         for (Object item : allItems) {
@@ -698,10 +712,27 @@ public class StratConDeploymentWizard extends JDialog {
             }
         }
 
-        // Keep the focused item selected if it survived the filter, so the dossier does not flicker away mid-search.
-        if ((focused != null) && boardModel.contains(focused)) {
-            boardList.setSelectedValue(focused, true);
+        // Keep the items picked selected if they survived the filter, so the dossier does not flicker away
+        // mid-search. The focused one is picked last, so it stays the one the dossier shows.
+        int[] indices = picked.stream().mapToInt(boardModel::indexOf).filter(index -> index >= 0).toArray();
+        if (indices.length > 0) {
+            boardList.setSelectedIndices(indices);
+            int focusedIndex = (focused == null) ? -1 : boardModel.indexOf(focused);
+            if (focusedIndex >= 0) {
+                boardList.addSelectionInterval(focusedIndex, focusedIndex);
+                boardList.ensureIndexIsVisible(focusedIndex);
+            }
+        } else if ((focusedItem != null) && !focusedFromStagedTray && (pickedItems.size() > 1)) {
+            // Everything picked is hidden now; Stage falls back to the focused item alone, as with a single pick
+            pickedItems = List.of();
+            inspector.setStageButtonStaged(false, 1);
         }
+    }
+
+    /** @return the board item last clicked or reached with the keyboard, if it is selected; otherwise {@code null} */
+    private @Nullable Object boardLeadItem() {
+        int leadIndex = boardList.getLeadSelectionIndex();
+        return ((leadIndex >= 0) && boardList.isSelectedIndex(leadIndex)) ? boardModel.getElementAt(leadIndex) : null;
     }
 
     private static boolean matchesRole(Object item, @Nullable CombatRole roleQuery) {
@@ -730,36 +761,58 @@ public class StratConDeploymentWizard extends JDialog {
 
     // region focus and staging
 
-    /** Focuses the board selection (a candidate to stage), clearing any staged-tray selection. */
+    /**
+     * Focuses the board selection (candidates to stage), clearing any staged-tray selection. The dossier shows the item
+     * last clicked; Stage acts on every item picked.
+     */
     private void focusFromBoard() {
-        Object focused = boardList.getSelectedValue();
-        if (focused == null) {
+        List<Object> picked = boardList.getSelectedValuesList();
+        if (picked.isEmpty()) {
             return;
+        }
+        Object focused = boardLeadItem();
+        if (focused == null) {
+            focused = picked.get(0);
         }
         inspector.clearStagedSelection();
 
         focusedItem = focused;
         focusedFromStagedTray = false;
+        pickedItems = List.copyOf(picked);
         showDossier(focused, mode == DeploymentMode.REINFORCE);
         updateOffBoardOption(focused);
         inspector.setStageButtonEnabled(true);
-        inspector.setStageButtonStaged(false);
+        inspector.setStageButtonStaged(false, pickedItems.size());
     }
 
-    /** Focuses a staged-tray selection (a candidate to unstage), clearing any board selection. Dividers are ignored. */
+    /**
+     * Focuses a staged-tray selection (candidates to unstage), clearing any board selection. Dividers are ignored. The
+     * dossier shows the item last clicked; Unstage acts on every item picked that is not locked.
+     */
     private void focusFromStagedTray() {
-        Object focused = inspector.getSelectedStagedItem();
-        if (focused == null) {
+        List<Object> selected = inspector.getSelectedStagedItems();
+        if (selected.isEmpty()) {
             return;
         }
-        if (focused instanceof DeploymentItemRenderer.SectionHeader) {
+        List<Object> picked = new ArrayList<>();
+        for (Object item : selected) {
+            if (!(item instanceof DeploymentItemRenderer.SectionHeader)) {
+                picked.add(item);
+            }
+        }
+        if (picked.isEmpty()) {
             inspector.clearStagedSelection();
             return;
+        }
+        Object focused = inspector.getLeadStagedItem();
+        if ((focused == null) || (focused instanceof DeploymentItemRenderer.SectionHeader)) {
+            focused = picked.get(0);
         }
         boardList.clearSelection();
 
         focusedItem = focused;
         focusedFromStagedTray = true;
+        pickedItems = List.copyOf(picked);
         // Show the dossier for whatever the item was staged as, regardless of which page is open. Only a newly-staged
         // reinforcement gets the prospective roll/odds/arrival preview; an already-committed force shows its plain
         // formation dossier, since its reinforcement roll is already spent.
@@ -768,9 +821,10 @@ public class StratConDeploymentWizard extends JDialog {
         showDossier(focused, asReinforcement);
         updateOffBoardOption(focused);
         // Forces and units already committed to the scenario are locked: they can only be changed by resetting the
-        // deployment, so the unstage control is disabled for them.
-        inspector.setStageButtonEnabled(isUnlocked(focused));
-        inspector.setStageButtonStaged(true);
+        // deployment, so Unstage passes over them, and is disabled when they are all that is picked.
+        int unlocked = (int) pickedItems.stream().filter(this::isUnlocked).count();
+        inspector.setStageButtonEnabled(unlocked > 0);
+        inspector.setStageButtonStaged(true, Math.max(1, unlocked));
     }
 
     private void showDossier(Object item, boolean asReinforcement) {
@@ -814,30 +868,60 @@ public class StratConDeploymentWizard extends JDialog {
 
     /**
      * Shows the "deploy off-board" checkbox whenever the focused item is an artillery-bearing formation on a formation
-     * page (Primary or Reinforce) of a real scenario, and reflects its current state. The checkbox is always offered
-     * for such a force; the client option only sets its default state (see {@link #effectiveOffBoard(int)}).
+     * page (Primary or Reinforce), or an artillery-bearing auxiliary unit, of a real scenario, and reflects its current
+     * state. The checkbox is always offered for such a force or unit; the client option only sets its default state (see
+     * {@link #effectiveOffBoard(int)} and {@link #effectiveOffBoard(UUID)}).
      */
     private void updateOffBoardOption(Object item) {
         boolean applicable = offBoardApplicable(item);
         inspector.setOffBoardOptionVisible(applicable);
-        inspector.setOffBoardOptionSelected(applicable && effectiveOffBoard(((Formation) item).getId()));
+        inspector.setOffBoardOptionForUnit(item instanceof Unit);
+        boolean selected = false;
+        if (applicable) {
+            if (item instanceof Formation formation) {
+                selected = effectiveOffBoard(formation.getId());
+            } else if (item instanceof Unit unit) {
+                selected = effectiveOffBoard(unit.getId());
+            }
+        }
+        inspector.setOffBoardOptionSelected(selected);
     }
 
     private boolean offBoardApplicable(Object item) {
-        return (scenario != null)
-                     && (item instanceof Formation formation)
-                     && ((mode == DeploymentMode.PRIMARY) || (mode == DeploymentMode.REINFORCE))
-                     && isUnlocked(item)
-                     && formationHasArtillery(formation);
+        if ((scenario == null) || !isUnlocked(item)) {
+            return false;
+        }
+        if (item instanceof Formation formation) {
+            return ((mode == DeploymentMode.PRIMARY) || (mode == DeploymentMode.REINFORCE))
+                         && formationHasArtillery(formation);
+        }
+        if (item instanceof Unit unit) {
+            return isAuxiliaryCandidate(unit) && unitHasArtillery(unit);
+        }
+        return false;
+    }
+
+    /**
+     * @return whether the unit is (or, on the Auxiliaries page, is about to be) staged as an auxiliary. Utility units
+     *       never deploy off-board, so a unit staged as utility is excluded even when focused from the Auxiliaries page.
+     */
+    private boolean isAuxiliaryCandidate(Unit unit) {
+        if (stagedAuxiliaryUnits.contains(unit)) {
+            return true;
+        }
+        return (mode == DeploymentMode.AUXILIARIES) && !stagedUtilityUnits.contains(unit);
     }
 
     private void toggleOffBoardForFocused() {
-        if (!(focusedItem instanceof Formation formation)) {
-            return;
+        if (focusedItem instanceof Formation formation) {
+            offBoardChoiceByForceId.put(formation.getId(), inspector.isOffBoardOptionSelected());
+            // Refresh the staged-tray indicator in case the toggled force is already staged.
+            inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
+        } else if (focusedItem instanceof Unit unit) {
+            offBoardChoiceByUnitId.put(unit.getId(), inspector.isOffBoardOptionSelected());
+            // Refresh the staged-tray indicator in case the toggled unit is already staged.
+            inspector.setStagedOffBoardUnitIds(stagedOffBoardUnitIds());
         }
-        offBoardChoiceByForceId.put(formation.getId(), inspector.isOffBoardOptionSelected());
-        // Refresh the staged-tray indicator in case the toggled force is already staged.
-        inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
     }
 
     /**
@@ -847,6 +931,19 @@ public class StratConDeploymentWizard extends JDialog {
     private boolean effectiveOffBoard(int forceId) {
         return offBoardChoiceByForceId.getOrDefault(forceId,
               MekHQ.getMHQOptions().getDefaultPlayerForcesOffBoard());
+    }
+
+    /**
+     * @return whether the given auxiliary unit should deploy off-board: the player's explicit choice if they ticked the
+     *       box, or the client-option default otherwise
+     */
+    private boolean effectiveOffBoard(UUID unitId) {
+        return offBoardChoiceByUnitId.getOrDefault(unitId,
+              MekHQ.getMHQOptions().getDefaultPlayerForcesOffBoard());
+    }
+
+    private static boolean unitHasArtillery(Unit unit) {
+        return (unit.getEntity() != null) && AtBDynamicScenarioFactory.entityHasArtillery(unit.getEntity());
     }
 
     private boolean formationHasArtillery(Formation formation) {
@@ -867,17 +964,28 @@ public class StratConDeploymentWizard extends JDialog {
 
         Integer primaryBefore = stagedPrimaryId();
 
+        List<Object> items = pickedItems.isEmpty() ? List.of(focusedItem) : pickedItems;
         if (focusedFromStagedTray) {
-            unstage(focusedItem);
-        } else {
+            for (Object item : items) {
+                if (isUnlocked(item)) {
+                    unstage(item);
+                }
+            }
+        } else if (mode == DeploymentMode.PRIMARY) {
             // Exactly one force may be the primary; any others must be deployed as reinforcements. Staging a new
             // primary force therefore replaces whatever was staged before.
-            if (mode == DeploymentMode.PRIMARY) {
-                stagedPrimaryForces.clear();
+            stagedPrimaryForces.clear();
+            if (!stage(focusedItem)) {
+                return;
             }
-
-            boolean staged = stage(focusedItem);
-            if (!staged) {
+        } else {
+            // In board order; each is checked against the budget the ones before it left, so any that no longer fit
+            // stay on the board
+            boolean isAnyStaged = false;
+            for (Object item : items) {
+                isAnyStaged |= stage(item);
+            }
+            if (!isAnyStaged) {
                 return;
             }
         }
@@ -887,6 +995,7 @@ public class StratConDeploymentWizard extends JDialog {
         if (!Objects.equals(primaryBefore, stagedPrimaryId())) {
             stagedAuxiliaryUnits.clear();
             stagedUtilityUnits.clear();
+            offBoardChoiceByUnitId.clear();
         }
 
         // A formation staged after some of its units were picked as auxiliary or utility units takes them with it.
@@ -905,6 +1014,7 @@ public class StratConDeploymentWizard extends JDialog {
     private void clearFocus() {
         focusedItem = null;
         focusedFromStagedTray = false;
+        pickedItems = List.of();
         boardList.clearSelection();
         inspector.clearStagedSelection();
         inspector.showEmpty();
@@ -970,6 +1080,14 @@ public class StratConDeploymentWizard extends JDialog {
         return true;
     }
     private boolean canStage(Object item) {
+        // Second line of defense behind the locked Primary tab: a scenario whose primary is already committed takes no
+        // second primary. Committing one here would add it straight to the primary list, skipping the reinforcement
+        // cost and rolls.
+        if ((item instanceof Formation) && (mode == DeploymentMode.PRIMARY) && hasCommittedPrimary()) {
+            LOGGER.warn("[Deployment] Refused to stage a second primary force on a scenario with a committed primary");
+            return false;
+        }
+
         if (item instanceof Unit unit) {
             if (mode == DeploymentMode.AUXILIARIES) {
                 return canStageAuxiliary(unit);
@@ -988,7 +1106,7 @@ public class StratConDeploymentWizard extends JDialog {
         }
 
         int remaining = leadershipBattleValueRemaining();
-        int battleValue = unit.getEntity().calculateBattleValue(true, true);
+        int battleValue = unit.getEntity().calculateBattleValue(true, true, true);
         return (battleValue >= 0) && (battleValue <= remaining);
     }
 
@@ -1008,6 +1126,7 @@ public class StratConDeploymentWizard extends JDialog {
         } else if (item instanceof Unit unit) {
             stagedAuxiliaryUnits.remove(unit);
             stagedUtilityUnits.remove(unit);
+            offBoardChoiceByUnitId.remove(unit.getId());
         }
     }
 
@@ -1024,6 +1143,7 @@ public class StratConDeploymentWizard extends JDialog {
         addStagedSection(staged, DeploymentMode.UTILITY.getLabel(), stagedUtilityUnits);
         inspector.setStaged(staged);
         inspector.setStagedOffBoardForceIds(stagedOffBoardForceIds());
+        inspector.setStagedOffBoardUnitIds(stagedOffBoardUnitIds());
         inspector.setStagedLockedForceIds(lockedForceIds());
         inspector.setStagedLockedUnitIds(lockedUnitIds());
     }
@@ -1104,6 +1224,30 @@ public class StratConDeploymentWizard extends JDialog {
         }
     }
 
+    /**
+     * @return the IDs of staged auxiliary units that will actually deploy off-board (those with artillery whose
+     *       effective off-board choice is on), plus already-deployed loose units the scenario has marked off-board, for
+     *       the staged-tray indicator
+     */
+    private Set<UUID> stagedOffBoardUnitIds() {
+        Set<UUID> ids = new HashSet<>();
+        for (Unit unit : stagedAuxiliaryUnits) {
+            if (unitHasArtillery(unit) && effectiveOffBoard(unit.getId())) {
+                ids.add(unit.getId());
+            }
+        }
+        // Already-deployed units show their committed off-board state, read straight from the scenario.
+        AtBDynamicScenario backingScenario = (scenario == null) ? null : scenario.getBackingScenario();
+        if (backingScenario != null) {
+            for (Unit unit : deployedLooseUnits) {
+                if (backingScenario.isUnitDeployingOffBoard(unit.getId())) {
+                    ids.add(unit.getId());
+                }
+            }
+        }
+        return ids;
+    }
+
     private static void addStagedSection(List<Object> staged, String label, List<?> items) {
         if (items.isEmpty()) {
             return;
@@ -1135,7 +1279,7 @@ public class StratConDeploymentWizard extends JDialog {
         int remaining = DeploymentEvaluator.leadershipPointsRemaining(leadershipSkill, leadershipPointsUsed);
         for (Unit unit : stagedAuxiliaryUnits) {
             if (unit.getEntity() != null) {
-                remaining -= unit.getEntity().calculateBattleValue(true, true);
+                remaining -= unit.getEntity().calculateBattleValue(true, true, true);
             }
         }
         return remaining;
@@ -1157,20 +1301,33 @@ public class StratConDeploymentWizard extends JDialog {
     /**
      * Reinforce, Auxiliaries, and Utility only make sense once a primary force is present, so their tabs are locked
      * until a primary is assigned - either already committed on the scenario, or staged in this session.
+     *
+     * <p>Primary is the reverse: a scenario takes exactly one primary force, so once it has been committed the Primary
+     * tab is locked and any further forces must go in through Reinforce, paying its support cost and making its
+     * reinforcement and interception rolls.</p>
      */
     private void updateTabLocks() {
         boolean hasPrimary = hasPrimary();
+        modeSelector.setModeEnabled(DeploymentMode.PRIMARY, !hasCommittedPrimary());
         modeSelector.setModeEnabled(DeploymentMode.REINFORCE, hasPrimary);
         modeSelector.setModeEnabled(DeploymentMode.AUXILIARIES, hasPrimary);
         modeSelector.setModeEnabled(DeploymentMode.UTILITY, hasPrimary);
     }
 
     private boolean hasPrimary() {
-         // When reinforcing an already-committed scenario, its committed primary counts. When assigning a fresh primary
-        // (the Primary page), an unresolved scenario may already carry an auto-assigned primary from generation, so
-        // ignore that and key the lock purely off what the player has staged in the Primary tab this session.
-        boolean committedPrimary = !assignToScenario && (scenario != null) && !scenario.getPrimaryForceIDs().isEmpty();
-        return committedPrimary || !stagedPrimaryForces.isEmpty();
+        return hasCommittedPrimary() || !stagedPrimaryForces.isEmpty();
+    }
+
+    /**
+     * Whether the scenario being managed already has its primary force committed. When reinforcing an
+     * already-committed scenario, its committed primary counts. When assigning a fresh primary (an unresolved
+     * scenario), the scenario may already carry an auto-assigned primary from generation, which is only a suggestion,
+     * so it does not count.
+     *
+     * @return {@code true} if a primary force is already locked in on the scenario
+     */
+    private boolean hasCommittedPrimary() {
+        return !assignToScenario && (scenario != null) && !scenario.getPrimaryForceIDs().isEmpty();
     }
 
     private Integer stagedPrimaryId() {
@@ -1232,7 +1389,7 @@ public class StratConDeploymentWizard extends JDialog {
             StratConDeploymentService.finalizeForceDeployment(campaign, currentTrack, scenario);
         }
 
-        applyOffBoardSelections();
+        applyOffBoardSelections(auxiliaryUnits);
 
         if (!committedReinforcements.isEmpty()) {
             SupportCarrierDeploymentDialogs.showStayingHome(campaign,
@@ -1244,17 +1401,25 @@ public class StratConDeploymentWizard extends JDialog {
     }
 
     /**
-     * Records the player's off-board choices on the scenario for every staged formation, so the units deploy off-board
-     * when the scenario is played (or auto-resolved). Only artillery units of a marked force are actually placed
-     * off-board; that check happens at play time.
+     * Records the player's off-board choices on the scenario for every staged formation and committed auxiliary unit, so
+     * the units deploy off-board when the scenario is played (or auto-resolved). Only artillery units are actually
+     * placed off-board; that check happens at play time.
+     *
+     * @param auxiliaryUnits the auxiliary units committed to the scenario as individual units this session
      */
-    private void applyOffBoardSelections() {
+    private void applyOffBoardSelections(List<Unit> auxiliaryUnits) {
         if ((scenario == null) || (scenario.getBackingScenario() == null)) {
             return;
         }
         AtBDynamicScenario backingScenario = scenario.getBackingScenario();
         applyOffBoardSelections(backingScenario, stagedPrimaryForces);
         applyOffBoardSelections(backingScenario, stagedReinforcementForces);
+        for (Unit unit : auxiliaryUnits) {
+            // As with forces, only a unit that actually has artillery is ever marked, so the default-on option never
+            // pushes a non-artillery auxiliary off the map.
+            boolean offBoard = unitHasArtillery(unit) && effectiveOffBoard(unit.getId());
+            backingScenario.setUnitDeployingOffBoard(unit.getId(), offBoard);
+        }
     }
 
     private void applyOffBoardSelections(AtBDynamicScenario backingScenario, List<Formation> stagedFormations) {

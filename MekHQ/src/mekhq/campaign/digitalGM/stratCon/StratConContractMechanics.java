@@ -230,7 +230,7 @@ public record StratConContractMechanics(@Nullable String pointOfInterestTypeId,
         addPointOfInterest(mechanics, ContractObjectiveType.PIRATE_RAID,
               StratConPlunderTargetBehavior.TYPE_ID, true, true);
         // Target intelligence's objectives are the facilities it leads to; an Objective Raid's combat bonus comes from
-        // fighting at those.
+        // meeting those objectives.
         addPointOfInterest(mechanics, ContractObjectiveType.OBJECTIVE_RAID,
               StratConTargetIntelligenceBehavior.TYPE_ID, true, false);
         // Garrison Duty keeps its Essential scenarios; shows of force only calm its Escalation.

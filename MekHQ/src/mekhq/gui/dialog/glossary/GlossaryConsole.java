@@ -579,11 +579,18 @@ public class GlossaryConsole extends JDialog {
         Hud.styleScroll(listScroll, SURFACE_DEEP, false);
         listScroll.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         // Rows wrap to the list's width, so their heights are measured again whenever it changes.
+        // Only a width change re-wraps the rows, so a change of height alone skips measuring every row again.
         listScroll.getViewport().addComponentListener(new ComponentAdapter() {
+            private int measuredWidth = -1;
+
             @Override
             public void componentResized(ComponentEvent event) {
-                list.setFixedCellHeight(10);
-                list.setFixedCellHeight(-1);
+                int width = event.getComponent().getWidth();
+                if (width != measuredWidth) {
+                    measuredWidth = width;
+                    list.setFixedCellHeight(10);
+                    list.setFixedCellHeight(-1);
+                }
             }
         });
 
@@ -1744,7 +1751,7 @@ public class GlossaryConsole extends JDialog {
         public Component getListCellRendererComponent(JList<? extends Row> source, Row row, int rowIndex,
               boolean isSelected, boolean cellHasFocus) {
             int width = Math.max(scaleForGUI(120), source.getWidth() - scaleForGUI(36));
-            label.setBackground(isSelected ? SURFACE_HIGHLIGHT : SURFACE_DEEP);
+            label.setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
             label.setForeground(TEXT);
             label.setFont(hudFont(Font.PLAIN, 0.9f, 0.0f));
             label.setToolTipText(null);
@@ -1763,8 +1770,9 @@ public class GlossaryConsole extends JDialog {
             }
 
             label.setBorder(BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, scaleForGUI(2), 0, 0, isSelected ? ACCENT : SURFACE_DEEP),
-                  BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(12), scaleForGUI(5), scaleForGUI(8))));
+                  BorderFactory.createMatteBorder(0, scaleForGUI(SELECTION_BAR_WIDTH), 0, 0,
+                        isSelected ? ACCENT : SURFACE_DEEP),
+                  BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(11), scaleForGUI(5), scaleForGUI(8))));
             StringBuilder html = new StringBuilder("<html><div style='width:").append(width).append("px'>");
             if (row instanceof EntryRow entryRow) {
                 Item item = entryRow.item();

@@ -70,6 +70,7 @@ import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.RoundRectangle2D;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
@@ -94,6 +95,7 @@ import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.log.MedicalLogger;
+import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
@@ -101,7 +103,6 @@ import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.medical.BodyLocation;
 import mekhq.campaign.personnel.medical.SurgeonRanking;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.AdvancedMedicalAlternate;
-import mekhq.campaign.personnel.medical.advancedMedicalAlternate.InjurySubType;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.ProstheticType;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.SurgeryRiskCalculator;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.SurgeryRiskCalculator.Risk;
@@ -186,11 +187,21 @@ public class AdvancedSurgeriesDialog extends JDialog {
     /** Stands in for spaces inside markup tags while {@code wordWrap} runs, so it can't break a tag in two. */
     private static final String TAG_SPACE = "\u0001";
     private static final Pattern MARKUP_TAG = Pattern.compile("<[^>]*>");
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
     /** The average character width of each font {@link #wrapToPixels(String, int, Font)} has measured. */
     private static final Map<Font, Double> AVERAGE_CHARACTER_WIDTHS = new HashMap<>();
     /** How long typing must pause before the catalogue is narrowed to the search, in milliseconds. */
     private static final int SEARCH_DELAY = 150;
     private static final int LOCAL_SURGEON_COST_MULTIPLIER = 10;
+    /**
+     * How many times longer healing takes without a doctor: unassisted injuries only tick down once a week (ATOW pg193,
+     * 6th printing).
+     */
+    private static final int UNASSISTED_HEALING_SLOWDOWN = 7;
+    /** Width of the scenario names beside the healing timeline's bars. */
+    private static final int TIMELINE_LABEL_WIDTH = 96;
+    /** Width of the day counts beside the healing timeline's bars. */
+    private static final int TIMELINE_VALUE_WIDTH = 120;
     private static final int MACHINIST_MODIFIER = -2;
 
     /**
@@ -336,12 +347,13 @@ public class AdvancedSurgeriesDialog extends JDialog {
      * @param surgery       the surgery
      * @param hitsCleared   the hits of the injuries a success removes, not counting any already removed by an earlier
      *                      surgery in the plan
+     * @param markerHits    the hits a success adds through its marker injury, from {@link #getMarkerHits(Treatment)}
      * @param successChance the chance of the surgery succeeding, from 0 to 1
      */
-    private record SurgeryPreview(PlannedSurgery surgery, int hitsCleared, double successChance) {
+    private record SurgeryPreview(PlannedSurgery surgery, int hitsCleared, int markerHits, double successChance) {
         /** @return this surgery as the risk calculator sees it, including any hit its marker injury adds */
         SurgeryOdds toOdds() {
-            return new SurgeryOdds(hitsCleared, SurgeryRiskCalculator.getMarkerHits(surgery.type()), successChance);
+            return new SurgeryOdds(hitsCleared, markerHits, successChance);
         }
     }
 
@@ -1022,21 +1034,37 @@ public class AdvancedSurgeriesDialog extends JDialog {
             left.add(leftAligned(markedLine("✓", READY, joined(injury.getName(),
                   Utilities.capitalize(injury.getLocation().locationName())))));
         }
+        String replacedKey = type.isProstheticRemoval() ?
+                                   "AdvancedSurgeriesDialog.detail.removes" :
+                                   "AdvancedSurgeriesDialog.detail.replaces";
         for (Injury injury : replaced) {
-            left.add(leftAligned(markedLine("↻", ACCENT, getFormattedTextAt(RESOURCE_BUNDLE,
-                  "AdvancedSurgeriesDialog.detail.replaces", injury.getName()))));
+            left.add(leftAligned(markedLine("↻", ACCENT, getFormattedTextAt(RESOURCE_BUNDLE, replacedKey,
+                  injury.getName()))));
+        }
+        if (type.isProstheticRemoval()) {
+            for (BodyLocation lostLimb : AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(
+                  getInjuriesClearedBy(treatment)).keySet()) {
+                left.add(leftAligned(markedLine("✕", DANGER, getFormattedTextAt(RESOURCE_BUNDLE,
+                      "AdvancedSurgeriesDialog.detail.leavesMissing", lostLimb.locationName()))));
+            }
         }
         if (treated.isEmpty() && replaced.isEmpty()) {
-            left.add(leftAligned(wrappedHint(getFormattedTextAt(RESOURCE_BUNDLE,
-                  type.getInjuryType().getSubType().isImplant() ?
-                        "AdvancedSurgeriesDialog.detail.fixes.elective" :
-                        "AdvancedSurgeriesDialog.detail.fixes.none", patient.getGivenName()), HALF_TEXT_WIDTH)));
+            String noneKey;
+            if (type.isProstheticRemoval()) {
+                noneKey = "AdvancedSurgeriesDialog.detail.fixes.noProsthetics";
+            } else if (type.getInjuryType().getSubType().isImplant()) {
+                noneKey = "AdvancedSurgeriesDialog.detail.fixes.elective";
+            } else {
+                noneKey = "AdvancedSurgeriesDialog.detail.fixes.none";
+            }
+            left.add(leftAligned(wrappedHint(getFormattedTextAt(RESOURCE_BUNDLE, noneKey, patient.getGivenName()),
+                  HALF_TEXT_WIDTH)));
         }
         left.add(Box.createVerticalStrut(scaleForGUI(8)));
 
         double chance = getPlannedSuccessChance(treatment);
         int hitsCleared = getHitsCleared(treatment);
-        int net = SurgeryRiskCalculator.RECOVERY_INJURY_HITS + SurgeryRiskCalculator.getMarkerHits(type) - hitsCleared;
+        int net = SurgeryRiskCalculator.RECOVERY_INJURY_HITS + getMarkerHits(treatment) - hitsCleared;
         HudStatTile success = new HudStatTile(getFormattedTextAt(RESOURCE_BUNDLE,
               "AdvancedSurgeriesDialog.detail.success", formatChance(chance)),
               hitsCleared > 0 ?
@@ -1048,6 +1076,8 @@ public class AdvancedSurgeriesDialog extends JDialog {
               getTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.detail.failure.sub"));
         failure.setValue(formatHitChange(SurgeryRiskCalculator.RECOVERY_INJURY_HITS), AMBER);
         left.add(leftAligned(Hud.tileRow(success, failure)));
+        left.add(Box.createVerticalStrut(scaleForGUI(12)));
+        left.add(leftAligned(buildHealingTimeline(treatment)));
 
         // Right: requirements
         JPanel right = column();
@@ -1063,9 +1093,12 @@ public class AdvancedSurgeriesDialog extends JDialog {
             right.add(Box.createVerticalStrut(scaleForGUI(3)));
         }
 
+        // The grid gives both halves the height of the taller one, so each is pinned to the top; otherwise the shorter
+        // half's BoxLayout hands the spare height to its lines, stretching them and floating their text away from
+        // their marks
         JPanel halves = Hud.transparentPanel(new GridLayout(1, 2, scaleForGUI(16), 0));
-        halves.add(left);
-        halves.add(right);
+        halves.add(pinnedToTop(left));
+        halves.add(pinnedToTop(right));
 
         // Bottom: full details and the plan action
         double healingTimeMultiplier = campaignOptions.get(CampaignOption.ALTERNATIVE_ADVANCED_MEDICAL_HEALING_TIME_MULTIPLIER);
@@ -1164,6 +1197,148 @@ public class AdvancedSurgeriesDialog extends JDialog {
         line.add(markLabel, BorderLayout.WEST);
         line.add(content, BorderLayout.CENTER);
         return line;
+    }
+
+    /**
+     * How long the patient takes to heal under one outcome of a procedure.
+     *
+     * @param days       the estimated days until every injury that can heal has healed
+     * @param neverHeals how many injuries are left that never heal on their own
+     */
+    private record HealingForecast(int days, int neverHeals) {
+        boolean isHealthy() {
+            return days == 0 && neverHeals == 0;
+        }
+    }
+
+    /**
+     * Builds the timeline comparing how long the patient takes to heal without the procedure, and if it succeeds or
+     * fails, against the end of the current contract.
+     */
+    private JComponent buildHealingTimeline(Treatment treatment) {
+        HealingForecast withoutSurgery = forecastHealing(List.of(), 0);
+        HealingForecast ifSucceeds = forecastHealing(getInjuriesClearedBy(treatment),
+              getRecoveryDays(new PlannedSurgery(treatment.type(), treatment.location())));
+        HealingForecast ifFails = forecastHealing(List.of(), getFailedSurgeryRecoveryDays());
+        Integer daysUntilContractEnds = getDaysUntilContractEnds();
+
+        int longest = Math.max(withoutSurgery.days(), Math.max(ifSucceeds.days(), ifFails.days()));
+        if (daysUntilContractEnds != null) {
+            longest = Math.max(longest, daysUntilContractEnds);
+        }
+        int scale = Math.max(1, longest);
+
+        JPanel timeline = column();
+        timeline.add(leftAligned(Hud.eyebrow(getTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline"))));
+        timeline.add(Box.createVerticalStrut(scaleForGUI(4)));
+        timeline.add(leftAligned(timelineRow("AdvancedSurgeriesDialog.timeline.without", withoutSurgery, AMBER, scale,
+              daysUntilContractEnds)));
+        timeline.add(Box.createVerticalStrut(scaleForGUI(3)));
+        timeline.add(leftAligned(timelineRow("AdvancedSurgeriesDialog.timeline.success", ifSucceeds, READY, scale,
+              daysUntilContractEnds)));
+        timeline.add(Box.createVerticalStrut(scaleForGUI(3)));
+        timeline.add(leftAligned(timelineRow("AdvancedSurgeriesDialog.timeline.failure", ifFails, DANGER, scale,
+              daysUntilContractEnds)));
+        timeline.add(Box.createVerticalStrut(scaleForGUI(4)));
+
+        String name = patient.getGivenName();
+        StringBuilder note = new StringBuilder(patient.getDoctorId() == null ?
+                                                     getFormattedTextAt(RESOURCE_BUNDLE,
+                                                           "AdvancedSurgeriesDialog.timeline.unassisted", name,
+                                                           UNASSISTED_HEALING_SLOWDOWN) :
+                                                     getFormattedTextAt(RESOURCE_BUNDLE,
+                                                           "AdvancedSurgeriesDialog.timeline.assisted", name));
+        if (daysUntilContractEnds != null) {
+            note.append(' ').append(getFormattedTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline.contract",
+                  daysUntilContractEnds));
+        }
+        timeline.add(leftAligned(wrappedHint(note.toString(), HALF_TEXT_WIDTH)));
+        return timeline;
+    }
+
+    private JComponent timelineRow(String labelKey, HealingForecast forecast, Color color, int scale,
+          @Nullable Integer daysUntilContractEnds) {
+        JLabel label = Hud.hint(getTextAt(RESOURCE_BUNDLE, labelKey));
+        label.setFont(hudFont(Font.PLAIN, 0.8f, 0.0f));
+        label.setPreferredSize(new Dimension(scaleForGUI(TIMELINE_LABEL_WIDTH), label.getPreferredSize().height));
+
+        String valueText;
+        if (forecast.isHealthy()) {
+            valueText = getTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline.healthy");
+        } else if (forecast.days() == 0) {
+            valueText = getTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline.never");
+        } else {
+            valueText = getFormattedTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline.days", forecast.days());
+            if (forecast.neverHeals() > 0) {
+                valueText = getFormattedTextAt(RESOURCE_BUNDLE, "AdvancedSurgeriesDialog.timeline.daysAndNever",
+                      valueText, forecast.neverHeals());
+            }
+        }
+        boolean isOutlastingContract = daysUntilContractEnds != null
+                                             && (forecast.days() > daysUntilContractEnds || forecast.neverHeals() > 0);
+        JLabel value = new JLabel(valueText);
+        value.setForeground(isOutlastingContract ? AMBER : TEXT);
+        value.setFont(hudFont(Font.BOLD, 0.8f, 0.0f));
+        value.setHorizontalAlignment(SwingConstants.RIGHT);
+        value.setPreferredSize(new Dimension(scaleForGUI(TIMELINE_VALUE_WIDTH), value.getPreferredSize().height));
+
+        JPanel row = Hud.transparentPanel(new BorderLayout(scaleForGUI(6), 0));
+        row.add(label, BorderLayout.WEST);
+        row.add(new TimelineBar(forecast, scale, daysUntilContractEnds, color), BorderLayout.CENTER);
+        row.add(value, BorderLayout.EAST);
+        return row;
+    }
+
+    /**
+     * Estimates how long the patient takes to heal fully, from their injuries as they are now.
+     *
+     * <p>Healing is taken at the assisted pace of a day per day, or {@link #UNASSISTED_HEALING_SLOWDOWN} times slower
+     * when the patient has no doctor. Failed healing rolls each add a day, so this is the soonest the patient can be
+     * healed rather than a promise.</p>
+     *
+     * @param removed           the injuries the outcome takes away
+     * @param addedRecoveryDays the healing time of the injury the outcome adds, or 0 if it adds none
+     *
+     * @return the forecast for that outcome
+     */
+    private HealingForecast forecastHealing(List<Injury> removed, int addedRecoveryDays) {
+        int days = addedRecoveryDays;
+        int neverHeals = 0;
+        for (Injury injury : patient.getInjuries()) {
+            if (injury.getSubType().isPermanentModification() || removed.contains(injury)) {
+                continue;
+            }
+            if (injury.isPermanent()) {
+                neverHeals++;
+            } else {
+                days = Math.max(days, injury.getTime());
+            }
+        }
+        int slowdown = patient.getDoctorId() == null ? UNASSISTED_HEALING_SLOWDOWN : 1;
+        return new HealingForecast(days * slowdown, neverHeals);
+    }
+
+    /** @return the days the injury left by a failed surgery takes to heal */
+    private int getFailedSurgeryRecoveryDays() {
+        double multiplier = campaignOptions.get(CampaignOption.ALTERNATIVE_ADVANCED_MEDICAL_HEALING_TIME_MULTIPLIER);
+        return Math.max(1, (int) Math.round(FAILED_SURGERY_RECOVERY.getBaseRecoveryTime() * multiplier));
+    }
+
+    /** @return the days until the soonest-ending active contract ends, or {@code null} if there is none */
+    private @Nullable Integer getDaysUntilContractEnds() {
+        LocalDate today = campaign.getLocalDate();
+        Integer soonest = null;
+        for (AbstractContract contract : campaign.getActiveContracts()) {
+            LocalDate endingDate = contract.getEndingDate();
+            if (endingDate == null || endingDate.isBefore(today)) {
+                continue;
+            }
+            int days = (int) ChronoUnit.DAYS.between(today, endingDate);
+            if (soonest == null || days < soonest) {
+                soonest = days;
+            }
+        }
+        return soonest;
     }
 
     private static JLabel tag(String text, Color color) {
@@ -1611,39 +1786,12 @@ public class AdvancedSurgeriesDialog extends JDialog {
      * Works out the injuries a successful surgery would remove, from the patient's injuries as they are now. Surgery
      * calls this directly, as each surgery changes the injuries the next one finds.
      *
-     * @return the injuries a successful surgery of this type at this location removes from the patient: for an
-     *       implant, any identical or mutually exclusive implant it replaces; otherwise the injuries at that location
-     *       (only burns, for surgeries that only remove burns)
+     * @return the injuries a successful surgery of this type at this location removes from the patient, by the same
+     *       rule the surgery itself uses ({@link AdvancedMedicalAlternate#getInjuriesRemovedBySurgery})
      */
     private List<Injury> findInjuriesClearedBy(ProstheticType type, BodyLocation location) {
-        InjuryType surgeryInjuryType = type.getInjuryType();
-        InjurySubType subType = surgeryInjuryType.getSubType();
-
-        // Implants remove any other instances of the same implant, otherwise no removal occurs. Non-implants remove
-        // all relevant injuries.
-        if (subType.isImplant()) { // Includes VDNI implants and wings
-            List<Injury> replaced = new ArrayList<>();
-            for (Injury injury : patient.getInjuries()) {
-                InjurySubType injurySubType = injury.getSubType();
-                // We only remove implants if we're adding an identical implant, or another of a mutually exclusive
-                // kind (VDNI implants, wings)
-                if (injurySubType.isImplant() &&
-                          ((subType.isMutuallyExclusiveImplant() && injurySubType == subType) ||
-                                 (injury.getType() == surgeryInjuryType))) {
-                    replaced.add(injury);
-                }
-            }
-            return replaced;
-        }
-
-        boolean isBurnRemovalOnly = type.isBurnRemoveOnly();
-        List<Injury> cleared = new ArrayList<>();
-        for (Injury injury : relevantInjuries.getOrDefault(location, List.of())) {
-            if (injury != null && (!isBurnRemovalOnly || injury.getSubType().isBurn())) {
-                cleared.add(injury);
-            }
-        }
-        return cleared;
+        return AdvancedMedicalAlternate.getInjuriesRemovedBySurgery(type, patient.getInjuries(),
+              relevantInjuries.getOrDefault(location, List.of()));
     }
 
     /** @return the injuries (as opposed to existing prosthetics) a procedure would fix */
@@ -1867,15 +2015,16 @@ public class AdvancedSurgeriesDialog extends JDialog {
 
         List<SurgeryPreview> previews = new ArrayList<>();
         for (PlannedSurgery surgery : surgeries) {
+            Treatment treatment = new Treatment(surgery.type(), surgery.location());
             int hitsCleared = 0;
-            for (Injury injury : getInjuriesClearedBy(new Treatment(surgery.type(), surgery.location()))) {
+            for (Injury injury : getInjuriesClearedBy(treatment)) {
                 if (claimed.add(injury)) {
                     hitsCleared += injury.getHits();
                 }
             }
             double chance = CheckOdds.chance(getCheckTarget(operatingSurgeon, surgery.type()), edge > 0);
             edge = Math.max(0, edge - 1);
-            previews.add(new SurgeryPreview(surgery, hitsCleared, chance));
+            previews.add(new SurgeryPreview(surgery, hitsCleared, getMarkerHits(treatment), chance));
         }
         return previews;
     }
@@ -2180,8 +2329,7 @@ public class AdvancedSurgeriesDialog extends JDialog {
         dispose();
 
         for (PlannedSurgery surgery : getTodaySurgeries()) {
-            processOldInjuryRemoval(surgery.type(), surgery.location());
-            addMarkerInjury(surgery.type(), surgery.location());
+            applySurgeryChanges(surgery.type(), surgery.location());
             addImplantsAndAbilities(surgery.type());
         }
 
@@ -2215,11 +2363,7 @@ public class AdvancedSurgeriesDialog extends JDialog {
         ProstheticType type = surgery.type();
 
         if (successfulSurgeries.contains(surgery)) {
-            // Remove injuries based on the surgery type
-            processOldInjuryRemoval(type, location);
-
-            // Add the new surgery 'injury'. This is a semi-permanent record of the surgery on the character
-            addMarkerInjury(type, location);
+            applySurgeryChanges(type, location);
 
             // Add recovery period injuries
             InjuryType recoveryInjuryType = type.getRecoveryInjuryType(location);
@@ -2281,16 +2425,66 @@ public class AdvancedSurgeriesDialog extends JDialog {
      * @param type     the prosthetic type being applied
      * @param location the body location being treated
      *
+     * @return the injuries removed
+     *
      * @author Illiani
      * @since 0.50.10
      */
-    private void processOldInjuryRemoval(ProstheticType type, BodyLocation location) {
+    private List<Injury> processOldInjuryRemoval(ProstheticType type, BodyLocation location) {
         LocalDate today = campaign.getLocalDate();
         List<Injury> removed = AdvancedMedicalAlternate.getInjuriesRemovedBySurgery(type, patient.getInjuries(),
               relevantInjuries.getOrDefault(location, new ArrayList<>()));
         for (Injury injury : removed) {
             patient.removeInjury(injury, today);
         }
+        return removed;
+    }
+
+    /**
+     * Makes the changes a successful surgery makes to the patient: removes the injuries it resolves, then records the
+     * surgery with its marker injury. A prosthetic removal records nothing of its own, but leaves missing any limb a
+     * removed prosthetic stood in for.
+     *
+     * @param type     the prosthetic type being applied
+     * @param location the body location being treated
+     */
+    private void applySurgeryChanges(ProstheticType type, BodyLocation location) {
+        List<Injury> removed = processOldInjuryRemoval(type, location);
+        if (type.isProstheticRemoval()) {
+            addLostLimbs(removed);
+        } else {
+            // A semi-permanent record of the surgery on the character
+            addMarkerInjury(type, location);
+        }
+    }
+
+    /**
+     * Records each limb left missing by taking out the prosthetics that stood in for it.
+     *
+     * @param removed the injuries the prosthetic removal took away
+     */
+    private void addLostLimbs(List<Injury> removed) {
+        for (Map.Entry<BodyLocation, InjuryType> lostLimb :
+              AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(removed).entrySet()) {
+            Injury severed = lostLimb.getValue().newInjury(campaign, patient, lostLimb.getKey(), 0);
+            if (severed != null) {
+                patient.addInjury(severed);
+            }
+        }
+    }
+
+    /**
+     * @return the hits a successful surgery's marker injury adds; a prosthetic removal adds one only when it leaves a
+     *       limb missing, as nothing is recorded otherwise
+     */
+    private int getMarkerHits(Treatment treatment) {
+        ProstheticType type = treatment.type();
+        if (type.isProstheticRemoval()
+                  && AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(getInjuriesClearedBy(treatment))
+                           .isEmpty()) {
+            return 0;
+        }
+        return SurgeryRiskCalculator.getMarkerHits(type);
     }
 
     /**
@@ -2384,6 +2578,20 @@ public class AdvancedSurgeriesDialog extends JDialog {
         JPanel column = Hud.transparentPanel(null);
         column.setLayout(new BoxLayout(column, BoxLayout.Y_AXIS));
         return column;
+    }
+
+    /**
+     * Holds content at its preferred height at the top of whatever space it is given, leaving any spare height empty
+     * below it instead of stretching the content.
+     *
+     * @param content the content to hold
+     *
+     * @return a holder for the content
+     */
+    private static JPanel pinnedToTop(JComponent content) {
+        JPanel holder = Hud.transparentPanel(new BorderLayout());
+        holder.add(content, BorderLayout.NORTH);
+        return holder;
     }
 
     /**
@@ -2487,8 +2695,11 @@ public class AdvancedSurgeriesDialog extends JDialog {
         });
         int characters = Math.max(MINIMUM_WRAP_CHARACTERS,
               (int) (pixels / Math.max(1.0, averageCharacterWidth)));
+        // wordWrap only splits words at spaces, so newlines from data (such as ability descriptions) would glue the
+        // words either side into one long word and throw off its line lengths. HTML shows them as spaces anyway.
+        String normalized = WHITESPACE_RUN.matcher(text).replaceAll(" ");
         // wordWrap breaks lines at spaces, so spaces inside tags are hidden from it and put back afterwards
-        String guarded = MARKUP_TAG.matcher(text)
+        String guarded = MARKUP_TAG.matcher(normalized)
                                .replaceAll(tag -> Matcher.quoteReplacement(tag.group().replace(" ", TAG_SPACE)));
         String wrapped = wordWrap(guarded, characters).replace(TAG_SPACE, " ");
         // wordWrap ends every line with a break, which would leave an empty line at the bottom
@@ -2801,6 +3012,54 @@ public class AdvancedSurgeriesDialog extends JDialog {
                         g2.setColor(DANGER);
                         g2.drawRect(x, top, cellWidth - 1, cellHeight - 1);
                     }
+                }
+            } finally {
+                g2.dispose();
+            }
+        }
+    }
+
+    /**
+     * One bar of the healing timeline: filled up to the days the patient takes to heal, faintly filled to the end when
+     * an injury will never heal, and marked where the current contract ends.
+     */
+    private static final class TimelineBar extends JComponent {
+        private final HealingForecast forecast;
+        private final int scale;
+        private final @Nullable Integer daysUntilContractEnds;
+        private final Color color;
+
+        private TimelineBar(HealingForecast forecast, int scale, @Nullable Integer daysUntilContractEnds,
+              Color color) {
+            this.forecast = forecast;
+            this.scale = scale;
+            this.daysUntilContractEnds = daysUntilContractEnds;
+            this.color = color;
+            setPreferredSize(new Dimension(scaleForGUI(110), scaleForGUI(14)));
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics) {
+            Graphics2D g2 = (Graphics2D) graphics.create();
+            try {
+                int barHeight = scaleForGUI(8);
+                int top = (getHeight() - barHeight) / 2;
+                int width = getWidth();
+                g2.setColor(SURFACE_HIGHLIGHT);
+                g2.fillRect(0, top, width, barHeight);
+                if (forecast.neverHeals() > 0) {
+                    g2.setColor(translucent(color, 60));
+                    g2.fillRect(0, top, width, barHeight);
+                }
+                int filled = (int) Math.round(width * Math.min(1.0, forecast.days() / (double) scale));
+                g2.setColor(color);
+                g2.fillRect(0, top, filled, barHeight);
+                if (daysUntilContractEnds != null) {
+                    int markerWidth = scaleForGUI(2);
+                    int x = (int) Math.round((width - markerWidth) * Math.min(1.0,
+                          daysUntilContractEnds / (double) scale));
+                    g2.setColor(ACCENT);
+                    g2.fillRect(x, 0, markerWidth, getHeight());
                 }
             } finally {
                 g2.dispose();

@@ -554,9 +554,11 @@ public class ContractDossierPanel extends JPanel {
         StratConCombatBonusProjection combatBonus = estimate.combatBonus();
         String bonusCount = decimalFormat("0.#").format(combatBonus.bonusCount());
         String combatPayTooltip = getFormattedTextAt(RESOURCE_BUNDLE,
-              combatBonus.isFromNavPoint()
-                    ? "dossier.contractMarket.profit.combatPay.navPoint.tooltip"
-                    : "dossier.contractMarket.profit.combatPay.essential.tooltip",
+              combatBonus.isWithoutStratCon()
+                    ? "dossier.contractMarket.profit.combatPay.withoutStratCon.tooltip"
+                    : combatBonus.isFromNavPoint()
+                            ? "dossier.contractMarket.profit.combatPay.navPoint.tooltip"
+                            : "dossier.contractMarket.profit.combatPay.essential.tooltip",
               bonusCount,
               contract.getContractFinanceData().combatPay().toAmountAndSymbolString());
         Hud.addRow(money, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.combatPay",

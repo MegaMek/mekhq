@@ -50,6 +50,7 @@ import megamek.common.icons.Camouflage;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
+import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosActOfPiracy;
@@ -116,6 +117,10 @@ public final class ContractXmlCodec {
         if (contract.getSalvageTaperMultiplier() != 1.0) {
             MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "salvageTaperMultiplier",
                   contract.getSalvageTaperMultiplier());
+        }
+        if (contract.isCombatBonusScenariosDeclared()) {
+            MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "declaredCombatBonusScenarios",
+                  contract.getDeclaredCombatBonusScenarios());
         }
         MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, "requiredVictoryPoints",
               contract.getRequiredVictoryPoints());
@@ -446,6 +451,9 @@ public final class ContractXmlCodec {
               (contract, node, campaign, version) -> contract.setScale(MathUtility.parseDouble(text(node), 0.0)));
         readers.put("salvageTaperMultiplier", (contract, node, campaign, version) ->
               contract.setSalvageTaperMultiplier(MathUtility.parseDouble(text(node), 1.0)));
+        readers.put("declaredCombatBonusScenarios", (contract, node, campaign, version) ->
+              contract.setDeclaredCombatBonusScenarios(MathUtility.parseInt(text(node),
+                    AbstractContract.UNDECLARED_COMBAT_BONUS_SCENARIOS)));
         readers.put("requiredVictoryPoints",
               (contract, node, campaign, version) -> contract.setRequiredVictoryPoints(parseInt(node)));
         readers.put("trackCount", (contract, node, campaign, version) -> contract.setTrackCount(parseInt(node)));
@@ -665,7 +673,7 @@ public final class ContractXmlCodec {
               version, "employerData");
         return new EmployerData(builder.type, builder.factionCode, builder.anchorFactionCode,
               builder.sponsorFactionCode, builder.displayName, builder.negotiator, builder.liaison, builder.forceSkill,
-              builder.equipmentRating, builder.camouflage, builder.color);
+              DragoonRating.clampToContractRating(builder.equipmentRating), builder.camouflage, builder.color);
     }
 
     private static final class EnemyDataBuilder {
@@ -710,7 +718,7 @@ public final class ContractXmlCodec {
               builder.sponsorFactionCode,
               builder.displayName,
               builder.forceSkill,
-              builder.equipmentRating,
+              DragoonRating.clampToContractRating(builder.equipmentRating),
               builder.opposingCommander,
               builder.camouflage,
               builder.color,

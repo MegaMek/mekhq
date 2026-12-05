@@ -429,8 +429,9 @@ public class RandomFactionGenerator {
     /**
      * Selects an enemy faction for {@code employer} by delegating to the given contract-type enemy-selection profile
      * (see {@link EnemySelectionProfile#selectEnemy(RandomFactionGenerator, ILocation, LocalDate, Faction)}): synthetic
-     * enemies (pirates, rebels, raiders) resolve directly, war-based profiles prefer the employer's actual belligerents
-     * before falling back to the standard pool, and covert profiles run the standard pool under covert rules (see
+     * enemies (pirates, rebels) and the employer itself (cadre duty) resolve directly, war-based profiles prefer the
+     * employer's actual belligerents before falling back to the standard pool, and covert profiles run the standard
+     * pool under covert rules (see
      * {@link #getRandomEnemy(boolean, ILocation, LocalDate, Faction)}).
      *
      * @param location the location to center any pool-based search on
