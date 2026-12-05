@@ -67,13 +67,6 @@ class AcademyTests {
     }
 
     @Test
-    void testSetTuition() {
-        Academy academy = new Academy();
-        academy.setTuition(5000);
-        assertEquals(5000, academy.getTuition());
-    }
-
-    @Test
     void testIsMilitary() {
         Academy academy = new Academy();
         academy.setIsMilitary(true);

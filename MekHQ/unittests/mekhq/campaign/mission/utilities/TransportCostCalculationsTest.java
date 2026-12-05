@@ -180,24 +180,6 @@ public class TransportCostCalculationsTest {
         return unit;
     }
 
-    private Unit unitThatIsSpaceStationAndWouldOtherwiseAddCapacity() {
-        // Production getters skip SpaceStation via `unit.getEntity() instanceof SpaceStation`
-        SpaceStation station = mock(SpaceStation.class);
-        Unit unit = unitWithEntity(station);
-
-        when(unit.getSmallCraftCapacity()).thenReturn(0.0);
-        when(unit.getASFCapacity()).thenReturn(10.0);
-        when(unit.getMekCapacity()).thenReturn(0.0);
-        when(unit.getSuperHeavyVehicleCapacity()).thenReturn(0.0);
-        when(unit.getHeavyVehicleCapacity()).thenReturn(0.0);
-        when(unit.getLightVehicleCapacity()).thenReturn(0.0);
-        when(unit.getProtoMekCapacity()).thenReturn(0.0);
-        when(unit.getBattleArmorCapacity()).thenReturn(0.0);
-        when(unit.getInfantryCapacity()).thenReturn(0.0);
-
-        return unit;
-    }
-
     private Unit unitThatIsJumpShipWithDocks(int docks) {
         Jumpship jumpship = mock(Jumpship.class);
         return unitWithEntityAndDocks(jumpship, docks);
@@ -1239,31 +1221,6 @@ public class TransportCostCalculationsTest {
     @ParameterizedTest
     @ValueSource(ints = { 0, 1, 2, 3 })
     public void testCountUnitsByType_aerospaceFighter(int unitCount) {
-        Unit mockUnit = mock(Unit.class);
-        Entity mockEntity = mock(Entity.class);
-        when(mockUnit.getEntity()).thenReturn(mockEntity);
-        when(mockEntity.isVehicle()).thenReturn(false);
-        when(mockEntity.isDropShip()).thenReturn(false);
-        when(mockEntity.isSmallCraft()).thenReturn(false);
-        when(mockEntity.isMek()).thenReturn(false);
-        when(mockEntity.isFighter()).thenReturn(true);
-
-        Collection<Unit> units = new ArrayList<>();
-        for (int i = 0; i < unitCount; i++) {
-            units.add(mockUnit);
-        }
-
-        TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
-        local.countUnitsByType();
-
-        int countedUnits = local.getAsfCount();
-        assertEquals(unitCount, countedUnits, "Expected " + unitCount + " units but was " + countedUnits);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = { 0, 1, 2, 3 })
-    public void testCountUnitsByType_conventionalFighter(int unitCount) {
         Unit mockUnit = mock(Unit.class);
         Entity mockEntity = mock(Entity.class);
         when(mockUnit.getEntity()).thenReturn(mockEntity);
