@@ -643,14 +643,21 @@ public abstract class AbstractForce {
 
     /**
      * Whether the force's MASH theatre capacity covers its patients assigned to doctors. Off-contract or in transit
-     * there is no cap. Takes a {@link Campaign} for the contract/location context the force does not hold.
+     * there is no cap. Takes a {@link Campaign} for the contract/location context the force does not hold. The theatres
+     * are field hospitals that travel with the main force, so only patients with the main force use them.
      */
     public boolean getMashTheatresWithinCapacity(Campaign campaign) {
         if (!campaign.isOnContractAndPlanetside()) {
             return true;
         }
 
-        return calculateMASHTheaterCapacity(campaign) >= getHumanResources().getPatientsAssignedToDoctors().size();
+        int patientsInTheatres = 0;
+        for (Person patient : getHumanResources().getPatientsAssignedToDoctors()) {
+            if (LocationUtils.isWithMainForce(patient, campaign)) {
+                patientsInTheatres++;
+            }
+        }
+        return calculateMASHTheaterCapacity(campaign) >= patientsInTheatres;
     }
 
     public int calculateMASHTheaterCapacity(Campaign campaign) {

@@ -333,10 +333,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                     playerForce.getHumanResources().setAsTechPool(size);
                 } else if (nodeName.equalsIgnoreCase("astechPoolMinutes")) {
                     int minutes = parseInt(childNode.getTextContent().trim());
-                    playerForce.getHumanResources().setAsTechPoolMinutes(minutes);
+                    playerForce.getHumanResources().setSavedAsTechPoolMinutes(minutes);
                 } else if (nodeName.equalsIgnoreCase("astechPoolOvertime")) {
                     int overtime = parseInt(childNode.getTextContent().trim());
-                    playerForce.getHumanResources().setAsTechPoolOvertime(overtime);
+                    playerForce.getHumanResources().setSavedAsTechPoolOvertime(overtime);
                 } else if (nodeName.equalsIgnoreCase("medicPool")) {
                     int size = parseInt(childNode.getTextContent().trim());
                     playerForce.getHumanResources().setMedicPool(size);
@@ -2907,6 +2907,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         MissionCompletionManager.releaseCompletedContractDeployments(campaign);
         // Has to come after everyone has been reconnected to their location, so nobody is reconnected after removal
         removeDeadPrisoners(campaign);
+        // Older saves kept the AsTech time left; now everyone is placed, it can be turned back into the time spent today
+        campaign.getPlayerForce().getHumanResources().settleSavedAsTechTime(campaign);
         // Sectors saved while supply could still come in by road from beyond the sector may leave a side with
         // facilities but nowhere on the map for their supply to start from; give each such side a source.
         StratConContractInitializer.addMissingSupplySourcesOnLoad(campaign);

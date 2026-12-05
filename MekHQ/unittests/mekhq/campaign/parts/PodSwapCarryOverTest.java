@@ -162,7 +162,7 @@ class PodSwapCarryOverTest {
     void theNewDayFinishesACarriedOverPodSwap() {
         PodSpace podSpace = podSwapCarriedOver();
         mechanic.resetMinutesLeft(false);
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign.getCampaignOptions());
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         FixedDieRolls.everyDieShows(SUCCESSFUL_FACE);
         LocationNewDayUtil.processAllLocationUnits(campaign);
@@ -280,7 +280,7 @@ class PodSwapCarryOverTest {
         PodSpace podSpace = podSwapCarriedOver();
         // A new day for the mechanic, whose pod swap stays assigned while Mass Repair finds them other work
         mechanic.resetMinutesLeft(false);
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign.getCampaignOptions());
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         EquipmentPart damagedWeapon = massRepairOfAnotherDamagedPodWeapon();
 

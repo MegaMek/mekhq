@@ -36,7 +36,6 @@ package mekhq.campaign.location;
 import java.util.ArrayList;
 
 import jakarta.annotation.Nullable;
-import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.AbstractMobileLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.LocalHangar;
@@ -177,9 +176,9 @@ public interface IPlace extends ILocation {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         if (campaignOptions.get(CampaignOption.USE_RANDOM_DISEASES) && campaignOptions.get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL)) {
             if (!isSilentProcessing) {
-                Inoculations.triggerInoculationPrompt(campaign, false);
-            } else if (getParentLocation() instanceof AbstractLocation loc) {
-                Inoculations.autoInoculateAll(campaign, loc);
+                Inoculations.triggerInoculationPrompt(campaign, this, false);
+            } else {
+                Inoculations.autoInoculateAll(campaign, this);
             }
         }
     }

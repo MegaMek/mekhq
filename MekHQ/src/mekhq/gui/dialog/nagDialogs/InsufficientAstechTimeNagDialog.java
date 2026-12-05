@@ -34,17 +34,14 @@ package mekhq.gui.dialog.nagDialogs;
 
 import static mekhq.MHQConstants.NAG_INSUFFICIENT_AS_TECH_TIME;
 import static mekhq.gui.dialog.nagDialogs.nagLogic.InsufficientAsTechTimeNagLogic.getAsTechTimeDeficit;
-import static mekhq.gui.dialog.nagDialogs.nagLogic.InsufficientAsTechTimeNagLogic.hasAsTechTimeDeficit;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 
-import java.util.Collection;
 import java.util.List;
 
 import jakarta.annotation.Nullable;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.personnel.Person;
-import mekhq.campaign.unit.Unit;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogNag;
 
 /**
@@ -162,19 +159,7 @@ public class InsufficientAstechTimeNagDialog extends ImmersiveDialogNag {
         int count = 0;
 
         if (campaign != null) {
-            final Collection<Unit> units = campaign.getUnits();
-            final int possibleAstechPoolMinutes = campaign.getPlayerForce()
-                                                        .getHumanResources()
-                                                        .getPossibleAsTechPoolMinutes(campaign.getCampaignOptions());
-            final boolean isOvertimeAllowed = campaign.isOvertimeAllowed();
-            final int possibleAstechPoolOvertime = campaign.getPlayerForce()
-                                                         .getHumanResources()
-                                                         .getPossibleAsTechPoolOvertime(campaign.getCampaignOptions());
-
-            count = getAsTechTimeDeficit(units,
-                  possibleAstechPoolMinutes,
-                  isOvertimeAllowed,
-                  possibleAstechPoolOvertime);
+            count = getAsTechTimeDeficit(campaign);
         }
 
         return getFormattedTextAt(RESOURCE_BUNDLE, key + ".ic", commanderAddress, count);
@@ -186,26 +171,18 @@ public class InsufficientAstechTimeNagDialog extends ImmersiveDialogNag {
      * <p>This method evaluates the following conditions to determine whether the nag dialog needs to appear:</p>
      * <ul>
      *     <li>The user has not ignored the nag dialog for insufficient AsTech time in their options.</li>
-     *     <li>There is a positive deficit in the available AsTech time for maintaining the campaign's units.</li>
+     *     <li>There is a positive deficit in the available AsTech time for maintaining the units at any place,
+     *     weighed against the AsTechs at that place.</li>
      * </ul>
      *
-     * @param units                      A collection of {@link Unit} objects to evaluate for maintenance needs.
-     * @param possibleAstechPoolMinutes  The total available AsTech work minutes without considering overtime.
-     * @param isOvertimeAllowed          A flag indicating whether overtime is allowed, which adds to the available
-     *                                   AsTech work time.
-     * @param possibleAstechPoolOvertime The additional AsTech work minutes available if overtime is allowed.
+     * @param campaign the campaign whose units and AsTechs to weigh
      *
      * @return {@code true} if the nag dialog should be displayed due to insufficient AsTech time, {@code false}
      *       otherwise.
      */
-    public static boolean checkNag(Collection<Unit> units, int possibleAstechPoolMinutes, boolean isOvertimeAllowed,
-          int possibleAstechPoolOvertime) {
+    public static boolean checkNag(Campaign campaign) {
         final String NAG_KEY = NAG_INSUFFICIENT_AS_TECH_TIME;
 
-        return !MekHQ.getMHQOptions().getNagDialogIgnore(NAG_KEY) &&
-                     hasAsTechTimeDeficit(units,
-                           possibleAstechPoolMinutes,
-                           isOvertimeAllowed,
-                           possibleAstechPoolOvertime);
+        return !MekHQ.getMHQOptions().getNagDialogIgnore(NAG_KEY) && (getAsTechTimeDeficit(campaign) > 0);
     }
 }

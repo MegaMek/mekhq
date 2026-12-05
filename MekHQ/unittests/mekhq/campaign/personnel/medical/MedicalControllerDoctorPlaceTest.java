@@ -68,17 +68,19 @@ class MedicalControllerDoctorPlaceTest {
 
     private Campaign campaign;
     private ForceHumanResources humanResources;
+    private PlayerForce playerForce;
+    private CampaignOptions campaignOptions;
     private int naturalHealingWaitingPeriod;
     private LocationNode basePersonnelNode;
 
     @BeforeEach
     void beforeEach() {
-        CampaignOptions campaignOptions = new CampaignOptions();
+        campaignOptions = new CampaignOptions();
         naturalHealingWaitingPeriod = campaignOptions.get(CampaignOption.NATURAL_HEALING_WAITING_PERIOD);
 
         campaign = mock(Campaign.class);
         when(campaign.getCampaignOptions()).thenReturn(campaignOptions);
-        PlayerForce playerForce = mock(PlayerForce.class);
+        playerForce = mock(PlayerForce.class);
         when(campaign.getPlayerForce()).thenReturn(playerForce);
         humanResources = mock(ForceHumanResources.class);
         when(playerForce.getHumanResources()).thenReturn(humanResources);
@@ -110,6 +112,48 @@ class MedicalControllerDoctorPlaceTest {
         new MedicalController(campaign).processMedicalEvents(patient, false, false, TODAY);
 
         verify(patient, never()).setDoctorId(isNull(), anyInt());
+    }
+
+    @Test
+    void fullMashTheatresTurnAwayAPatientWithTheMainForce() {
+        fillTheMashTheatres();
+        Person doctor = doctor();
+        Person patient = waitingPatientOf(doctor);
+
+        new MedicalController(campaign).processMedicalEvents(patient, false, false, TODAY);
+
+        verify(patient).setDoctorId(null, naturalHealingWaitingPeriod);
+    }
+
+    @Test
+    void fullMashTheatresDoNotTurnAwayAPatientAtABase() {
+        fillTheMashTheatres();
+        Person doctor = doctor();
+        when(doctor.getLocationNode()).thenReturn(basePersonnelNode);
+        Person patient = waitingPatientOf(doctor);
+        when(patient.getLocationNode()).thenReturn(basePersonnelNode);
+
+        new MedicalController(campaign).processMedicalEvents(patient, false, false, TODAY);
+
+        // The theatres travel with the main force, so the base's doctor carries on treating the patient
+        verify(patient, never()).setDoctorId(isNull(), anyInt());
+    }
+
+    private void fillTheMashTheatres() {
+        campaignOptions.set(CampaignOption.USE_MASH_THEATRES, true);
+        when(playerForce.getMashTheatresWithinCapacity(campaign)).thenReturn(false);
+    }
+
+    /**
+     * @param doctor the doctor treating the patient
+     *
+     * @return an injured patient assigned to {@code doctor}, with days still to wait before their next treatment
+     */
+    private Person waitingPatientOf(Person doctor) {
+        Person patient = patientOf(doctor);
+        when(patient.needsFixing()).thenReturn(true);
+        when(patient.getDaysToWaitForHealing()).thenReturn(5);
+        return patient;
     }
 
     /**
