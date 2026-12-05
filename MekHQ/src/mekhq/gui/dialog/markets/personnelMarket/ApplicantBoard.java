@@ -375,13 +375,8 @@ final class ApplicantBoard {
             figure.setForeground(market.balance().isLessThan(cost) ? DANGER : ACCENT_BRIGHT);
 
             setOpaque(true);
-            setBackground(isSelected ? SURFACE : SURFACE_DEEP);
-            setBorder(BorderFactory.createCompoundBorder(
-                  BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-                  BorderFactory.createCompoundBorder(
-                        BorderFactory.createMatteBorder(0, scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                        BorderFactory.createEmptyBorder(scaleForGUI(8), scaleForGUI(isSelected ? 7 : 10),
-                              scaleForGUI(8), scaleForGUI(10)))));
+            setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
+            setBorder(Hud.selectableRowBorder(isSelected, 8, 7, 10));
             return this;
         }
 

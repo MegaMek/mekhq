@@ -500,7 +500,7 @@ public final class ForcePage {
 
         JPanel row = new JPanel(new BorderLayout(scaleForGUI(10), 0));
         row.setOpaque(true);
-        Consumer<Boolean> styler = isSelected -> row.setBackground(isSelected ? SURFACE : GROUND);
+        Consumer<Boolean> styler = isSelected -> row.setBackground(isSelected ? SELECTED_SURFACE : GROUND);
         styler.accept(node == selected);
         rowSelectionStylers.put(node, styler);
         row.setBorder(BorderFactory.createCompoundBorder(
@@ -579,7 +579,7 @@ public final class ForcePage {
         JPanel row = new JPanel(new BorderLayout(scaleForGUI(10), 0));
         row.setOpaque(true);
         Consumer<Boolean> styler = isSelected -> {
-            row.setBackground(isSelected ? SURFACE : GROUND);
+            row.setBackground(isSelected ? SELECTED_SURFACE : GROUND);
             row.setBorder(unitRowBorder(depth, isSelected));
         };
         styler.accept(node == selected);
@@ -607,15 +607,15 @@ public final class ForcePage {
      * @since 0.51.01
      */
     private static Border unitRowBorder(int depth, boolean isSelected) {
+        int barWidth = isSelected ? SELECTION_BAR_WIDTH : 0;
         return BorderFactory.createCompoundBorder(
               BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
               BorderFactory.createCompoundBorder(
                     BorderFactory.createEmptyBorder(0, scaleForGUI(depth * BOARD_INDENT), 0, 0),
                     BorderFactory.createCompoundBorder(
-                          BorderFactory.createMatteBorder(0, scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                          BorderFactory.createEmptyBorder(scaleForGUI(7),
-                                scaleForGUI(BOARD_ROW_PADDING - (isSelected ? 3 : 0)), scaleForGUI(7),
-                                scaleForGUI(14)))));
+                          BorderFactory.createMatteBorder(0, scaleForGUI(barWidth), 0, 0, ACCENT),
+                          BorderFactory.createEmptyBorder(scaleForGUI(7), scaleForGUI(BOARD_ROW_PADDING - barWidth),
+                                scaleForGUI(7), scaleForGUI(14)))));
     }
 
     private static String pilotLine(CrewDescriptor pilot) {
