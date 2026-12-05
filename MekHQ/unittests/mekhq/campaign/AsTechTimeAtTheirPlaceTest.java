@@ -266,6 +266,23 @@ class AsTechTimeAtTheirPlaceTest {
     }
 
     @Test
+    void removingAnUnhiredCampFollowerAsTechLeavesTheMainPoolAlone() {
+        campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
+        Person campFollower = asTechWithMainForce();
+        makeSecondaryAsTech(campFollower);
+        campFollower.setAdvancedAsTechContribution(1);
+        campFollower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+
+        humanResources.removePerson(campaign, campFollower, false);
+
+        assertEquals(TEAM_POOL_MINUTES, humanResources.getAsTechPoolMinutes(), "they never added any time");
+        assertEquals(FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
     void anEmployedSkilledSecondaryAsTechAddsTheTimeTheDailyPoolCounts() {
         campaign.getCampaignOptions().set(CampaignOption.USE_USEFUL_AS_TECHS, true);
         Person skilledAsTech = asTechWithMainForce();

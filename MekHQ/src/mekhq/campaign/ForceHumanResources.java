@@ -709,13 +709,22 @@ public class ForceHumanResources {
         return roleTime * getAsTechWeight(campaign, asTech);
     }
 
+    /**
+     * Whether the daily pool counts this person's AsTech time: active, employed, not a prisoner and not deployed. Their
+     * role and place are checked separately.
+     */
+    private static boolean isOnAsTechDuty(Person person) {
+        return person.getStatus().isActiveFlexible() && person.isEmployed()
+                     && !person.getPrisonerStatus().isCurrentPrisoner() && !person.isDeployed();
+    }
+
     private int countAsTechsAt(Campaign campaign, @Nullable ILocation workSite, boolean isPrimary) {
         boolean isAtMainForce = LocationUtils.isWithMainForce(workSite, campaign);
 
         int asTechs = (isPrimary && isAtMainForce) ? getTemporaryAsTechPool() : 0;
         for (Person person : getActivePersonnel(false, false)) {
             PersonnelRole role = isPrimary ? person.getPrimaryRole() : person.getSecondaryRole();
-            if (!role.isAstech() || person.isDeployed() || !person.isEmployed()) {
+            if (!role.isAstech() || !isOnAsTechDuty(person)) {
                 continue;
             }
             boolean isAtWorkSite = isAtMainForce ?
@@ -3070,7 +3079,9 @@ public class ForceHumanResources {
         }
 
         // Only the AsTechs with the main force work from its pool. Checked before they leave, as no place counts as it
-        boolean wasWorkingForTheMainForce = person.isAstech() && LocationUtils.isWithMainForce(person, campaign);
+        boolean hasAsTechRole = person.getPrimaryRole().isAstech() || person.getSecondaryRole().isAstech();
+        boolean wasWorkingForTheMainForce = hasAsTechRole && isOnAsTechDuty(person)
+                                                  && LocationUtils.isWithMainForce(person, campaign);
         personnel.remove(person.getId());
         person.setParent(null);
 
