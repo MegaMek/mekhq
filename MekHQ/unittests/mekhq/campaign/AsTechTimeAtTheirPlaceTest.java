@@ -35,12 +35,16 @@ package mekhq.campaign;
 import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import mekhq.campaign.base.PlayerBase;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.parts.meks.MekActuator;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.skills.SkillType;
+import mekhq.campaign.unit.Maintenance;
 import mekhq.campaign.unit.Unit;
 import mekhq.gui.dialog.nagDialogs.nagLogic.InsufficientAsTechTimeNagLogic;
 import org.junit.jupiter.api.AfterEach;
@@ -110,6 +114,22 @@ class AsTechTimeAtTheirPlaceTest {
         return asTech;
     }
 
+    private static void makeSecondaryAsTech(Person asTech) {
+        asTech.setPrimaryRoleDirect(PersonnelRole.MEKWARRIOR);
+        asTech.setSecondaryRoleDirect(PersonnelRole.ASTECH);
+    }
+
+    /** Runs the daily maintenance call until the unit's maintenance check is made. */
+    private void maintainUntilChecked(Unit unit) {
+        for (int day = 0; day < 100; day++) {
+            Maintenance.doMaintenance(campaign, unit);
+            if (unit.getDaysSinceMaintenance() == 0) {
+                return;
+            }
+        }
+        fail("the maintenance check was never made");
+    }
+
     private void asTechTeamAtBase() {
         for (int i = 0; i < FULL_ASTECH_TEAM; i++) {
             asTechAtBase();
@@ -172,17 +192,77 @@ class AsTechTimeAtTheirPlaceTest {
 
     @Test
     void aSecondaryAsTechAtABaseGivesTheTimeTheWarningCounts() {
-        Person secondaryAsTech = asTechAtBase();
-        secondaryAsTech.setPrimaryRoleDirect(PersonnelRole.MEKWARRIOR);
-        secondaryAsTech.setSecondaryRoleDirect(PersonnelRole.ASTECH);
+        makeSecondaryAsTech(asTechAtBase());
         humanResources.invalidateActivePersonnelCache();
 
         assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, locustAtBase),
               humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
         assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, locustAtBase),
               humanResources.getAsTechPoolOvertime(campaign, locustAtBase));
-        assertEquals(Person.PRIMARY_ROLE_SUPPORT_TIME / 2, humanResources.getAsTechPoolMinutes(campaign, locustAtBase),
-              "a secondary AsTech gives half a day");
+        assertEquals(Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+    }
+
+    @Test
+    void aSecondaryAsTechWithTheMainForceGivesTheTimeTheWarningCounts() {
+        makeSecondaryAsTech(asTechWithMainForce());
+        humanResources.invalidateActivePersonnelCache();
+
+        humanResources.resetAsTechMinutes(campaign);
+
+        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals(humanResources.getPossibleAsTechPoolMinutes(campaign, null),
+              humanResources.getAsTechPoolMinutes());
+        assertEquals(humanResources.getPossibleAsTechPoolOvertime(campaign, null),
+              humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
+    void aSecondaryAsTechLeavingTheMainForceTakesOnlyTheirTime() {
+        Person secondaryAsTech = asTechWithMainForce();
+        makeSecondaryAsTech(secondaryAsTech);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+        int minutesBefore = humanResources.getAsTechPoolMinutes();
+        int overtimeBefore = humanResources.getAsTechPoolOvertime();
+
+        humanResources.removePerson(campaign, secondaryAsTech, false);
+
+        assertEquals(minutesBefore - Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals(overtimeBefore - Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME,
+              humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
+    void anEmployedSecondaryAsTechAddsOnlyTheirTimeToTheMainPool() {
+        Person secondaryAsTech = asTechWithMainForce();
+        makeSecondaryAsTech(secondaryAsTech);
+        secondaryAsTech.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        humanResources.invalidateActivePersonnelCache();
+        humanResources.resetAsTechMinutes(campaign);
+
+        humanResources.employCampFollower(campaign, secondaryAsTech);
+
+        assertEquals(TEAM_POOL_MINUTES + Person.SECONDARY_ROLE_SUPPORT_TIME, humanResources.getAsTechPoolMinutes());
+        assertEquals((FULL_ASTECH_TEAM * Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME)
+                           + Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME, humanResources.getAsTechPoolOvertime());
+    }
+
+    @Test
+    void maintenanceAtABaseChargesOvertimeOnceTheMinutesRunOut() {
+        asTechTeamAtBase();
+        locustAtBase.setTech(techAtBase());
+        campaign.getCampaignOptions().set(CampaignOption.CHECK_MAINTENANCE, true);
+        campaign.setOvertime(true);
+        int teamOvertime = locustAtBase.getMaintenanceTime() * FULL_ASTECH_TEAM;
+        humanResources.setAsTechPoolMinutes(campaign, locustAtBase, 0);
+        humanResources.setAsTechPoolOvertime(campaign, locustAtBase, teamOvertime);
+
+        FixedDieRolls.everyDieShows(PASSING_DIE_FACE);
+        maintainUntilChecked(locustAtBase);
+
+        assertEquals(0, humanResources.getAsTechPoolMinutes(campaign, locustAtBase));
+        assertEquals(0, humanResources.getAsTechPoolOvertime(campaign, locustAtBase),
+              "the overtime the helpers worked is spent, so the next job cannot use it again");
     }
 
     @Test

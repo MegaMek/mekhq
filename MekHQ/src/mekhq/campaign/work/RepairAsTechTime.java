@@ -81,14 +81,7 @@ public class RepairAsTechTime {
         int helpers = humanResources.getAvailableAsTechs(minutesWorked, usedOvertime, isOvertimeAllowed, campaign,
               workSite);
         int asTechMinutes = minutesWorked * helpers;
-        int poolMinutes = humanResources.getAsTechPoolMinutes(campaign, workSite);
-        if (poolMinutes < asTechMinutes) {
-            humanResources.setAsTechPoolMinutes(campaign, workSite, 0);
-            humanResources.setAsTechPoolOvertime(campaign, workSite,
-                  humanResources.getAsTechPoolOvertime(campaign, workSite) - (asTechMinutes - poolMinutes));
-        } else {
-            humanResources.setAsTechPoolMinutes(campaign, workSite, poolMinutes - asTechMinutes);
-        }
+        humanResources.spendAsTechTime(campaign, workSite, asTechMinutes);
         LOGGER.debug("[RepairAsTechTime] {}: {} AsTechs helped for {} minutes, {} AsTech minutes charged",
               partWork.getPartName(), helpers, minutesWorked, asTechMinutes);
         return helpers;

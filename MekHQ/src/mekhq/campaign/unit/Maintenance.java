@@ -168,8 +168,8 @@ public class Maintenance {
                     tech.setMinutesLeft(availableMinutes - minutesUsed);
                     ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
                     asTechsUsed = getAsTechsForMaintenance(campaign, unit, minutesUsed);
-                    int minutes = humanResources.getAsTechPoolMinutes(campaign, unit) - (asTechsUsed * minutesUsed);
-                    humanResources.setAsTechPoolMinutes(campaign, unit, minutes);
+                    // Helpers chosen with overtime are charged to it once the normal minutes run out, as in repairs
+                    humanResources.spendAsTechTime(campaign, unit, asTechsUsed * minutesUsed);
                 }
                 if (!maintained) {
                     // A tech who could not do the work does not make the check: the unit is checked as unmaintained

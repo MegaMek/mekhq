@@ -434,15 +434,33 @@ public class ForceHumanResources {
 
     /**
      * Gives the AsTechs a fresh day. The main force's AsTechs, and the temporary AsTechs who stay with it, fill its
-     * pool, while no time has been spent yet at any other place.
+     * pool, weighed by role as the AsTech time warning weighs them, while no time has been spent yet at any other
+     * place.
      *
      * @param campaign the campaign, which decides who is with the main force
      */
     public void resetAsTechMinutes(Campaign campaign) {
-        int asTechs = getNumberAsTechsAt(campaign, null);
-        asTechPoolMinutes = Person.PRIMARY_ROLE_SUPPORT_TIME * asTechs;
-        asTechPoolOvertime = Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * asTechs;
+        asTechPoolMinutes = getPossibleAsTechPoolMinutes(campaign, null);
+        asTechPoolOvertime = getPossibleAsTechPoolOvertime(campaign, null);
         awayAsTechTime.clear();
+    }
+
+    /**
+     * Charges AsTech time at a work site, taking the normal minutes first and then the overtime.
+     *
+     * @param campaign      the campaign, which decides who is with the main force
+     * @param workSite      where the work is done, such as the unit being repaired; {@code null} for the main force
+     * @param asTechMinutes the AsTech minutes the work took, counting every AsTech who helped
+     */
+    public void spendAsTechTime(Campaign campaign, @Nullable ILocation workSite, int asTechMinutes) {
+        int poolMinutes = getAsTechPoolMinutes(campaign, workSite);
+        if (poolMinutes < asTechMinutes) {
+            setAsTechPoolMinutes(campaign, workSite, 0);
+            setAsTechPoolOvertime(campaign, workSite,
+                  getAsTechPoolOvertime(campaign, workSite) - (asTechMinutes - poolMinutes));
+        } else {
+            setAsTechPoolMinutes(campaign, workSite, poolMinutes - asTechMinutes);
+        }
     }
 
     /**
@@ -539,7 +557,8 @@ public class ForceHumanResources {
      * @return the AsTech minutes a full day gives the AsTechs at the work site
      */
     public int getPossibleAsTechPoolMinutes(Campaign campaign, @Nullable ILocation workSite) {
-        return 480 * countAsTechsAt(campaign, workSite, true) + 240 * countAsTechsAt(campaign, workSite, false);
+        return Person.PRIMARY_ROLE_SUPPORT_TIME * countAsTechsAt(campaign, workSite, true)
+                     + Person.SECONDARY_ROLE_SUPPORT_TIME * countAsTechsAt(campaign, workSite, false);
     }
 
     /**
@@ -549,7 +568,8 @@ public class ForceHumanResources {
      * @return the AsTech overtime minutes a full day gives the AsTechs at the work site
      */
     public int getPossibleAsTechPoolOvertime(Campaign campaign, @Nullable ILocation workSite) {
-        return 240 * countAsTechsAt(campaign, workSite, true) + 120 * countAsTechsAt(campaign, workSite, false);
+        return Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME * countAsTechsAt(campaign, workSite, true)
+                     + Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME * countAsTechsAt(campaign, workSite, false);
     }
 
     public void setAsTechPool(int size) {
@@ -664,6 +684,18 @@ public class ForceHumanResources {
      */
     public int getNumberAsTechsAt(Campaign campaign, @Nullable ILocation workSite) {
         return countAsTechsAt(campaign, workSite, true) + countAsTechsAt(campaign, workSite, false);
+    }
+
+    /** The AsTech minutes a full day gives from this AsTech: a secondary AsTech gives half. */
+    private static int getAsTechSupportTime(Person asTech) {
+        return asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_SUPPORT_TIME :
+                     Person.SECONDARY_ROLE_SUPPORT_TIME;
+    }
+
+    /** The AsTech overtime minutes a full day gives from this AsTech: a secondary AsTech gives half. */
+    private static int getAsTechOvertimeSupportTime(Person asTech) {
+        return asTech.getPrimaryRole().isAstech() ? Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME :
+                     Person.SECONDARY_ROLE_OVERTIME_SUPPORT_TIME;
     }
 
     private int countAsTechsAt(Campaign campaign, @Nullable ILocation workSite, boolean isPrimary) {
@@ -2542,8 +2574,8 @@ public class ForceHumanResources {
 
         // Only the AsTechs with the main force work from its pool
         if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
-            asTechPoolMinutes += Person.PRIMARY_ROLE_SUPPORT_TIME;
-            asTechPoolOvertime += Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME;
+            asTechPoolMinutes += getAsTechSupportTime(person);
+            asTechPoolOvertime += getAsTechOvertimeSupportTime(person);
         }
 
         MekHQ.triggerEvent(new PersonNewEvent(person));
@@ -2910,8 +2942,8 @@ public class ForceHumanResources {
         if (employ) {
             // Only the AsTechs with the main force work from its pool
             if (person.isAstech() && LocationUtils.isWithMainForce(person, campaign)) {
-                asTechPoolMinutes += Person.PRIMARY_ROLE_SUPPORT_TIME;
-                asTechPoolOvertime += Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME;
+                asTechPoolMinutes += getAsTechSupportTime(person);
+                asTechPoolOvertime += getAsTechOvertimeSupportTime(person);
             }
         } else {
             person.setStatus(PersonnelStatus.CAMP_FOLLOWER);
@@ -3034,8 +3066,8 @@ public class ForceHumanResources {
         person.setParent(null);
 
         if (wasWorkingForTheMainForce) {
-            asTechPoolMinutes = max(0, asTechPoolMinutes - Person.PRIMARY_ROLE_SUPPORT_TIME);
-            asTechPoolOvertime = max(0, asTechPoolOvertime - Person.PRIMARY_ROLE_OVERTIME_SUPPORT_TIME);
+            asTechPoolMinutes = max(0, asTechPoolMinutes - getAsTechSupportTime(person));
+            asTechPoolOvertime = max(0, asTechPoolOvertime - getAsTechOvertimeSupportTime(person));
         }
         MekHQ.triggerEvent(new PersonRemovedEvent(person));
     }
