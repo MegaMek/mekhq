@@ -88,6 +88,11 @@ public abstract class AbstractContract {
     public static final int INITIAL_SUPPORT_POINTS_PER_COMBAT_TEAM = 3;
     /** The share of each monthly payment owed to shareholding personnel when the share system is enabled. */
     public static final int DEFAULT_SHARES_PERCENT = 30;
+    /**
+     * The {@link #getDeclaredCombatBonusScenarios() declared combat bonus scenarios} of a contract whose player has not
+     * declared them.
+     */
+    public static final int UNDECLARED_COMBAT_BONUS_SCENARIOS = -1;
 
     private UUID contractId;
     private String contractName;
@@ -186,6 +191,11 @@ public abstract class AbstractContract {
     private transient CampaignOptions campaignOptions;
     /** Salvage rights multiplier from the Scale taper; 1.0 for contracts signed without it */
     private double salvageTaperMultiplier = 1.0;
+    /**
+     * How many combat bonus scenarios the player has declared this contract will offer, for a contract played without
+     * StratCon; {@link #UNDECLARED_COMBAT_BONUS_SCENARIOS} until they declare it.
+     */
+    private int declaredCombatBonusScenarios = UNDECLARED_COMBAT_BONUS_SCENARIOS;
 
     /**
      * The player's response to their employer losing control of this contract's planet, chosen in the end-of-day nag
@@ -1266,6 +1276,39 @@ public abstract class AbstractContract {
      */
     public void setSalvageTaperMultiplier(double salvageTaperMultiplier) {
         this.salvageTaperMultiplier = salvageTaperMultiplier;
+    }
+
+    /**
+     * @return how many combat bonus scenarios the player has declared this contract will offer when played without
+     *       StratCon, or {@link #UNDECLARED_COMBAT_BONUS_SCENARIOS} if they have not declared it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public int getDeclaredCombatBonusScenarios() {
+        return declaredCombatBonusScenarios;
+    }
+
+    /**
+     * @param declaredCombatBonusScenarios how many combat bonus scenarios the player declares this contract will offer
+     *                                     when played without StratCon, or {@link #UNDECLARED_COMBAT_BONUS_SCENARIOS}
+     *                                     to clear the declaration
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setDeclaredCombatBonusScenarios(int declaredCombatBonusScenarios) {
+        this.declaredCombatBonusScenarios = Math.max(UNDECLARED_COMBAT_BONUS_SCENARIOS, declaredCombatBonusScenarios);
+    }
+
+    /**
+     * @return {@code true} if the player has declared how many combat bonus scenarios this contract will offer
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isCombatBonusScenariosDeclared() {
+        return declaredCombatBonusScenarios != UNDECLARED_COMBAT_BONUS_SCENARIOS;
     }
 
     public boolean isSalvageExchange() {
