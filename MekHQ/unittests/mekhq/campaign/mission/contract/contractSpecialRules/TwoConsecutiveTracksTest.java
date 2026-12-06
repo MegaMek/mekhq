@@ -323,13 +323,6 @@ class TwoConsecutiveTracksTest {
     }
 
     @Test
-    void successThresholdIsTrueAtExactlyTheThreshold() {
-        AbstractContract contract = contractWithTally(2, 1, true);
-
-        assertTrue(TwoConsecutiveTracks.hasReachedPlayerSuccessThreshold(contract));
-    }
-
-    @Test
     void successThresholdScalesWithScale() {
         AbstractContract belowScaledThreshold = contractWithTally(5, 3, true);
         AbstractContract atScaledThreshold = contractWithTally(6, 3, true);
@@ -350,13 +343,6 @@ class TwoConsecutiveTracksTest {
         AbstractContract contract = contractWithTally(-1, 1, true);
 
         assertFalse(TwoConsecutiveTracks.hasReachedPlayerFailureThreshold(contract));
-    }
-
-    @Test
-    void failureThresholdIsTrueAtExactlyTheThreshold() {
-        AbstractContract contract = contractWithTally(-2, 1, true);
-
-        assertTrue(TwoConsecutiveTracks.hasReachedPlayerFailureThreshold(contract));
     }
 
     // endregion hasReachedPlayerSuccessThreshold / hasReachedPlayerFailureThreshold

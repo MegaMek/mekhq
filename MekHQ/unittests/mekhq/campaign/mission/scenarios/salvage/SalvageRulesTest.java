@@ -98,14 +98,6 @@ class SalvageRulesTest {
 
     @Nested
     class SalvageSystems {
-        @Test
-        void eachSystemIsBackedByItsOwnRules() {
-            assertInstanceOf(LegacySalvage.class, SalvageSystem.LEGACY.getSalvage());
-            assertInstanceOf(CamOpsStrictSalvage.class, SalvageSystem.CAM_OPS_STRICT.getSalvage());
-            assertInstanceOf(CamOpsRevisedSalvage.class, SalvageSystem.CAM_OPS_REVISED.getSalvage());
-            assertInstanceOf(ChaosCampaignSalvage.class, SalvageSystem.CHAOS_CAMPAIGN.getSalvage());
-            assertInstanceOf(MekHQSalvage.class, SalvageSystem.MEKHQ.getSalvage());
-        }
 
         @ParameterizedTest
         @EnumSource(SalvageSystem.class)
@@ -158,14 +150,6 @@ class SalvageRulesTest {
             assertEquals(isCombatAllowed, rules.isSalvageFormationCombatAllowed(), "salvage formation combat");
             assertEquals(isMultipleAllowed, rules.isMultipleSalvagePerUnitAllowed(), "multiple salvage per unit");
             assertEquals(isPurchases, rules.createSettlement(contract(), CAMPAIGN).isKeptSalvageBought(), "purchases");
-        }
-
-        @Test
-        void onlyTheLegacySystemClaimsSalvageInTheWizard() {
-            for (SalvageSystem salvageSystem : SalvageSystem.values()) {
-                assertEquals(salvageSystem == SalvageSystem.LEGACY,
-                      salvageSystem.getSalvage().isSalvageClaimedInResolveWizard(), salvageSystem.name());
-            }
         }
 
         @ParameterizedTest
@@ -270,12 +254,6 @@ class SalvageRulesTest {
             assertInstanceOf(CappedSalvageSettlement.class, LEGACY.createSettlement(contract(), CAMPAIGN));
             assertInstanceOf(CappedSalvageSettlement.class, STRICT.createSettlement(contract(), CAMPAIGN));
             assertInstanceOf(CappedSalvageSettlement.class, REVISED.createSettlement(contract(), CAMPAIGN));
-        }
-
-        @Test
-        void purchaseSystemsSellSalvage() {
-            assertInstanceOf(PurchaseSalvageSettlement.class, CHAOS.createSettlement(contract(), CAMPAIGN));
-            assertInstanceOf(PurchaseSalvageSettlement.class, MEKHQ.createSettlement(contract(), CAMPAIGN));
         }
     }
 

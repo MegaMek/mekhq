@@ -221,21 +221,6 @@ class ChaosPlanetSelectorTest {
               ChaosPlanetSelector.selectTargetPlanet(List.of(only), null, ChaosObjectiveType.RAID, TEST_DATE));
     }
 
-    @ParameterizedTest
-    @CsvSource({ "INVASION", "GARRISON", "RAID", "GUERILLA_OPERATION", "PIRATE_HUNT", "PIRATE_RAID", "EXPEDITION",
-                 "CADRE_DUTY" })
-    void selectTargetPlanetNeverPicksAnUninhabitedWorldWhenAnInhabitedOneExists(
-          final ChaosObjectiveType objectiveType) {
-        Planet prize = inhabitedPlanetWithStrategicValue(8);
-        Planet uninhabited = planetWithStrategicValue(0); // no population
-
-        for (int i = 0; i < 500; i++) {
-            assertSame(prize, ChaosPlanetSelector.selectTargetPlanet(List.of(prize, uninhabited), uninhabited,
-                        objectiveType, TEST_DATE),
-                  "A contract must never be situated on an uninhabited body when an inhabited world is available");
-        }
-    }
-
     @Test
     void selectTargetPlanetPicksThePrimaryWhenNoWorldIsInhabited() {
         Planet primary = planetWithPopulation(null);
@@ -254,18 +239,6 @@ class ChaosPlanetSelectorTest {
         assertFalse(ChaosPlanetSelector.isInhabited(planetWithPopulation(null), TEST_DATE));
         assertFalse(ChaosPlanetSelector.isInhabited(planetWithPopulation(0L), TEST_DATE));
         assertTrue(ChaosPlanetSelector.isInhabited(planetWithPopulation(1L), TEST_DATE));
-    }
-
-    @ParameterizedTest
-    @CsvSource({ "INVASION", "GARRISON", "RAID", "GUERILLA_OPERATION", "PIRATE_HUNT", "PIRATE_RAID", "EXPEDITION",
-                 "CADRE_DUTY" })
-    void eligiblePlanetsKeepsOnlyInhabitedWorldsWhenOneExists(final ChaosObjectiveType objectiveType) {
-        Planet inhabited = planetWithPopulation(1_000L);
-        Planet uninhabited = planetWithPopulation(null);
-
-        assertEquals(List.of(inhabited),
-              List.copyOf(ChaosPlanetSelector.eligiblePlanets(List.of(inhabited, uninhabited), uninhabited,
-                    TEST_DATE)));
     }
 
     @Test

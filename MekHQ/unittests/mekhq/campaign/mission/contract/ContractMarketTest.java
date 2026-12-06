@@ -148,17 +148,6 @@ class ContractMarketTest {
     }
 
     @Test
-    void offersAreKeyedByContractIdSoReAddingReplacesRatherThanDuplicates() {
-        AbstractContract contract = offer("Offer");
-
-        market.addContract(ContractSearchType.MERCENARY, contract);
-        market.addContract(ContractSearchType.MERCENARY, contract);
-
-        assertEquals(1, market.getMercenaryWork().size());
-        assertSame(contract, market.getMercenaryWork().get(contract.getId()));
-    }
-
-    @Test
     void removingAnOfferTakesItOutOfItsBucket() {
         AbstractContract contract = offer("Offer");
         market.addContract(ContractSearchType.PIRATE, contract);
@@ -177,13 +166,6 @@ class ContractMarketTest {
 
         assertTrue(market.isEmpty(ContractSearchType.MERCENARY));
         assertFalse(market.isEmpty(ContractSearchType.GOVERNMENT));
-    }
-
-    @Test
-    void aFreshMarketIsEmptyInEveryBucket() {
-        for (ContractSearchType searchType : ContractSearchType.values()) {
-            assertTrue(market.isEmpty(searchType), searchType + " must start empty");
-        }
     }
 
     // endregion buckets

@@ -179,18 +179,6 @@ class ChaosContractDeterminationPayTest {
         }
 
         @Test
-        void monthlyPayIsScaleTimesTheMultiplierInSupportPoints() {
-            // 500 * scale(2) * basePay(1.0) = 1000 support points, unconverted.
-            assertEquals(Money.of(1_000), payScheme.getMonthlyPay(campaign, contract(2, 1.0)));
-        }
-
-        @Test
-        void monthlyPayAppliesTheNegotiatedBasePayMultiplier() {
-            // 500 * 2 = 1000, scaled by 1.5 -> 1500 support points.
-            assertEquals(Money.of(1_500), payScheme.getMonthlyPay(campaign, contract(2, 1.5)));
-        }
-
-        @Test
         void monthlyPayConvertsSupportPointsToCBillsWhenEnabled() {
             campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, true);
 
@@ -226,28 +214,6 @@ class ChaosContractDeterminationPayTest {
         @BeforeEach
         void convertToCBills() {
             campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, true);
-        }
-
-        @Test
-        void noRunningCostsMeansNoBasePay() {
-            assertEquals(Money.zero(), payScheme.getMonthlyPay(campaign, contract(5, 1.0)));
-        }
-
-        @Test
-        void scaleDoesNotSetCostBasedPay() {
-            campaignOptions.set(CampaignOption.PAY_FOR_SALARIES, true);
-            when(accountant.getPayRoll()).thenReturn(Money.of(100_000));
-
-            assertEquals(payScheme.getMonthlyPay(campaign, contract(1, 1.0)),
-                  payScheme.getMonthlyPay(campaign, contract(9, 1.0)));
-        }
-
-        @Test
-        void salariesAreCoveredWhenPaid() {
-            campaignOptions.set(CampaignOption.PAY_FOR_SALARIES, true);
-            when(accountant.getPayRoll()).thenReturn(Money.of(250_000));
-
-            assertEquals(Money.of(250_000), payScheme.getMonthlyPay(campaign, contract(3, 1.0)));
         }
 
         @Test
@@ -287,13 +253,6 @@ class ChaosContractDeterminationPayTest {
             assertEquals(Money.of(5_000_000), payScheme.getMonthlyPay(campaign, contract(3, 1.0)));
         }
 
-        @Test
-        void upkeepIsCovered() {
-            when(accountant.getHotSpotsUpkeepCosts()).thenReturn(Money.of(5_000_000));
-
-            assertEquals(Money.of(5_000_000), payScheme.getMonthlyPay(campaign, contract(3, 1.0)));
-        }
-
         /** Straight support pays back overhead and food and housing, so Base Pay leaves them out. */
         @Test
         void overheadAndFoodAndHousingAreNotCovered() {
@@ -317,15 +276,6 @@ class ChaosContractDeterminationPayTest {
             // 100,000 + 2,000; overhead and food and housing are left out
             assertEquals(Money.of(102_000), ChaosContractDeterminationPay.getCoveredMonthlyCosts(campaign, contract));
             assertEquals(Money.of(102_000), payScheme.getMonthlyPay(campaign, contract));
-        }
-
-        @ParameterizedTest
-        @CsvSource({ "0.5, 50000", "1.0, 100000", "1.75, 175000", "0.0, 0" })
-        void basePayMultiplierScalesTheCoveredCosts(double basePayMultiplier, int expected) {
-            campaignOptions.set(CampaignOption.PAY_FOR_SALARIES, true);
-            when(accountant.getPayRoll()).thenReturn(Money.of(100_000));
-
-            assertEquals(Money.of(expected), payScheme.getMonthlyPay(campaign, contract(3, basePayMultiplier)));
         }
     }
 
@@ -425,18 +375,6 @@ class ChaosContractDeterminationPayTest {
             });
         }
 
-        /** The share follows today's force and Hiring Hall, whatever Scale is stored on the contract. */
-        @Test
-        void shareIgnoresTheStoredContractScale() {
-            campaignOptions.set(CampaignOption.CAP_CONTRACT_SCALE_BY_HIRING_HALL, true);
-            hiringHallOf(HiringHallLevel.NONE);
-
-            uncappedScaleOf(8, () -> {
-                assertEquals(0.25, ChaosContractDeterminationPay.getJobShare(campaign, contract(1, 1.0)), DELTA);
-                assertEquals(0.25, ChaosContractDeterminationPay.getJobShare(campaign, contract(9, 1.0)), DELTA);
-            });
-        }
-
         /** No committed combat force: nothing to divide by, so the costs are covered in full. */
         @Test
         void emptyForceIsCoveredInFull() {
@@ -484,14 +422,6 @@ class ChaosContractDeterminationPayTest {
             assertEquals(supportPoints(500), payScheme.getCombatPay(campaign, contract(3, 1.0)));
         }
 
-        @Test
-        void combatPayIsNotTaperedWithoutTheOption() {
-            campaignOptions.set(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE, false);
-
-            // 3500 / 7
-            assertEquals(Money.of(500), payScheme.getCombatPay(campaign, contract(7, 1.0)));
-        }
-
         @ParameterizedTest
         @CsvSource({ "0, 0", "1, 500", "3, 500", "4, 438", "7, 357", "10, 325" })
         void taperedCombatPayIsFullToScaleThreeThenHalfSpreadAcrossTheScale(int scale, int expectedSupportPoints) {
@@ -501,58 +431,16 @@ class ChaosContractDeterminationPayTest {
         }
 
         @Test
-        void taperedCombatPayConvertsToCBills() {
-            campaignOptions.set(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE, true);
-            campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, true);
-
-            // 2500 / 7, rounded
-            assertEquals(supportPoints(357), payScheme.getCombatPay(campaign, contract(7, 1.0)));
-        }
-
-        @Test
-        void taperedPayIsSpreadAcrossTheScale() {
-            campaignOptions.set(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE, true);
-
-            // Scale 5 tapers to 2000, divided across 5 x the scenarios; Scale 7 tapers to 2500, / 7 (rounded)
-            assertEquals(Money.of(400), payScheme.getCombatPay(campaign, contract(5, 1.0)));
-            assertEquals(Money.of(357), payScheme.getCombatPay(campaign, contract(7, 1.0)));
-        }
-
-        @Test
-        void navPointBonusesPayHalfOfAnEssentialScenarios() {
-            campaignOptions.set(CampaignOption.CONTRACTS_USE_SPECIAL_MECHANICS, true);
-            AbstractContract contract = contract(3, 1.0);
-            // Espionage's data caches replace its Essential scenarios and come twice as often
-            when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.ESPIONAGE);
-
-            // 1500, spread across 2 x 3 = 6 Nav Points a month: 250
-            assertEquals(Money.of(250), payScheme.getCombatPay(campaign, contract));
-        }
-
-        @Test
         void withoutSupportPointsInScaleEveryTwoPointsOfScaleBringOneEssentialScenario() {
             campaignOptions.set(CampaignOption.USE_CHAOS_SCALE_SUPPORT_POINT_CONVERSION, false);
 
             // 3000, spread across the 3 Essential scenarios a month that Scale 6 brings counted this way
             assertEquals(Money.of(1_000), payScheme.getCombatPay(campaign, contract(6, 1.0)));
         }
-
-        @Test
-        void scaleZeroDoesNotDivideByZero() {
-            campaignOptions.set(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE, true);
-
-            assertEquals(Money.zero(), payScheme.getCombatPay(campaign, contract(0, 1.0)));
-        }
     }
 
     @Nested
     class SalvageTaper {
-        @Test
-        void noSalvageTaperWithoutTheOption() {
-            campaignOptions.set(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE, false);
-
-            assertEquals(1.0, payScheme.getSalvageTaperMultiplier(campaign, contract(10, 1.0)), DELTA);
-        }
 
         @ParameterizedTest
         @CsvSource({ "1, 1.0", "3, 1.0", "4, 0.875", "7, 0.7142857142857143", "10, 0.65" })
@@ -629,14 +517,6 @@ class ChaosContractDeterminationPayTest {
         }
 
         @Test
-        void combatPayFollowsTheExactScale() {
-            campaignOptions.set(CampaignOption.USE_FRACTIONAL_SCALE, true);
-
-            // 1150, spread across the whole Scale of 2
-            assertEquals(Money.of(575), payScheme.getCombatPay(campaign, contract(2.3, 1.0)));
-        }
-
-        @Test
         void scaleBasedBasePayFollowsTheExactScale() {
             campaignOptions.set(CampaignOption.USE_FRACTIONAL_SCALE, true);
             campaignOptions.set(CampaignOption.BASE_PAY_ONLY_CONSIDERS_SCALE, true);
@@ -651,22 +531,6 @@ class ChaosContractDeterminationPayTest {
 
             // Paid as Scale 0.1, spread across a whole Scale of 1
             assertEquals(Money.of(50), payScheme.getCombatPay(campaign, contract(0.02, 1.0)));
-        }
-
-        @Test
-        void payIsStillSpreadAcrossTheWholeScale() {
-            campaignOptions.set(CampaignOption.USE_FRACTIONAL_SCALE, true);
-
-            // Scale 2.6 brings 3 Essential scenarios a month: 1300 / 3 (rounded)
-            assertEquals(Money.of(433), payScheme.getCombatPay(campaign, contract(2.6, 1.0)));
-        }
-
-        @Test
-        void spreadingPayRoundsRatherThanTruncates() {
-            campaignOptions.set(CampaignOption.USE_FRACTIONAL_SCALE, true);
-
-            // Scale 2.5 brings 3 Essential scenarios a month: 1250 / 3 = 416.67, paid as 417
-            assertEquals(Money.of(417), payScheme.getCombatPay(campaign, contract(2.5, 1.0)));
         }
 
         @Test

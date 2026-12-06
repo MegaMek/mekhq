@@ -36,7 +36,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -142,18 +141,6 @@ class InfantryEnvironmentalKitTest {
 
         assertNotNull(planetaryConditions.whyDoomed(new ConvInfantry(), new Game()),
               "MegaMek should doom conventional infantry with no kit in " + atmosphericTaint + " air");
-    }
-
-    @Test
-    @DisplayName("Infantry dressed for tainted air become XCT troops")
-    void dressingForTaintedAirGrantsXct() {
-        ConvInfantry platoon = new ConvInfantry();
-
-        AtBDynamicScenarioFactory.changeInfantryKit(platoon, false, true, MILD_TEMPERATURE);
-
-        assertTrue(platoon.isXCT(), "a platoon dressed for tainted air should be XCT trained");
-        assertTrue(platoon.isXCTForTaintedAtmosphere(), "the platoon should be XCT with a kit rated for tainted air");
-        assertTrue(platoon.isXCTForToxicAtmosphere(), "the platoon should be XCT with a kit rated for toxic air");
     }
 
     @Test

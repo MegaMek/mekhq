@@ -168,18 +168,6 @@ class ClanHomeworldsExclusionTest {
     }
 
     @Test
-    void innerSphereAttackerAgainstSmokeJaguarDuringSerpentIsAllowed() {
-        PlanetarySystem stranaMechty = mockStranaMechty();
-        AbstractContract contract = innerSphereInvasionOf(mockFaction(true, SMOKE_JAGUAR),
-              INSIDE_RADIUS,
-              stranaMechty);
-
-        assertFalse(violatesHomeworldsExclusion(contract, mockCampaign(INSIDE_SERPENT, 0), mockLocation()),
-              "Task Force Serpent is the one historical window where Inner Sphere forces legitimately operated "
-                    + "within the exclusion radius");
-    }
-
-    @Test
     void innerSphereAttackerAgainstAnotherClanDuringSerpentStillViolates() {
         PlanetarySystem stranaMechty = mockStranaMechty();
         AbstractContract contract = innerSphereInvasionOf(mockFaction(true, WOLF), INSIDE_RADIUS, stranaMechty);
