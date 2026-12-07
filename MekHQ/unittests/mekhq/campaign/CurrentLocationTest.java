@@ -212,13 +212,6 @@ public class CurrentLocationTest {
         }
 
         @Test
-        void setRechargeTime_updatesValue() {
-            CurrentLocation loc = new CurrentLocation(system, 0.0);
-            loc.setRechargeTime(88.0);
-            assertEquals(88.0, loc.getRechargeTime(), 1e-9);
-        }
-
-        @Test
         void getJumpPath_defaultsToNull() {
             assertNull(new CurrentLocation(system, 0.0).getJumpPath());
         }

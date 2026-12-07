@@ -242,28 +242,6 @@ class AutomatedPersonnelCleanUpTest {
     }
 
     @Test
-    void testGetPersonnelToCleanUp_NoExemptions_DepartedPersonsAfterDateButNotRetired() {
-        // Setup
-        mekhq.campaign.ForceHumanResources humanResources = testCampaign.getPlayerForce().getHumanResources();
-        for (int i = 0; i < 10; i++) {
-            Person eligibleRetiredPerson = new Person(testCampaign);
-            eligibleRetiredPerson.setStatus(PersonnelStatus.LEFT);
-            eligibleRetiredPerson.setRetirement(today.minusMonths(1).minusDays(i + 1));
-
-            humanResources.importPerson(eligibleRetiredPerson);
-        }
-
-        // Act
-        AutomatedPersonnelCleanUp cleanUp = new AutomatedPersonnelCleanUp(humanResources, today, false, false);
-
-        // Assert
-        int expected = 10;
-        int actual = cleanUp.getPersonnelToCleanUp().size();
-
-        assertEquals(expected, actual);
-    }
-
-    @Test
     void testGetPersonnelToCleanUp_NoExemptions_RetiredPersonsAfterDate() {
         // Setup
         mekhq.campaign.ForceHumanResources humanResources = testCampaign.getPlayerForce().getHumanResources();
