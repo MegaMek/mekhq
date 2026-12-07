@@ -622,6 +622,8 @@ public class AtBGameThread extends GameThread {
                         client.sendDone(true);
                     }
                 }
+            } else {
+                restoreSavedGameBots(scenario);
             }
 
             while (!stop) {

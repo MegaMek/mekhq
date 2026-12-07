@@ -64,6 +64,7 @@ import megamek.common.loaders.MapSettings;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.units.Entity;
+import megamek.common.util.AddBotUtil;
 import megamek.common.weapons.handlers.WeaponOrderHandler;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
@@ -325,6 +326,8 @@ class GameThread extends Thread implements CloseClientListener {
                         }
                     }
                 }
+            } else {
+                restoreSavedGameBots(scenario);
             }
 
             while (!stop) {
@@ -340,6 +343,26 @@ class GameThread extends Thread implements CloseClientListener {
             swingGui = null;
             controller = null;
         }
+    }
+
+    /**
+     * A game resumed from a save mid-battle skips the lobby, where bots are started, so its bot seats come back empty
+     * and the game waits on the first bot turn. Starts a bot of the saved kind in each of those seats.
+     *
+     * @param scenario the scenario being fought, for bot settings the save lacks, or {@code null} for none
+     *
+     * @throws InterruptedException if interrupted while waiting for the saved bot settings
+     */
+    protected void restoreSavedGameBots(@Nullable Scenario scenario) throws InterruptedException {
+        if ((client.getGame() == null) || client.getGame().getPhase().isUnknown()) {
+            LOGGER.warn("[SavedGameBots] The game has not started on this client, so no bots were restored");
+            return;
+        }
+        var restorer = new SavedGameBotRestorer(new AddBotUtil(),
+              PreferenceManager.getClientPreferences().getUseCASPAR(),
+              MekHQ.getMHQOptions().getStartGameClientRetryCount(),
+              MekHQ.getMHQOptions().getStartGameClientDelay());
+        restorer.restoreBots(client, getLocalBots(), scenario);
     }
 
     protected void disconnectGuiSilently() {
