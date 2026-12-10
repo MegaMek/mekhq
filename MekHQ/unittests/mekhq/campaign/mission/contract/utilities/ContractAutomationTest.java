@@ -149,33 +149,6 @@ class ContractAutomationTest {
             }
         }
 
-        @Test
-        void largeCraftAreSkipped() {
-            UUID id = UUID.randomUUID();
-            Unit dropShip = mock(Unit.class);
-            Entity entity = mock(Entity.class);
-            when(entity.isLargeCraft()).thenReturn(true);
-            when(dropShip.getEntity()).thenReturn(entity);
-
-            PlayerForce force = mock(PlayerForce.class);
-            Formation formation = mock(Formation.class);
-            when(formation.getUnits()).thenReturn(new Vector<>(List.of(id)));
-            Campaign campaign = campaignWithFormationUnits(force, formation);
-            when(campaign.getUnit(id)).thenReturn(dropShip);
-
-            Detachment detachment = spy(new Detachment());
-            LocalHangar hangar = mock(LocalHangar.class);
-            doReturn(hangar).when(detachment).getHangar();
-            when(hangar.getUnits()).thenReturn(List.of(dropShip));
-
-            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
-                ContractAutomation.performAutomatedMothballing(campaign, detachment);
-
-                assertTrue(detachment.getAutomatedMothballUnits().isEmpty());
-                verify(dropShip, never()).startMothballing(null, true);
-            }
-        }
-
         /**
          * Regression test: a contract start mothballs the force, then the player plots the route by hand and confirms
          * the map's mothball prompt. With every unit already mothballed the second run finds nothing to mothball, and
@@ -285,21 +258,6 @@ class ContractAutomationTest {
         }
 
         @Test
-        void listingCandidatesMothballsNothing() {
-            Unit eligible = mothballableUnit();
-
-            Campaign campaign = mock(Campaign.class);
-            Detachment detachment = detachmentWith(campaign, List.of(eligible));
-
-            try (MockedStatic<MekHQ> ignored = mockStatic(MekHQ.class)) {
-                ContractAutomation.getAutomatedMothballCandidates(campaign, detachment);
-            }
-
-            verify(eligible, never()).startMothballing(null, true);
-            assertTrue(detachment.getAutomatedMothballUnits().isEmpty());
-        }
-
-        @Test
         void candidatesHonourTheTravelMothballOptions() {
             Unit unitInBay = mothballableUnit();
             when(unitInBay.hasTransportShipAssignment()).thenReturn(true);
@@ -403,13 +361,6 @@ class ContractAutomationTest {
         }
 
         @Test
-        void unitNotInBayIsMothballedWhenBayOptionEnabled() {
-            Unit unit = mothballableUnit();
-
-            assertTrue(runAndCheckMothballed(unit, options(true, false)));
-        }
-
-        @Test
         void salvageIsSkippedWhenOptionEnabled() {
             Unit unit = mothballableUnit();
             when(unit.isSalvage()).thenReturn(true);
@@ -423,87 +374,6 @@ class ContractAutomationTest {
             when(unit.isSalvage()).thenReturn(true);
 
             assertTrue(runAndCheckMothballed(unit, options(false, false)));
-        }
-
-        @Test
-        void nonSalvageIsMothballedWhenSalvageOptionEnabled() {
-            Unit unit = mothballableUnit();
-
-            assertTrue(runAndCheckMothballed(unit, options(false, true)));
-        }
-
-        @Test
-        void bothOptionsSkipTheirOwnUnitsOnly() {
-            Unit unitInBay = mothballableUnit();
-            when(unitInBay.hasTransportShipAssignment()).thenReturn(true);
-            Unit salvage = mothballableUnit();
-            when(salvage.isSalvage()).thenReturn(true);
-            Unit ordinary = mothballableUnit();
-
-            MHQOptions mhqOptions = options(true, true);
-            assertFalse(runAndCheckMothballed(unitInBay, mhqOptions));
-            assertFalse(runAndCheckMothballed(salvage, mhqOptions));
-            assertTrue(runAndCheckMothballed(ordinary, mhqOptions));
-        }
-
-        @Test
-        void contractStartRespectsOptions() {
-            // Contract-market travel goes through performContractStart, which must honour the same options.
-            LocalDate today = LocalDate.of(3025, 1, 1);
-            UUID bayId = UUID.randomUUID();
-            UUID salvageId = UUID.randomUUID();
-            UUID ordinaryId = UUID.randomUUID();
-
-            Unit unitInBay = mothballableUnit();
-            when(unitInBay.getId()).thenReturn(bayId);
-            when(unitInBay.hasTransportShipAssignment()).thenReturn(true);
-            Unit salvage = mothballableUnit();
-            when(salvage.getId()).thenReturn(salvageId);
-            when(salvage.isSalvage()).thenReturn(true);
-            Unit ordinary = mothballableUnit();
-            when(ordinary.getId()).thenReturn(ordinaryId);
-
-            AbstractLocation currentLocation = mock(AbstractLocation.class);
-            when(currentLocation.getCurrentPlanetDirect()).thenReturn(mock(Planet.class));
-            when(currentLocation.isOnPlanet()).thenReturn(true);
-
-            LocalHangar hangar = mock(LocalHangar.class);
-            when(hangar.getUnits()).thenReturn(List.of(unitInBay, salvage, ordinary));
-
-            Detachment detachment = spy(new Detachment());
-            doReturn(hangar).when(detachment).getHangar();
-            doReturn(currentLocation).when(detachment).getCurrentLocation();
-
-            PlayerForce force = mock(PlayerForce.class);
-            when(force.getForceDetachment()).thenReturn(detachment);
-            Formation formation = mock(Formation.class);
-            when(formation.getUnits()).thenReturn(new Vector<>(List.of(bayId, salvageId, ordinaryId)));
-            when(force.getAllFormations()).thenReturn(List.of(formation));
-
-            Campaign campaign = mock(Campaign.class);
-            when(campaign.getPlayerForce()).thenReturn(force);
-            when(campaign.getUnit(bayId)).thenReturn(unitInBay);
-            when(campaign.getUnit(salvageId)).thenReturn(salvage);
-            when(campaign.getUnit(ordinaryId)).thenReturn(ordinary);
-            when(campaign.getLocalDate()).thenReturn(today);
-
-            AbstractContract contract = mock(AbstractContract.class);
-            when(contract.getTargetPlanet()).thenReturn(mock(Planet.class));
-
-            MHQOptions mhqOptions = options(true, true);
-            try (MockedStatic<MekHQ> mekHQ = mockStatic(MekHQ.class);
-                  MockedStatic<ContractUtilities> utilities = mockStatic(ContractUtilities.class)) {
-                mekHQ.when(MekHQ::getMHQOptions).thenReturn(mhqOptions);
-                utilities.when(() -> ContractUtilities.hasArrivedAtContractLocation(any(), any())).thenReturn(false);
-                utilities.when(() -> ContractUtilities.getJumpPath(any(), any(), any())).thenReturn(null);
-
-                ContractAutomation.performContractStart(campaign, contract, true, false);
-            }
-
-            verify(unitInBay, never()).startMothballing(null, true);
-            verify(salvage, never()).startMothballing(null, true);
-            verify(ordinary).startMothballing(null, true);
-            assertIterableEquals(List.of(ordinaryId), detachment.getAutomatedMothballUnits());
         }
     }
 

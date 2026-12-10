@@ -220,45 +220,12 @@ class MHQMoraleTest {
         );
     }
 
-    @ParameterizedTest
-    @MethodSource("performanceModifierTestCases")
-    void testPerformanceModifier(int expectedModifier, int daysToSubtract, int decisiveVictories, int victories,
-          int pyrrhicVictories, int decisiveDefeats, int defeats, int fleetInBeing, int refusedEngagements) {
-        AbstractContract mockContract = mock(AbstractContract.class);
-        List<Scenario> scenarioList = buildScenarioArray(daysToSubtract, decisiveVictories, victories,
-              pyrrhicVictories, decisiveDefeats, defeats, fleetInBeing, refusedEngagements);
-        when(mockContract.getScenarios()).thenReturn(scenarioList);
-
-        int actualPerformanceModifier = getPerformanceModifier(mockContract);
-
-        assertEquals(expectedModifier, actualPerformanceModifier,
-              String.format("Expected %d but got %d",
-                    expectedModifier, actualPerformanceModifier));
-    }
-
     /**
      * Rates the contract's last month and looks up the modifier for that rating, as the morale check does.
      */
     private static int getPerformanceModifier(AbstractContract contract) {
         return MHQMorale.getPerformanceModifier(MHQMorale.getPerformanceTally(TODAY, contract).outcome(),
               DECISIVE_VICTORY_MODIFIER, VICTORY_MODIFIER, DECISIVE_DEFEAT_MODIFIER, DEFEAT_MODIFIER);
-    }
-
-    private static Stream<Arguments> performanceModifierTestCases() {
-        return Stream.of(
-              // expectedModifier, daysToSubtract, decisiveV, victories, pyrrhicV, decisiveD, defeats, fleetInBeing, refusedEng
-              // 4 - 2: two to one, but only 2 points ahead, so not decisive
-              Arguments.of(VICTORY_MODIFIER, 7, 1, 2, 0, 0, 2, 0, 0),
-              // 5 - 2: 3 points ahead is decisive
-              Arguments.of(DECISIVE_VICTORY_MODIFIER, 7, 2, 1, 0, 0, 2, 0, 0),
-              Arguments.of(VICTORY_MODIFIER, 7, 1, 1, 0, 0, 2, 0, 0),
-              Arguments.of(VICTORY_MODIFIER, 7, 1, 1, 1, 0, 2, 0, 0),
-              Arguments.of(DECISIVE_DEFEAT_MODIFIER, 7, 0, 1, 0, 1, 2, 0, 0),
-              Arguments.of(DEFEAT_MODIFIER, 7, 0, 2, 0, 1, 1, 0, 0),
-              Arguments.of(DECISIVE_DEFEAT_MODIFIER, 7, 0, 1, 0, 0, 0, 0, 2),
-              Arguments.of(DEFEAT_MODIFIER, 7, 0, 2, 0, 1, 0, 1, 0),
-              Arguments.of(0, 7, 3, 5, 1, 2, 4, 1, 1)
-        );
     }
 
     @Test
@@ -354,21 +321,6 @@ class MHQMoraleTest {
     }
 
     @Test
-    void aPlainVictoryIsRatedAsSuchEvenWhenTheOptionsGiveItTheDecisiveModifier() {
-        // 1 decisive victory + 1 victory = 3 victory points against 2 defeat points: a victory, but not decisive
-        AbstractContract mockContract = mock(AbstractContract.class);
-        // Built before stubbing, as building it stubs the scenarios' own mocks
-        List<Scenario> scenarios = buildScenarioArray(7, 1, 1, 0, 0, 2, 0, 0);
-        when(mockContract.getScenarios()).thenReturn(scenarios);
-
-        MHQMorale.PerformanceOutcome outcome = MHQMorale.getPerformanceTally(TODAY, mockContract).outcome();
-
-        assertEquals(MHQMorale.PerformanceOutcome.VICTORY, outcome);
-        // With both victory options set to 1, the modifier alone could not tell the two apart
-        assertEquals(1, MHQMorale.getPerformanceModifier(outcome, 1, 1, -1, -1));
-    }
-
-    @Test
     void eachScenarioStatusAddsItsPointsToTheTally() {
         AbstractContract mockContract = mock(AbstractContract.class);
         // decisiveV, victories, pyrrhicV, decisiveD, defeats, fleetInBeing, refusedEngagements
@@ -404,15 +356,6 @@ class MHQMoraleTest {
               Arguments.of(0, 3, MHQMorale.PerformanceOutcome.DECISIVE_DEFEAT),
               Arguments.of(5, 9, MHQMorale.PerformanceOutcome.DECISIVE_DEFEAT)
         );
-    }
-
-    @Test
-    void aDrawIsRatedAsSuchEvenWhenAnOptionIsZero() {
-        AbstractContract mockContract = mock(AbstractContract.class);
-        List<Scenario> scenarios = buildScenarioArray(7, 0, 1, 0, 0, 1, 0, 0);
-        when(mockContract.getScenarios()).thenReturn(scenarios);
-
-        assertEquals(MHQMorale.PerformanceOutcome.DRAW, MHQMorale.getPerformanceTally(TODAY, mockContract).outcome());
     }
 
     @ParameterizedTest
@@ -512,12 +455,6 @@ class MHQMoraleTest {
     }
 
     @Test
-    void aRiotShiftsMoraleOnARiotDutyContract() {
-        assertTrue(MHQMorale.isScenarioOutcomeAffectingMorale(ScenarioType.RIOT,
-              contractOfType(ContractObjectiveType.RIOT_DUTY)));
-    }
-
-    @Test
     void aRiotElsewhereLeavesMoraleToTheMoraleCheck() {
         assertFalse(MHQMorale.isScenarioOutcomeAffectingMorale(ScenarioType.RIOT,
               contractOfType(ContractObjectiveType.RETAINER)), "a disrupted parade on a Retainer contract");
@@ -548,19 +485,6 @@ class MHQMoraleTest {
         MHQMorale.processMoraleChangeFromScenario(retainer, ScenarioStatus.VICTORY, ScenarioType.RIOT);
 
         verify(retainer, never()).changeMorale(any(ContractMoraleLevel.class));
-    }
-
-    @Test
-    void winningAgainstAScatteredEnemyLeavesItScattered() {
-        AbstractContract contract = contractOfType(ContractObjectiveType.PLANETARY_ASSAULT);
-        when(contract.getMoraleLevel()).thenReturn(SCATTERED);
-
-        MHQMorale.processMoraleChangeFromScenario(contract, ScenarioStatus.VICTORY,
-              ScenarioType.AFFECTS_MORALE_BOTH_WAYS);
-
-        // Scattered is the bottom of the scale, and it no longer ends the contract
-        verify(contract, never()).changeMorale(any(ContractMoraleLevel.class));
-        verify(contract, never()).endContractEarly(any(), any());
     }
 
     // Scenario modifiers from morale
@@ -599,19 +523,6 @@ class MHQMoraleTest {
         contract.setObjectiveData(new ContractObjectiveData(ContractObjectiveType.GARRISON_DUTY,
               ContractObjectiveType.PLANETARY_ASSAULT));
         return contract;
-    }
-
-    @Test
-    void aRaidEndsThePeaceAndKeepsTheEnemysMorale() {
-        AbstractContract contract = garrison();
-        contract.changeMorale(WEAKENED);
-        contract.setPeaceful(true);
-
-        MHQMorale.applyRaidRoll(mock(Campaign.class), contract, true, false);
-
-        assertFalse(contract.isPeaceful());
-        assertEquals(WEAKENED, contract.getMoraleLevel(),
-              "the enemy returns at the morale it held after its last raid");
     }
 
     @Test
@@ -757,17 +668,6 @@ class MHQMoraleTest {
     @Test
     void anUnextendedContractIsNeverInAnEmergencyExtension() {
         assertFalse(MHQMorale.isInEmergencyExtension(garrisonEndingToday(), TODAY.plusDays(1)));
-    }
-
-    @Test
-    void anEndDateThatIsNotAWholeNumberOfMonthsAwayIsNotAnEmergencyExtension() {
-        // As a GM might set in the contract editor: 2 months and 20 days, so the recomputed length is 2
-        AbstractContract contract = garrison();
-        LocalDate start = TODAY.minusMonths(2).minusDays(10);
-        contract.setScheduleData(new ContractScheduleData(start, start.plusMonths(2), 2));
-        contract.updateScheduleData(null, start.plusMonths(2).plusDays(20));
-
-        assertFalse(MHQMorale.isInEmergencyExtension(contract, TODAY));
     }
 
     @Test

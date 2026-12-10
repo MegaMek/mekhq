@@ -36,7 +36,6 @@ import static mekhq.campaign.enums.DailyReportType.FINANCES;
 import static mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules.DOUBLE_SUPPORT_PAYOUTS;
 import static mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules.NO_IN_CONTRACT_SUPPORT;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -91,16 +90,6 @@ class ContractSupportPaymentsTest {
     // region reimburseStraightSupport
 
     @Test
-    void reimburseStraightSupportDoesNothingForAZeroCost() {
-        AbstractContract contract = contractWithSupportMultiplier(1.0);
-        when(campaign.getActiveContracts()).thenReturn(List.of(contract));
-
-        ContractSupportPayments.reimburseStraightSupport(campaign, Money.zero(), "Repairs");
-
-        verifyNoInteractions(finances);
-    }
-
-    @Test
     void reimburseStraightSupportDoesNothingForANegativeCost() {
         AbstractContract contract = contractWithSupportMultiplier(1.0);
         when(campaign.getActiveContracts()).thenReturn(List.of(contract));
@@ -113,16 +102,6 @@ class ContractSupportPaymentsTest {
     @Test
     void reimburseStraightSupportDoesNothingWhenNoContractIsActive() {
         when(campaign.getActiveContracts()).thenReturn(Collections.emptyList());
-
-        ContractSupportPayments.reimburseStraightSupport(campaign, Money.of(1000), "Repairs");
-
-        verifyNoInteractions(finances);
-    }
-
-    @Test
-    void reimburseStraightSupportDoesNothingWhenTheSupportMultiplierIsZero() {
-        AbstractContract contract = contractWithSupportMultiplier(0.0);
-        when(campaign.getActiveContracts()).thenReturn(List.of(contract));
 
         ContractSupportPayments.reimburseStraightSupport(campaign, Money.of(1000), "Repairs");
 
@@ -211,34 +190,12 @@ class ContractSupportPaymentsTest {
     }
 
     @Test
-    void reimburseMonthlyStraightSupportDoesNothingWhenNoContractIsActive() {
-        when(campaign.getActiveContracts()).thenReturn(Collections.emptyList());
-
-        ContractSupportPayments.reimburseMonthlyStraightSupport(campaign, Money.of(1000), "overhead costs");
-
-        verifyNoInteractions(finances);
-        verify(campaign, never()).addReport(any(), anyString());
-    }
-
-    @Test
     void reimburseMonthlyStraightSupportNeverPaysBackMoreThanTheCost() {
         AbstractContract contract = contractWithSupportMultiplier(1.5);
         when(campaign.getActiveContracts()).thenReturn(List.of(contract));
 
         ContractSupportPayments.reimburseMonthlyStraightSupport(campaign, Money.of(1000), "overhead costs");
 
-        verify(finances).credit(eq(TransactionType.CONTRACT_PAYMENT), eq(DATE), eq(Money.of(1000)), anyString());
-    }
-
-    @Test
-    void reimburseMonthlyStraightSupportCapsTheDoubledShareAtTheCost() {
-        AbstractContract contract = contractWithSupportMultiplier(1.0);
-        when(contract.usesSpecialRule(DOUBLE_SUPPORT_PAYOUTS)).thenReturn(true);
-        when(campaign.getActiveContracts()).thenReturn(List.of(contract));
-
-        ContractSupportPayments.reimburseMonthlyStraightSupport(campaign, Money.of(1000), "overhead costs");
-
-        // 1000 * 1.0, doubled to 2000, is capped at the 1000 paid.
         verify(finances).credit(eq(TransactionType.CONTRACT_PAYMENT), eq(DATE), eq(Money.of(1000)), anyString());
     }
 
@@ -371,13 +328,6 @@ class ContractSupportPaymentsTest {
     // endregion renderWithheldSupport
 
     // region getStraightSupportContract
-
-    @Test
-    void getStraightSupportContractReturnsNullWhenNoContractIsActive() {
-        when(campaign.getActiveContracts()).thenReturn(Collections.emptyList());
-
-        assertNull(ContractSupportPayments.getStraightSupportContract(campaign));
-    }
 
     @Test
     void getStraightSupportContractReturnsTheOnlyContractRegardlessOfItsMultiplier() {

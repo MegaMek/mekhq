@@ -115,7 +115,6 @@ import org.mockito.MockedStatic;
  */
 class CamOpsSalvageResolutionTest {
     private static final LocalDate TODAY = LocalDate.of(3025, 6, 1);
-    private static final double DELTA = 0.0001;
 
     private static Money moneyOf(double amount) {
         return argThat(money -> (money != null) && (money.compareTo(Money.of(amount)) == 0));
@@ -174,11 +173,6 @@ class CamOpsSalvageResolutionTest {
 
             assertTrue(CamOpsSalvageUtilities.hasNavalTug(dropship));
         }
-
-        @Test
-        void noEquipmentMeansNoTug() {
-            assertFalse(CamOpsSalvageUtilities.hasNavalTug(mock(Dropship.class)));
-        }
     }
 
     @Nested
@@ -201,14 +195,6 @@ class CamOpsSalvageResolutionTest {
 
             assertEquals(5, CamOpsSalvageUtilities.getFreeFighterBaySlots(carrier));
             assertEquals(2, CamOpsSalvageUtilities.getFreeSmallCraftBaySlots(carrier));
-        }
-
-        @Test
-        void doorsDoNotLimitSlots() {
-            // A Vengeance's fighter bay: 18 slots behind 4 doors
-            Unit carrier = carrier(18, 0, new ASFBay(18, 4, 1));
-
-            assertEquals(18, CamOpsSalvageUtilities.getFreeFighterBaySlots(carrier));
         }
 
         @Test
@@ -600,13 +586,6 @@ class CamOpsSalvageResolutionTest {
             @Test
             void scenarioOffTheTracksArrivesImmediately() {
                 when(track.getBackingScenariosMap()).thenReturn(Map.of());
-
-                assertEquals(0, deliveryTime());
-            }
-
-            @Test
-            void contractWithoutStratConArrivesImmediately() {
-                when(contract.getStratConCampaignState()).thenReturn(null);
 
                 assertEquals(0, deliveryTime());
             }

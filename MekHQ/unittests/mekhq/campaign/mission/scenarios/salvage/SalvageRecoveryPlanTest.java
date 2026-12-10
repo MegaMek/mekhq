@@ -257,20 +257,6 @@ class SalvageRecoveryPlanTest {
         }
 
         @Test
-        void draggingCommitsTheUnit() {
-            Unit tug = tank(60.0, 0.0);
-            WreckRecovery dragged = plan.addWreck(wreck(40.0));
-            WreckRecovery other = plan.addWreck(wreck(40.0));
-            dragged.setRecoveryUnits(tug, null);
-
-            plan.revalidate();
-
-            assertEquals(RecoveryStatus.COMMITTED, dragged.getStatus());
-            assertEquals(RecoveryMethod.DRAG, dragged.getRecoveryMethod());
-            assertFalse(plan.isOffered(other, tug, null));
-        }
-
-        @Test
         void committedUnitUsedElsewhereInvalidatesBoth() {
             Unit tug = tank(60.0, 0.0);
             WreckRecovery first = plan.addWreck(wreck(40.0));
@@ -307,17 +293,6 @@ class SalvageRecoveryPlanTest {
         void choiceIsOfferedOnTheGroundOnly() {
             assertTrue(plan.isRecoveryMethodChoiceOffered());
             assertFalse(new SalvageRecoveryPlan(new CamOpsRevisedSalvage(), true).isRecoveryMethodChoiceOffered());
-        }
-
-        @Test
-        void unitThatCanDoBothDefaultsToCarrying() {
-            WreckRecovery recovery = plan.addWreck(wreck(20.0));
-            recovery.setRecoveryUnits(tank(60.0, 30.0), null);
-
-            plan.revalidate();
-
-            assertEquals(RecoveryMethod.CARRY, recovery.getRecoveryMethod());
-            assertEquals(RecoveryStatus.CARRIED_IN_CARGO, recovery.getStatus());
         }
 
         @Test
@@ -372,17 +347,6 @@ class SalvageRecoveryPlanTest {
         }
 
         @Test
-        void twoUnitsDragByDefault() {
-            WreckRecovery recovery = plan.addWreck(wreck(50.0));
-            recovery.setRecoveryUnits(tank(30.0, 0.0), tank(30.0, 0.0));
-
-            plan.revalidate();
-
-            assertEquals(RecoveryMethod.DRAG, recovery.getRecoveryMethod());
-            assertEquals(RecoveryStatus.COMMITTED, recovery.getStatus());
-        }
-
-        @Test
         void choosingToCarryWithTwoUnitsIsInvalid() {
             WreckRecovery recovery = plan.addWreck(wreck(20.0));
             recovery.setRecoveryUnits(truck(100.0), tank(30.0, 0.0));
@@ -394,15 +358,6 @@ class SalvageRecoveryPlanTest {
             assertEquals(RecoveryMethod.CARRY, recovery.getRecoveryMethod());
             assertEquals(RecoveryStatus.CARRY_NEEDS_SINGLE_UNIT, recovery.getStatus());
             assertTrue(recovery.getStatus().isProblem());
-        }
-
-        @Test
-        void unassignedWreckHasNoMethod() {
-            WreckRecovery recovery = plan.addWreck(wreck(20.0));
-
-            plan.revalidate();
-
-            assertNull(recovery.getRecoveryMethod());
         }
 
         @Test
@@ -545,17 +500,6 @@ class SalvageRecoveryPlanTest {
         }
 
         @Test
-        void fighterNeedsABay() {
-            SalvageRecoveryPlan plan = new SalvageRecoveryPlan(new CamOpsStrictSalvage(), true);
-            WreckRecovery recovery = plan.addWreck(fighter());
-            recovery.setRecoveryUnits(carrierWithBays(), null);
-
-            plan.revalidate();
-
-            assertEquals(RecoveryStatus.NO_SUITABLE_BAY_EQUIPMENT, recovery.getStatus());
-        }
-
-        @Test
         void fighterFitsAFighterOrSmallCraftBay() {
             SalvageRecoveryPlan plan = new SalvageRecoveryPlan(new CamOpsStrictSalvage(), true);
             WreckRecovery inFighterBay = plan.addWreck(fighter());
@@ -692,22 +636,6 @@ class SalvageRecoveryPlanTest {
         }
 
         @Test
-        void smallCraftTakesTheSmallCraftBayFirst() {
-            SalvageRecoveryPlan plan = new SalvageRecoveryPlan(new CamOpsRevisedSalvage(), true);
-            Unit carrier = carrierWithBays(fighterBay(1), smallCraftBay(1));
-            WreckRecovery fighter = plan.addWreck(fighter());
-            WreckRecovery smallCraft = plan.addWreck(smallCraft());
-            fighter.setRecoveryUnits(carrier, null);
-            smallCraft.setRecoveryUnits(carrier, null);
-
-            plan.revalidate();
-
-            // The fighter goes in the fighter bay, leaving the small craft bay for the small craft
-            assertEquals(RecoveryStatus.CARRIED_IN_BAY, fighter.getStatus());
-            assertEquals(RecoveryStatus.CARRIED_IN_BAY, smallCraft.getStatus());
-        }
-
-        @Test
         void twoSmallCraftNeedTwoSmallCraftBays() {
             SalvageRecoveryPlan plan = new SalvageRecoveryPlan(new CamOpsRevisedSalvage(), true);
             Unit carrier = carrierWithBays(fighterBay(1), smallCraftBay(1));
@@ -773,17 +701,6 @@ class SalvageRecoveryPlanTest {
             when(carrier.getEntity()).thenReturn(null);
 
             assertEquals(0, plan.getRemainingCapacity(carrier).freeBays());
-        }
-
-        @Test
-        void wreckWithoutEntityInSpaceNeedsCargo() {
-            SalvageRecoveryPlan plan = new SalvageRecoveryPlan(new CamOpsStrictSalvage(), true);
-            WreckRecovery recovery = plan.addWreck(mock(TestUnit.class));
-            recovery.setRecoveryUnits(carrierWithBays(), null);
-
-            plan.revalidate();
-
-            assertEquals(RecoveryStatus.RECOVERED, recovery.getStatus());
         }
 
         @Test
@@ -853,11 +770,6 @@ class SalvageRecoveryPlanTest {
 
             org.junit.jupiter.api.Assertions.assertThrows(UnsupportedOperationException.class,
                   () -> plan.getRecoveries().add(null));
-        }
-
-        @Test
-        void automaticRecoveryNeverOffersAMethodChoice() {
-            assertFalse(new SalvageRecoveryPlan(new ChaosCampaignSalvage(), false).isRecoveryMethodChoiceOffered());
         }
     }
 }

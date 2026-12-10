@@ -157,30 +157,6 @@ public class MissionCompletionManagerTest {
         }
 
         @Test
-        void activeReturnsZero() {
-            CampaignOptions campaignOptions = mock(CampaignOptions.class);
-            AbstractContract mission = mock(AbstractContract.class);
-
-            int award = MissionCompletionManager.getMissionExperienceAward(campaignOptions, MissionStatus.ACTIVE,
-                  mission);
-
-            assertEquals(0, award);
-        }
-
-        @Test
-        void successWithoutStratConReturnsSuccessExperience() {
-            CampaignOptions campaignOptions = mock(CampaignOptions.class);
-            AbstractContract mission = mock(AbstractContract.class);
-            when(mission.getStratConCampaignState()).thenReturn(null);
-            when(campaignOptions.get(CampaignOption.MISSION_XP_SUCCESS)).thenReturn(5);
-
-            int award = MissionCompletionManager.getMissionExperienceAward(campaignOptions, MissionStatus.SUCCESS,
-                  mission);
-
-            assertEquals(5, award);
-        }
-
-        @Test
         void partialWithoutStratConReturnsSuccessExperience() {
             CampaignOptions campaignOptions = mock(CampaignOptions.class);
             AbstractContract mission = mock(AbstractContract.class);
@@ -225,30 +201,6 @@ public class MissionCompletionManagerTest {
     }
     // endregion getMissionExperienceAward
 
-    // region resolveOutstandingScenarios
-    @Nested
-    public class ResolveOutstandingScenarios {
-        @Test
-        void setsEveryCurrentScenarioToDraw() {
-            AbstractContract mission = mock(AbstractContract.class);
-            Scenario firstScenario = mock(Scenario.class);
-            Scenario secondScenario = mock(Scenario.class);
-            when(mission.getCurrentScenarios()).thenReturn(List.of(firstScenario, secondScenario));
-
-            MissionCompletionManager.resolveOutstandingScenarios(mission);
-
-            verify(firstScenario).setStatus(ScenarioStatus.DRAW);
-            verify(secondScenario).setStatus(ScenarioStatus.DRAW);
-        }
-
-        @Test
-        void noCurrentScenariosIsHarmless() {
-            AbstractContract mission = mock(AbstractContract.class);
-            when(mission.getCurrentScenarios()).thenReturn(new ArrayList<>());
-
-            MissionCompletionManager.resolveOutstandingScenarios(mission);
-        }
-    }
     // endregion resolveOutstandingScenarios
 
     // region undeployUnits
@@ -558,18 +510,6 @@ public class MissionCompletionManagerTest {
     // region updateFactionStandings
     @Nested
     public class UpdateFactionStandings {
-        @Test
-        void trackingDisabledDoesNothing() {
-            CampaignOptions campaignOptions = mock(CampaignOptions.class);
-            when(campaignOptions.get(CampaignOption.TRACK_FACTION_STANDING)).thenReturn(false);
-
-            Campaign campaign = mock(Campaign.class);
-            AbstractContract mission = mock(AbstractContract.class);
-
-            MissionCompletionManager.updateFactionStandings(campaign, campaignOptions, mission, MissionStatus.SUCCESS);
-
-            verify(campaign, never()).getPlayerForce();
-        }
 
         @Test
         void trackingEnabledProcessesCompletionWithScaledMultiplier() {

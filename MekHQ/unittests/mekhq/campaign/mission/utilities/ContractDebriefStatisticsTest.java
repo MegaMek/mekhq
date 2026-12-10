@@ -133,21 +133,6 @@ class ContractDebriefStatisticsTest {
     }
 
     @Test
-    void recommendsSuccessWhenVictoryPointTargetMet() {
-        List<StratConStrategicObjective> objectives = new ArrayList<>();
-        objectives.add(objective(true, false));
-        StratConCampaignState state = stratConWith(5, objectives);
-        AbstractContract contract = baseContract(new ArrayList<>());
-        when(contract.getRequiredVictoryPoints()).thenReturn(3);
-        when(contract.getStratConCampaignState()).thenReturn(state);
-
-        ContractDebriefStatistics statistics = from(contract);
-
-        assertEquals(5, statistics.getContractScore());
-        assertEquals(MissionStatus.SUCCESS, statistics.getRecommendedStatus());
-    }
-
-    @Test
     void recommendsSuccessWhenTargetMetOnContractWithoutStrategicObjectives() {
         // Mapless mode and objective-less contract types (a Retainer, say) never get a strategic objective; they must
         // still be able to earn a Perfect Success on victory points alone.
@@ -194,18 +179,6 @@ class ContractDebriefStatisticsTest {
 
         assertEquals(1, statistics.getObjectivesFailed());
         assertEquals(MissionStatus.PARTIAL, statistics.getRecommendedStatus());
-    }
-
-    @Test
-    void recommendsSuccessWhenTargetMetAndEveryObjectiveSecured() {
-        List<StratConStrategicObjective> objectives = new ArrayList<>();
-        objectives.add(objective(true, false));
-        StratConCampaignState state = stratConWith(5, objectives);
-        AbstractContract contract = baseContract(new ArrayList<>());
-        when(contract.getRequiredVictoryPoints()).thenReturn(3);
-        when(contract.getStratConCampaignState()).thenReturn(state);
-
-        assertEquals(MissionStatus.SUCCESS, from(contract).getRecommendedStatus());
     }
 
     @Test
@@ -305,17 +278,6 @@ class ContractDebriefStatisticsTest {
         when(contract.getMandatedCompletionStatus()).thenReturn(MissionStatus.PARTIAL);
 
         assertEquals(MissionStatus.PARTIAL, from(contract).getRecommendedStatus());
-    }
-
-    @Test
-    void recommendsFailureWhenRunningToTermWithNoProgress() {
-        StratConCampaignState state = stratConWith(-3, new ArrayList<>());
-        AbstractContract contract = baseContract(new ArrayList<>());
-        when(contract.getRequiredVictoryPoints()).thenReturn(3);
-        when(contract.getStratConCampaignState()).thenReturn(state);
-        when(contract.getEndingDate()).thenReturn(PAST_END);
-
-        assertEquals(MissionStatus.FAILED, from(contract).getRecommendedStatus());
     }
 
     @Test

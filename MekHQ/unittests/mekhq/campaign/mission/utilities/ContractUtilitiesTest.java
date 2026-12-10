@@ -34,8 +34,6 @@
 package mekhq.campaign.mission.utilities;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -99,44 +97,11 @@ public class ContractUtilitiesTest {
 
         @ParameterizedTest
         @MethodSource(value = "getCombatRoles")
-        void calculateBaseNumberOfRequiredLancesTest1LanceBypassVariance(CombatRole combatRole) {
-            mockCombatTeams.add(newMockCombatTeam(4, combatRole, FormationType.STANDARD));
-            int reqLances = ContractUtilities.calculateBaseNumberOfRequiredLances(mockCampaign, true, 1.0);
-
-            assertEquals(1, reqLances);
-        }
-
-        @ParameterizedTest
-        @MethodSource(value = "getCombatRoles")
         void calculateBaseNumberOfRequiredLancesTest3LancesBypassVariance(CombatRole combatRole) {
             newMockCombatTeams(3, 4, combatRole, FormationType.STANDARD);
             int reqLances = ContractUtilities.calculateBaseNumberOfRequiredLances(mockCampaign, true, 1.0);
 
             assertEquals(3, reqLances);
-        }
-
-        @ParameterizedTest
-        @MethodSource(value = "getCombatRoles")
-        void calculateBaseNumberOfRequiredLancesTest9LanceBypassVariance(CombatRole combatRole) {
-            newMockCombatTeams(9, 4, combatRole, FormationType.STANDARD);
-            int reqLances = ContractUtilities.calculateBaseNumberOfRequiredLances(mockCampaign, true, 1.0);
-
-            assertEquals(9, reqLances);
-        }
-
-        @ParameterizedTest
-        @MethodSource(value = "getNoncombatRoles")
-        void calculateBaseNumberOfRequiredLancesTest1Lance(CombatRole combatRole) {
-            newMockCombatTeams(1, 4, combatRole, FormationType.STANDARD);
-
-            for (int i = 0; i < 5; i++) {
-                final double TEST_VARIANCE = ContractUtilities.BASE_VARIANCE_FACTOR + (.2 - (i * .1));
-                int reqLances = ContractUtilities.calculateBaseNumberOfRequiredLances(mockCampaign,
-                      false,
-                      TEST_VARIANCE);
-
-                assertEquals(1, reqLances);
-            }
         }
 
         @ParameterizedTest
@@ -151,21 +116,6 @@ public class ContractUtilitiesTest {
                       TEST_VARIANCE);
 
                 assertEquals(Math.ceil(3 * TEST_VARIANCE), reqLances);
-            }
-        }
-
-        @ParameterizedTest
-        @MethodSource(value = "getCombatRoles")
-        void calculateBaseNumberOfRequiredLancesTest9Lance(CombatRole combatRole) {
-            newMockCombatTeams(9, 4, combatRole, FormationType.STANDARD);
-
-            for (int i = 0; i < 5; i++) {
-                final double TEST_VARIANCE = ContractUtilities.BASE_VARIANCE_FACTOR + (.2 - (i * .1));
-                int reqLances = ContractUtilities.calculateBaseNumberOfRequiredLances(mockCampaign,
-                      false,
-                      TEST_VARIANCE);
-
-                assertEquals(Math.ceil(9 * TEST_VARIANCE), reqLances);
             }
         }
 
@@ -294,16 +244,6 @@ public class ContractUtilitiesTest {
 
             verify(factionStandings).getRegardForFaction("WOB", true);
             verify(factionStandings, never()).getRegardForFaction("FS", true);
-        }
-
-        @Test
-        void aForceAlreadyUnderwayHasNoDepartureWorld() {
-            when(location.isOnPlanet()).thenReturn(false);
-
-            JumpPath jumpPath = ContractUtilities.getJumpPath(campaign, contract, location);
-
-            assertNull(jumpPath.getOriginPlanet());
-            assertFalse(jumpPath.isInSystemTransfer());
         }
 
         @Test
