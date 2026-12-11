@@ -47,6 +47,7 @@ import megamek.common.equipment.Mounted;
 import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
+import mekhq.campaign.ForceQuartermaster;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.equipment.LargeCraftAmmoBin;
 import mekhq.campaign.unit.Unit;
@@ -130,7 +131,8 @@ public class LargeCraftAmmoSwapDialog extends JDialog {
                 }
 
                 if (shotsToChange > 0) {
-                    unit.getCampaign().getQuartermaster().addAmmo(bin.getType(), shotsToChange);
+                    ForceQuartermaster quartermaster = unit.getCampaign().getQuartermaster();
+                    quartermaster.addAmmo(quartermaster.getWarehouseOf(unit), bin.getType(), shotsToChange);
                 }
 
                 if (shotsByBay.containsKey(bin.getBay())) {

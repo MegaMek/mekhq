@@ -113,6 +113,19 @@ public record ForceQuartermaster(Campaign campaign) {
     }
 
     /**
+     * Returns the warehouse at a unit's place, such as a base's, so its stock comes from and goes back to where the
+     * unit is.
+     *
+     * @param unit the unit
+     *
+     * @return the warehouse at the unit's place, or the main force's when the unit has none
+     */
+    public LocalWarehouse getWarehouseOf(Unit unit) {
+        LocalWarehouse unitWarehouse = unit.getWarehouse();
+        return (unitWarehouse != null) ? unitWarehouse : getWarehouse();
+    }
+
+    /**
      * Adds a part to the campaign, arriving in a set number of days. By default, the part is treated as not brand new.
      * This method is deprecated in favor of the overloaded method that explicitly accepts a flag to indicate whether
      * the part is brand new.
@@ -585,9 +598,23 @@ public record ForceQuartermaster(Campaign campaign) {
      * @return The number of shots available of the given ammo type.
      */
     public int getAmmoAvailable(AmmoType ammoType, InfantryWeapon weaponType) {
+        return getAmmoAvailable(getWarehouse(), ammoType, weaponType);
+    }
+
+    /**
+     * Gets the amount of infantry ammo of a given type available in a warehouse, such as a base's.
+     *
+     * @param warehouse  The warehouse to count in; the main force's when {@code null}.
+     * @param ammoType   The type of ammo.
+     * @param weaponType The infantry weapon using the ammo.
+     *
+     * @return The number of shots available of the given ammo type.
+     */
+    public int getAmmoAvailable(@Nullable LocalWarehouse warehouse, AmmoType ammoType, InfantryWeapon weaponType) {
         Objects.requireNonNull(ammoType);
 
-        InfantryAmmoStorage spare = findSpareAmmo(ammoType, weaponType);
+        LocalWarehouse stock = (warehouse != null) ? warehouse : getWarehouse();
+        InfantryAmmoStorage spare = findSpareAmmo(stock, ammoType, weaponType);
         return (spare != null) ? spare.getShots() : 0;
     }
 
@@ -602,18 +629,6 @@ public record ForceQuartermaster(Campaign campaign) {
             }
             return ((InfantryAmmoStorage) part).isSameAmmoType(ammoType, weaponType);
         });
-    }
-
-    /**
-     * Finds spare infantry ammo of a given type, if any.
-     *
-     * @param ammoType   The {@code AmmoType} to search for.
-     * @param weaponType The {@code InfantryWeapon} which carries the ammo.
-     *
-     * @return The matching spare {@code InfantryAmmoStorage} part, otherwise {@code null}.
-     */
-    private @Nullable InfantryAmmoStorage findSpareAmmo(AmmoType ammoType, InfantryWeapon weaponType) {
-        return findSpareAmmo(getWarehouse(), ammoType, weaponType);
     }
 
     /**
@@ -939,11 +954,13 @@ public record ForceQuartermaster(Campaign campaign) {
         // Create a new OmniPod part to hold a part of this type
         OmniPod pod = new OmniPod(unpodded, campaign());
 
+        // The part and its pod stay in the warehouse the podded part was in, which may be a base's
+        LocalWarehouse warehouse = warehouseFor(part);
         while (quantity > 0) {
             // Now when we 'de-pod' the part we add to the warehouse
             // the part itself and the OmniPod which held the part.
-            addPart(unpodded.clone(), 0);
-            addPart(pod.clone(), 0);
+            addPart(unpodded.clone(), 0, false, warehouse);
+            addPart(pod.clone(), 0, false, warehouse);
 
             part.changeQuantity(-1);
             quantity--;

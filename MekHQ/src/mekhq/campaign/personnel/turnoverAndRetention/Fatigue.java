@@ -54,6 +54,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConRulesManager;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
@@ -112,7 +113,8 @@ public class Fatigue {
      *
      * <p>Personnel assigned to units with sufficient onboard field kitchen facilities
      * (e.g., small or large craft units) are excluded. Non-combatant personnel may also be excluded based on the
-     * {@code isUseFieldKitchenIgnoreNonCombatants} parameter.</p>
+     * {@code isUseFieldKitchenIgnoreNonCombatants} parameter. The field kitchens travel with the main force, so
+     * personnel away from it, such as at a base, are excluded too.</p>
      *
      * @param activePersonnel                      the list of active personnel to evaluate.
      * @param isUseFieldKitchenIgnoreNonCombatants flag to exclude non-combatants from the total.
@@ -132,6 +134,11 @@ public class Fatigue {
 
         for (Person person : activePersonnel) {
             if (!person.isCombat() && isUseFieldKitchenIgnoreNonCombatants) {
+                continue;
+            }
+
+            // The field kitchens travel with the main force, so they only feed the people with it
+            if (!LocationUtils.isWithMainForce(person, campaign)) {
                 continue;
             }
 
@@ -460,7 +467,9 @@ public class Fatigue {
         if (person.getFatigueDirect() > 0) {
             int fatigueAdjustment = FATIGUE_RECOVERY_RATE;
 
-            if (person.getStatus().isOnLeave() || campaign.getActiveContracts().isEmpty()) {
+            // Away from the main force, a person is not on its contract and rests as if off contract
+            if (person.getStatus().isOnLeave() || campaign.getActiveContracts().isEmpty()
+                      || !LocationUtils.isWithMainForce(person, campaign)) {
                 fatigueAdjustment++;
             }
 

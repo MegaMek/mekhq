@@ -47,6 +47,7 @@ import megamek.common.equipment.enums.BombType.BombTypeEnum;
 import megamek.common.units.IBomber;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalWarehouse;
 
 /**
  * Tops an aircraft's bombs back up to its preferred loadout from the warehouse after a scenario, so the player does not
@@ -64,7 +65,7 @@ public final class BombRearmer {
      * Rearms the unit with its preferred bombs, if it has a preferred loadout. A loadout the aircraft can no longer
      * carry, for example after a refit, is dropped and the player is told.
      *
-     * @param campaign the campaign whose warehouse supplies the bombs
+     * @param campaign the campaign whose warehouse at the unit's place supplies the bombs
      * @param unit     the unit back from a scenario
      */
     public static void rearmAfterScenario(Campaign campaign, Unit unit) {
@@ -87,8 +88,9 @@ public final class BombRearmer {
         BombLoadout internalBombs = new BombLoadout(bomber.getIntBombChoices());
         BombLoadout externalBombs = new BombLoadout(bomber.getExtBombChoices());
         BombLoadout shortages = new BombLoadout();
-        int bombsLoaded = topUp(campaign, preferredLoadout.internalBombs(), internalBombs, shortages)
-                                + topUp(campaign, preferredLoadout.externalBombs(), externalBombs, shortages);
+        LocalWarehouse stock = campaign.getQuartermaster().getWarehouseOf(unit);
+        int bombsLoaded = topUp(campaign, stock, preferredLoadout.internalBombs(), internalBombs, shortages)
+                                + topUp(campaign, stock, preferredLoadout.externalBombs(), externalBombs, shortages);
         bomber.setIntBombChoices(internalBombs);
         bomber.setExtBombChoices(externalBombs);
         LOGGER.debug("[BombRearm] {}: {} bombs loaded, {} short", unit.getName(), bombsLoaded,
@@ -116,14 +118,15 @@ public final class BombRearmer {
     /**
      * Takes from the warehouse what the current bombs are short of the preferred ones.
      *
+     * @param stock          the warehouse at the aircraft's place, such as a base's
      * @param preferredBombs the bombs wanted in this position
      * @param currentBombs   the bombs carried in this position, topped up in place
      * @param shortages      the bombs the warehouse could not supply, added to
      *
      * @return how many bombs were loaded
      */
-    private static int topUp(Campaign campaign, BombLoadout preferredBombs, BombLoadout currentBombs,
-          BombLoadout shortages) {
+    private static int topUp(Campaign campaign, LocalWarehouse stock, BombLoadout preferredBombs,
+          BombLoadout currentBombs, BombLoadout shortages) {
         int bombsLoaded = 0;
         for (Map.Entry<BombTypeEnum, Integer> preferredBomb : preferredBombs.entrySet()) {
             BombTypeEnum bombType = preferredBomb.getKey();
@@ -134,7 +137,7 @@ public final class BombRearmer {
             int bombsTaken = 0;
             // Pods such as TAG are equipment, not ammunition, and are never held in the warehouse as bombs
             if (EquipmentType.get(bombType.getInternalName()) instanceof AmmoType bombAmmunition) {
-                bombsTaken = campaign.getQuartermaster().removeAmmo(bombAmmunition, bombsNeeded);
+                bombsTaken = campaign.getQuartermaster().removeAmmo(stock, bombAmmunition, bombsNeeded);
             }
             currentBombs.addBombs(bombType, bombsTaken);
             bombsLoaded += bombsTaken;

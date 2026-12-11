@@ -39,7 +39,9 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -65,6 +67,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
@@ -76,6 +79,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.MockedStatic;
 
 class FatigueTest {
     private static final LocalDate TODAY = LocalDate.of(3151, 1, 5);
@@ -629,6 +633,18 @@ class FatigueTest {
             Person person = mockPerson(3);
 
             Fatigue.processFatigueRecovery(campaign, person, false);
+
+            verify(person).changeFatigue(-2);
+        }
+
+        @Test
+        void recoversExtraPointAwayFromTheMainForceOnContract() {
+            Person person = mockPerson(3);
+            try (MockedStatic<LocationUtils> locationUtils = mockStatic(LocationUtils.class, CALLS_REAL_METHODS)) {
+                locationUtils.when(() -> LocationUtils.isWithMainForce(person, campaign)).thenReturn(false);
+
+                Fatigue.processFatigueRecovery(campaign, person, false);
+            }
 
             verify(person).changeFatigue(-2);
         }

@@ -44,6 +44,7 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.utilities.EmployerLostPlanet;
 import mekhq.campaign.personnel.Person;
@@ -126,9 +127,7 @@ public class NagController {
         mashTheatreCapacity = isUseMASHTheatres && campaign.isOnContractAndPlanetside() ?
                                     campaign.getPlayerForce().calculateMASHTheaterCapacity(campaign) :
                                     Integer.MAX_VALUE;
-        if (UntreatedPersonnelNagDialog.checkNag(activePersonnel,
-              doctorCapacity,
-              isDoctorsUseAdministration,
+        if (hasUntreatedPersonnel(campaign, activePersonnel, doctorCapacity, isDoctorsUseAdministration,
               mashTheatreCapacity)) {
             UntreatedPersonnelNagDialog untreatedPersonnelNagDialog = new UntreatedPersonnelNagDialog(campaign);
             if (untreatedPersonnelNagDialog.shouldCancelAdvanceDay()) {
@@ -206,18 +205,7 @@ public class NagController {
         }
 
         // Insufficient AsTech Time
-        final int possibleAsTechPoolMinutes = campaign.getPlayerForce()
-                                                    .getHumanResources()
-                                                    .getPossibleAsTechPoolMinutes(campaign.getCampaignOptions());
-        final boolean isOvertimeAllowed = campaign.isOvertimeAllowed();
-        final int possibleAsTechPoolOvertime = campaign.getPlayerForce()
-                                                     .getHumanResources()
-                                                     .getPossibleAsTechPoolOvertime(campaign.getCampaignOptions());
-
-        if (InsufficientAstechTimeNagDialog.checkNag(units,
-              possibleAsTechPoolMinutes,
-              isOvertimeAllowed,
-              possibleAsTechPoolOvertime)) {
+        if (InsufficientAstechTimeNagDialog.checkNag(campaign)) {
             InsufficientAstechTimeNagDialog insufficientAstechTimeNagDialog = new InsufficientAstechTimeNagDialog(
                   campaign);
             if (insufficientAstechTimeNagDialog.shouldCancelAdvanceDay()) {
@@ -296,6 +284,26 @@ public class NagController {
         }
 
         // Player did not cancel Advance Day at any point
+        return false;
+    }
+
+    /**
+     * Doctors treat only the patients at their own place, and the MASH theatres serve only the main force, so each
+     * place is checked for untreated personnel on its own.
+     *
+     * @return {@code true} if any place has more patients than its doctors can treat
+     */
+    static boolean hasUntreatedPersonnel(Campaign campaign, List<Person> activePersonnel, int doctorCapacity,
+          boolean isDoctorsUseAdministration, int mashTheatreCapacity) {
+        // People on their way somewhere are grouped by their journey, not their destination, as they can't be
+        // treated by those already there
+        for (List<Person> peopleAtPlace : LocationUtils.groupByPlace(activePersonnel, campaign)) {
+            boolean isMainForce = LocationUtils.isWithMainForce(peopleAtPlace.get(0), campaign);
+            if (UntreatedPersonnelNagDialog.checkNag(peopleAtPlace, doctorCapacity, isDoctorsUseAdministration,
+                  isMainForce ? mashTheatreCapacity : Integer.MAX_VALUE)) {
+                return true;
+            }
+        }
         return false;
     }
 }

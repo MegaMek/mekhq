@@ -65,6 +65,9 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
+import mekhq.campaign.location.ILocation;
+import mekhq.campaign.location.IPlace;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.MedicalLogger;
 import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.InjuryType;
@@ -107,11 +110,7 @@ public class Inoculations {
     private static final int DIALOG_CHOICE_NOBODY = 3;
 
     /**
-     * Triggers the inoculation prompt dialog for the player.
-     *
-     * <p>This method determines which personnel need inoculations for the current planet, calculates the costs, and
-     * presents dialog options to the player. Handles cases where the campaign is in transit or all personnel are
-     * already vaccinated.</p>
+     * Triggers the inoculation prompt dialog for the main force's planet.
      *
      * @param campaign the current campaign
      * @param isAdHoc  {@code true} if this is an adhoc request (player-initiated), {@code false} if automatic
@@ -120,7 +119,22 @@ public class Inoculations {
      * @since 0.50.10
      */
     public static void triggerInoculationPrompt(Campaign campaign, boolean isAdHoc) {
-        AbstractLocation location = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        triggerInoculationPrompt(campaign, campaign.getPlayerForce().getForceDetachment(), isAdHoc);
+    }
+
+    /**
+     * Triggers the inoculation prompt dialog for a place's planet.
+     *
+     * <p>This method determines which of the personnel at the place need inoculations for its planet, calculates the
+     * costs, and presents dialog options to the player. Handles cases where the place is in transit or all its
+     * personnel are already vaccinated. Personnel at other places are not offered inoculations for this planet.</p>
+     *
+     * @param campaign the current campaign
+     * @param place    the place whose personnel to inoculate
+     * @param isAdHoc  {@code true} if this is an adhoc request (player-initiated), {@code false} if automatic
+     */
+    public static void triggerInoculationPrompt(Campaign campaign, IPlace place, boolean isAdHoc) {
+        AbstractLocation location = findLocationOf(campaign, place);
         if (!location.isOnPlanet()) {
             new ImmersiveDialogNotification(campaign, getTextAt(RESOURCE_BUNDLE, "Inoculations.inTransit"), true);
             return;
@@ -132,9 +146,7 @@ public class Inoculations {
         String planetName = currentPlanet.getName(today);
 
         // Determine who, if anyone, needs inoculations
-        Collection<Person> allPersonnel = campaign.getPlayerForce()
-                                                .getHumanResources()
-                                                .getPersonnelFilteringOutDepartedAndAbsent();
+        Collection<Person> allPersonnel = findPersonnelAt(campaign, place);
 
         // Generic inoculations
         Set<Person> militaryPersonnelInNeedOfGenericInoculation = new HashSet<>();
@@ -188,6 +200,7 @@ public class Inoculations {
 
         // Display dialog
         ImmersiveDialogSimple dialog = triggerDialog(campaign,
+              allPersonnel,
               planetName,
               totalMilitaryCost.toAmountString(),
               totalCivilianCost.toAmountString(),
@@ -223,15 +236,16 @@ public class Inoculations {
     }
 
     /**
-     * Silently inoculates eligible personnel at the given location's planet without displaying a dialog.
+     * Silently inoculates eligible personnel at the given place for its planet without displaying a dialog.
      *
-     * <p>Only personnel nested under {@code location}'s node are vaccinated — personnel at other
-     * locations are not affected. Vaccine dodgers are still excluded. No cost is charged.</p>
+     * <p>Only personnel at {@code place} are vaccinated — personnel at other places, including those still on their
+     * way to it, are not affected. Vaccine dodgers are still excluded. No cost is charged.</p>
      *
      * @param campaign the current campaign
-     * @param location the location whose personnel should be inoculated
+     * @param place    the place whose personnel should be inoculated
      */
-    public static void autoInoculateAll(Campaign campaign, mekhq.campaign.AbstractLocation location) {
+    public static void autoInoculateAll(Campaign campaign, IPlace place) {
+        AbstractLocation location = findLocationOf(campaign, place);
         if (!location.isOnPlanet()) {
             return;
         }
@@ -239,7 +253,7 @@ public class Inoculations {
         LocalDate today = campaign.getLocalDate();
 
         Set<Person> personnel = new HashSet<>();
-        for (Person person : location.fetchPersonnelAtLocation()) {
+        for (Person person : findPersonnelAt(campaign, place)) {
             if (!person.getOptions().booleanOption(FLAW_VACCINE_DODGER)) {
                 personnel.add(person);
             }
@@ -252,9 +266,10 @@ public class Inoculations {
      * Inoculates all campaign personnel when Random Diseases is switched on in a campaign that previously ran without
      * it. No cost is charged.
      *
-     * <p>The current planet (if the campaign is not in transit) receives the same coverage as a paid vaccination
-     * program, including any galaxy-wide canonical diseases with an available cure. Otherwise, personnel would be left
-     * exposed to diseases the infirmary would immediately tell the player to vaccinate against.</p>
+     * <p>Each place's current planet (if it is not in transit) receives the same coverage as a paid vaccination
+     * program for the personnel there, including any galaxy-wide canonical diseases with an available cure. Otherwise,
+     * personnel would be left exposed to diseases the infirmary would immediately tell the player to vaccinate
+     * against.</p>
      *
      * <p>Personnel are also assumed to hold prior inoculations for their origin planet.</p>
      *
@@ -264,12 +279,14 @@ public class Inoculations {
      * @since 0.51.02
      */
     public static void inoculateAllForNewlyEnabledDiseases(Campaign campaign) {
-        AbstractLocation location = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
         LocalDate today = campaign.getLocalDate();
         Set<Person> personnel = new HashSet<>(campaign.getPlayerForce().getHumanResources().getPersonnel());
 
-        if (location != null && location.isOnPlanet()) {
-            inoculatePersonnel(today, personnel, location.getPlanet());
+        for (List<Person> personnelAtPlace : LocationUtils.groupByPlace(personnel, campaign)) {
+            AbstractLocation location = findLocationOf(campaign, personnelAtPlace.get(0));
+            if (location != null && location.isOnPlanet()) {
+                inoculatePersonnel(today, new HashSet<>(personnelAtPlace), location.getPlanet());
+            }
         }
 
         Map<String, Set<InjuryType>> curesBySystem = new HashMap<>();
@@ -372,7 +389,8 @@ public class Inoculations {
     /**
      * Creates and displays the inoculation dialog with appropriate options and costs.
      *
-     * @param campaign     the current campaign
+     * @param campaign         the current campaign
+     * @param personnelAtPlace the personnel at the place being inoculated, whose senior doctor speaks
      * @param planetName   the name of the planet requiring inoculations
      * @param militaryCost the formatted cost string for military personnel inoculations
      * @param civilianCost the formatted cost string for civilian personnel inoculations
@@ -384,9 +402,11 @@ public class Inoculations {
      * @author Illiani
      * @since 0.50.10
      */
-    private static ImmersiveDialogSimple triggerDialog(Campaign campaign, String planetName, String militaryCost,
-          String civilianCost, String totalCost, boolean isAdHoc) {
-        List<Person> doctors = campaign.getPlayerForce().getHumanResources().getDoctors();
+    private static ImmersiveDialogSimple triggerDialog(Campaign campaign, Collection<Person> personnelAtPlace,
+          String planetName, String militaryCost, String civilianCost, String totalCost, boolean isAdHoc) {
+        // The doctor who speaks is one at the place being inoculated
+        List<Person> doctors = new ArrayList<>(campaign.getPlayerForce().getHumanResources().getDoctors());
+        doctors.retainAll(new HashSet<>(personnelAtPlace));
         Person seniorDoctor = getDoctor(doctors, campaign);
 
         String inCharacterKey = isAdHoc ? "Inoculations.prompt.ic.adHoc" : "Inoculations.prompt.ic";
@@ -550,6 +570,30 @@ public class Inoculations {
     }
 
     /**
+     * @return where an item is; for the main force, the main force's own location
+     */
+    private static AbstractLocation findLocationOf(Campaign campaign, ILocation item) {
+        if (LocationUtils.isWithMainForce(item, campaign)) {
+            return campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        }
+        return LocationUtils.findCurrentLocation(item, campaign);
+    }
+
+    /**
+     * @return the personnel, not departed or absent, at the same place as {@code place}
+     */
+    private static List<Person> findPersonnelAt(Campaign campaign, ILocation place) {
+        Object placeKey = LocationUtils.findPlaceKey(place, campaign);
+        List<Person> personnelAtPlace = new ArrayList<>();
+        for (Person person : campaign.getPlayerForce().getHumanResources().getPersonnelFilteringOutDepartedAndAbsent()) {
+            if (LocationUtils.findPlaceKey(person, campaign) == placeKey) {
+                personnelAtPlace.add(person);
+            }
+        }
+        return personnelAtPlace;
+    }
+
+    /**
      * Creates the list of button labels for the inoculation dialog.
      *
      * @param militaryCost the formatted cost for military personnel
@@ -574,11 +618,8 @@ public class Inoculations {
     }
 
     /**
-     * Performs monthly disease checks for all campaign personnel.
-     *
-     * <p>Identifies active diseases in the campaign, determines disease spread chance, and applies diseases to
-     * unvaccinated personnel based on probability rolls. If no diseases are active, a new random disease is
-     * introduced.</p>
+     * Performs the disease checks for all campaign personnel, place by place. Diseases spread only among the people
+     * at the same place, and each place is exposed to the diseases and bioweapons of its own world.
      *
      * @param campaign the current campaign
      *
@@ -586,15 +627,30 @@ public class Inoculations {
      * @since 0.50.10
      */
     public static void performDiseaseChecks(Campaign campaign) {
-        AbstractLocation location = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        List<Person> allPersonnel = campaign.getPlayerForce()
+                                          .getHumanResources()
+                                          .getPersonnelFilteringOutDepartedAndAbsent();
+        for (List<Person> personnelAtPlace : LocationUtils.groupByPlace(allPersonnel, campaign)) {
+            performDiseaseChecks(campaign, personnelAtPlace);
+        }
+    }
+
+    /**
+     * Performs the disease checks for the personnel at one place.
+     *
+     * <p>Identifies active diseases among them, determines disease spread chance, and applies diseases to
+     * unvaccinated personnel based on probability rolls. If no diseases are active, a new random disease is
+     * introduced.</p>
+     *
+     * @param campaign     the current campaign
+     * @param allPersonnel the personnel at the place, which is where the first of them is
+     */
+    private static void performDiseaseChecks(Campaign campaign, List<Person> allPersonnel) {
+        AbstractLocation location = findLocationOf(campaign, allPersonnel.get(0));
         LocalDate today = campaign.getLocalDate();
 
         String planetCode = location.isOnPlanet() ? location.getPlanet().getId() : null;
         String systemCode = location.getCurrentSystem().getId();
-
-        List<Person> allPersonnel = campaign.getPlayerForce()
-                                          .getHumanResources()
-                                          .getPersonnelFilteringOutDepartedAndAbsent();
 
         // Gather the active diseases in the players' campaign
         DiseaseScanResult diseaseScanResult = getActiveDiseases(allPersonnel);

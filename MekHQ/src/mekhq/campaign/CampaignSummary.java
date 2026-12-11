@@ -60,6 +60,7 @@ import megamek.common.units.UnitType;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.rentals.ContractRentalType;
@@ -560,6 +561,12 @@ public class CampaignSummary {
             }
 
             int injuredPersonnel = campaign.getPlayerForce().getHumanResources().getPatients().size();
+            int injuredWithMainForce = 0;
+            for (Person patient : campaign.getPlayerForce().getHumanResources().getPatients()) {
+                if (LocationUtils.isWithMainForce(patient, campaign)) {
+                    injuredWithMainForce++;
+                }
+            }
             boolean useMASHTheatres = campaignOptions.get(CampaignOption.USE_MASH_THEATRES);
             int mashTheatreCapacity;
             mashTheatreCapacity = useMASHTheatres ?
@@ -574,7 +581,8 @@ public class CampaignSummary {
             }
 
             exceedsDoctorCapacity = injuredPersonnel > doctorCapacity;
-            boolean exceedsMASHCapacity = injuredPersonnel > mashTheatreCapacity;
+            // The MASH theatres travel with the main force, so only its patients fill them
+            boolean exceedsMASHCapacity = injuredWithMainForce > mashTheatreCapacity;
 
             color = exceedsDoctorCapacity ? spanOpeningWithCustomColor(getNegativeColor()) : "";
             closingSpan = exceedsDoctorCapacity ? CLOSING_SPAN_TAG : "";

@@ -170,6 +170,7 @@ import mekhq.campaign.icons.StandardFormationIcon;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationNode;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.HistoricalLogEntry;
 import mekhq.campaign.log.LogEntry;
 import mekhq.campaign.log.ServiceLogger;
@@ -520,7 +521,7 @@ public class Campaign implements ITechManager {
 
         // Secondary initialization from passed / derived values
         news = new News(getGameYear(), id.getLeastSignificantBits());
-        getPlayerForce().getHumanResources().resetAsTechMinutes(getCampaignOptions());
+        getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         // These classes require a Campaign reference to operate/initialize
         currencyManager.setCampaign(this);
@@ -2996,7 +2997,8 @@ public class Campaign implements ITechManager {
             int minutes = Math.min(tech.getMinutesLeft(), unit.getMothballTime());
 
             // check AsTech time
-            if (!unit.isSelfCrewed() && getPlayerForce().getHumanResources().getAsTechPoolMinutes() < minutes * 6) {
+            if (!unit.isSelfCrewed() &&
+                      getPlayerForce().getHumanResources().getAsTechPoolMinutes(this, unit) < minutes * 6) {
                 // uh-oh
                 addReport(TECHNICAL, String.format(resources.getString("notEnoughAstechTime.mothballing"),
                       unit.getHyperlinkedName()));
@@ -3007,8 +3009,7 @@ public class Campaign implements ITechManager {
 
             tech.setMinutesLeft(tech.getMinutesLeft() - minutes);
             if (!unit.isSelfCrewed()) {
-                getPlayerForce().getHumanResources()
-                      .setAsTechPoolMinutes(getPlayerForce().getHumanResources().getAsTechPoolMinutes() - 6 * minutes);
+                getPlayerForce().getHumanResources().spendAsTechTime(this, unit, 6 * minutes);
             }
 
             report = String.format(resources.getString("timeSpent.mothballing.tech"),
@@ -3083,7 +3084,8 @@ public class Campaign implements ITechManager {
             int minutes = Math.min(tech.getMinutesLeft(), unit.getMothballTime());
 
             // check AsTech time
-            if (!unit.isSelfCrewed() && getPlayerForce().getHumanResources().getAsTechPoolMinutes() < minutes * 6) {
+            if (!unit.isSelfCrewed() &&
+                      getPlayerForce().getHumanResources().getAsTechPoolMinutes(this, unit) < minutes * 6) {
                 // uh-oh
                 addReport(TECHNICAL, String.format(resources.getString("notEnoughAstechTime.activation"),
                       unit.getHyperlinkedName()));
@@ -3094,8 +3096,7 @@ public class Campaign implements ITechManager {
 
             tech.setMinutesLeft(tech.getMinutesLeft() - minutes);
             if (!unit.isSelfCrewed()) {
-                getPlayerForce().getHumanResources()
-                      .setAsTechPoolMinutes(getPlayerForce().getHumanResources().getAsTechPoolMinutes() - 6 * minutes);
+                getPlayerForce().getHumanResources().spendAsTechTime(this, unit, 6 * minutes);
             }
 
             report = String.format(resources.getString("timeSpent.activation.tech"),
@@ -3316,8 +3317,7 @@ public class Campaign implements ITechManager {
             report += " on " + partWork.getUnit().getName();
         }
 
-        RepairAsTechTime asTechTime = new RepairAsTechTime(getPlayerForce().getHumanResources(), isOvertimeAllowed(),
-              getCampaignOptions());
+        RepairAsTechTime asTechTime = new RepairAsTechTime(this);
         int minutes = partWork.getTimeLeft();
         int minutesUsed = minutes;
         boolean usedOvertime = false;
@@ -5086,13 +5086,17 @@ public class Campaign implements ITechManager {
         if ((partWork.getUnit() != null) && partWork.getUnit().isSelfCrewed()) {
             helpMod = getShorthandedModForCrews(partWork.getUnit().getEntity().getCrew());
         } else {
+            // Only the AsTechs where the work is done can help
+            final ILocation workSite = RepairLocationCheck.findWorkSite(partWork);
             final int helpers = getPlayerForce().getHumanResources().getAvailableAsTechs(minutes,
                   isOvertime,
                   isOvertimeAllowed(),
-                  getCampaignOptions());
+                  this,
+                  workSite);
             helpMod = getShorthandedMod(helpers, false);
             // we may have just gone overtime with our helpers
-            if (!isOvertime && getPlayerForce().getHumanResources().getAsTechPoolMinutes() < (minutes * helpers)) {
+            if (!isOvertime &&
+                      getPlayerForce().getHumanResources().getAsTechPoolMinutes(this, workSite) < (minutes * helpers)) {
                 target.addModifier(3, "overtime astechs");
             }
         }
@@ -5339,80 +5343,12 @@ public class Campaign implements ITechManager {
         }
     }
 
+    /**
+     * @return the number of AsTechs with the main force, including the temporary AsTechs, whose time makes up its
+     *       AsTech pool
+     */
     public int getNumberAsTechs() {
-        return getNumberPrimaryAsTechs() + getNumberSecondaryAsTechs();
-    }
-
-    /**
-     * Calculates the total number of primary AsTechs available in the campaign.
-     *
-     * <p>This method iterates through all active personnel whose <b>primary role</b> is AsTech, who are not
-     * currently deployed, and are employed. For each such person, if the campaign option {@code isUseUsefulAsTechs} is
-     * enabled, their total skill level in {@link SkillType#S_ASTECH} is added; otherwise, each person simply counts as
-     * one AsTech regardless of skill.</p>
-     *
-     * @return the total number of primary AsTechs in the campaign
-     */
-    public int getNumberPrimaryAsTechs() {
-        boolean isUseUsefulAsTechs = getCampaignOptions().get(CampaignOption.USE_USEFUL_AS_TECHS);
-
-        int asTechs = getPlayerForce().getHumanResources().getTemporaryAsTechPool();
-
-        for (Person person : getPlayerForce().getHumanResources().getActivePersonnel(false, false)) {
-            if (person.getPrimaryRole().isAstech() && !person.isDeployed() && person.isEmployed()) {
-                // All skilled assistants contribute 1 to the pool, regardless of skill level
-                asTechs++;
-
-                // They then contribution additional 'assistants' to the pool based on their skill level
-                asTechs += isUseUsefulAsTechs ? getAdvancedAsTechContribution(person) : 0;
-            }
-        }
-
-        return asTechs;
-    }
-
-    /**
-     * Calculates the individual AsTech contribution for a person based on their {@link SkillType#S_ASTECH} skill.
-     *
-     * <p>If the person has the {@link SkillType#S_ASTECH} skill, this returns their total skill level considering
-     * all modifiers. If the skill is absent, returns {@code 0}.</p>
-     *
-     * @param person the {@link Person} whose contribution is to be calculated
-     *
-     * @return the total skill level for {@link SkillType#S_ASTECH}, or {@code 0} if not present
-     *
-     * @since 0.50.07
-     */
-    private static int getAdvancedAsTechContribution(Person person) {
-        return person.getAdvancedAsTechContribution();
-    }
-
-    /**
-     * Calculates the total number of secondary AsTechs available in the campaign.
-     *
-     * <p>This method iterates through all active personnel whose <b>secondary role</b> is AsTech, who are not
-     * currently deployed, and are employed. For each such person, if the campaign option {@code isUseUsefulAsTechs} is
-     * enabled, their total skill level in {@link SkillType#S_ASTECH} is added; otherwise, each person simply counts as
-     * one AsTech regardless of skill.</p>
-     *
-     * @return the total number of secondary AsTechs in the campaign
-     */
-    public int getNumberSecondaryAsTechs() {
-        boolean isUseUsefulAsTechs = getCampaignOptions().get(CampaignOption.USE_USEFUL_AS_TECHS);
-
-        int asTechs = 0;
-
-        for (Person person : getPlayerForce().getHumanResources().getActivePersonnel(false, false)) {
-            if (person.getSecondaryRole().isAstech() && !person.isDeployed() && person.isEmployed()) {
-                // All skilled assistants contribute 1 to the pool, regardless of skill level
-                asTechs++;
-
-                // They then contribution additional 'assistants' to the pool based on their skill level
-                asTechs += isUseUsefulAsTechs ? getAdvancedAsTechContribution(person) : 0;
-            }
-        }
-
-        return asTechs;
+        return getPlayerForce().getHumanResources().getNumberAsTechsAt(this, null);
     }
 
     public int getShorthandedMod(int availableHelp, boolean medicalStaff) {
@@ -5447,11 +5383,27 @@ public class Campaign implements ITechManager {
         }
     }
 
-    public int getMedicsPerDoctor() {
-        int numDocs = getPlayerForce().getHumanResources().getDoctors().size();
-        int numMedics = getNumberMedics();
+    /**
+     * Medics only help the doctors at their own place, so a base's doctors share the base's medics and the main
+     * force's doctors share the main force's medics and the temporary medic pool, which stays with the main force.
+     *
+     * @param where a doctor or patient, whose place decides which doctors and medics count
+     *
+     * @return how many medics each doctor at that place has to help them, at most 4
+     */
+    public int getMedicsPerDoctor(ILocation where) {
+        int numDocs = 0;
+        for (Person doctor : getPlayerForce().getHumanResources().getDoctors()) {
+            if (LocationUtils.areSameEffectiveLocation(doctor, where)) {
+                numDocs++;
+            }
+        }
         if (numDocs == 0) {
             return 0;
+        }
+        int numMedics = getPermanentMedicPool(where);
+        if (LocationUtils.isWithMainForce(where, this)) {
+            numMedics += getPlayerForce().getHumanResources().getTemporaryMedicPool();
         }
         // TODO: figure out what to do with fractions
         return Math.min(numMedics / numDocs, 4);
@@ -5461,7 +5413,7 @@ public class Campaign implements ITechManager {
      * @return the number of medics in the campaign including any in the temporary medic pool
      */
     public int getNumberMedics() {
-        int permanentMedicPool = getPermanentMedicPool();
+        int permanentMedicPool = getPermanentMedicPool(null);
         return getPlayerForce().getHumanResources().getTemporaryMedicPool() + permanentMedicPool;
     }
 
@@ -5475,18 +5427,24 @@ public class Campaign implements ITechManager {
      * <p>For each eligible person, their total skill level in {@link SkillType#S_MEDTECH} (including all
      * modifiers) is added to the running total.</p>
      *
+     * @param where a person whose place the medics must be at, or {@code null} to count the medics everywhere
+     *
      * @return The total number of medics available.
      *
      * @author Illiani
      * @since 0.50.07
      */
-    private int getPermanentMedicPool() {
+    private int getPermanentMedicPool(@Nullable ILocation where) {
         final boolean isUseUsefulMedics = getCampaignOptions().get(CampaignOption.USE_USEFUL_MEDICS);
         int permanentMedicPool = 0;
 
         for (Person person : getPlayerForce().getHumanResources().getActivePersonnel(false, false)) {
             if (person.getPrimaryRole().isMedic() || person.getSecondaryRole().isMedic()) {
                 if (person.isDeployed()) {
+                    continue;
+                }
+
+                if ((where != null) && !LocationUtils.areSameEffectiveLocation(person, where)) {
                     continue;
                 }
 

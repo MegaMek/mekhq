@@ -128,6 +128,7 @@ import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationNewDayUtil;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.ForceShoppingList;
 import mekhq.campaign.market.PartsInUseManager;
 import mekhq.campaign.mission.contract.AbstractContract;
@@ -510,7 +511,7 @@ public class CampaignNewDayManager {
             FacilityRentals.payForAllRentedBays(campaign);
         }
 
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign.getCampaignOptions());
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         // Formations whose StratCon deployment ends today come home before the hangar is processed. Salvage from their
         // battle arrives today too, and New Day Mass Repair must see their damaged units alongside it.
@@ -1028,7 +1029,9 @@ public class CampaignNewDayManager {
                 }
 
                 if (!person.getStatus().isMIA()) {
+                    // Away from the main force, a person is not in the field, so its kitchens don't decide their rest
                     boolean isWithinCapacity = !campaign.isOnContractAndPlanetside() ||
+                                                     !LocationUtils.isWithMainForce(person, campaign) ||
                                                      campaign.getPlayerForce().getFieldKitchenWithinCapacity();
                     processFatigueRecovery(campaign, person, isWithinCapacity);
                 }

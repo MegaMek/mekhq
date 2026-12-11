@@ -404,16 +404,16 @@ public final class RefitPartOrders {
      */
     public static boolean isAnythingOrderedAheadFor(Campaign campaign, Unit unit) {
         UUID unitId = unit.getId();
-        return streamOrdersAndParts(campaign, unit).anyMatch(part -> unitId.equals(part.getOrderedAheadForUnitId()));
+        return streamOrdersAndParts(campaign).anyMatch(part -> unitId.equals(part.getOrderedAheadForUnitId()));
     }
 
     /**
-     * @return everything ordered ahead for the unit's refit: orders still on the procurement list, then parts on their
-     *       way or in the warehouse
+     * @return everything ordered ahead for the unit's refit: orders still on the procurement list, then parts held at
+     *       every place
      */
     static List<Part> findOrderedAheadFor(Campaign campaign, Unit unit) {
         UUID unitId = unit.getId();
-        return streamOrdersAndParts(campaign, unit).filter(part -> unitId.equals(part.getOrderedAheadForUnitId()))
+        return streamOrdersAndParts(campaign).filter(part -> unitId.equals(part.getOrderedAheadForUnitId()))
                      .toList();
     }
 
@@ -426,7 +426,7 @@ public final class RefitPartOrders {
      */
     public static int forgetOrdersAheadFor(Campaign campaign, Unit unit) {
         UUID unitId = unit.getId();
-        List<Part> labelledParts = streamOrdersAndParts(campaign, unit)
+        List<Part> labelledParts = streamOrdersAndParts(campaign)
                                          .filter(part -> unitId.equals(part.getOrderedAheadForUnitId()))
                                          .toList();
         labelledParts.forEach(part -> part.setOrderedAheadForUnitId(null));
@@ -437,10 +437,10 @@ public final class RefitPartOrders {
     }
 
     /**
-     * @return the procurement list's orders, then the parts in the main warehouse and the unit's own, if it differs
+     * @return the procurement list's orders, then the parts held at every place
      */
-    private static Stream<Part> streamOrdersAndParts(Campaign campaign, Unit unit) {
-        return Stream.concat(streamOrders(campaign), streamParts(campaign, unit));
+    private static Stream<Part> streamOrdersAndParts(Campaign campaign) {
+        return Stream.concat(streamOrders(campaign), streamParts(campaign));
     }
 
     /**
@@ -456,21 +456,16 @@ public final class RefitPartOrders {
     }
 
     /**
-     * @return the parts in the main warehouse, then those in the unit's own warehouse if it differs
+     * @return every part the campaign holds, at any place, so a label is found wherever its part is
      */
-    private static Stream<Part> streamParts(Campaign campaign, Unit unit) {
-        LocalWarehouse mainWarehouse = campaign.getPlayerForce().getWarehouse();
-        LocalWarehouse unitWarehouse = unit.getWarehouse();
-        Stream<Part> parts = mainWarehouse.getParts().stream();
-        if ((unitWarehouse != null) && (unitWarehouse != mainWarehouse)) {
-            parts = Stream.concat(parts, unitWarehouse.getParts().stream());
-        }
-        return parts;
+    private static Stream<Part> streamParts(Campaign campaign) {
+        return campaign.getAllParts().stream();
     }
 
     /**
      * Everything ordered ahead for the unit's refit has arrived when none of it is still on the procurement list or
-     * on its way, and some of it is in the warehouse.
+     * on its way, all of it is in the warehouse at the unit's place, where the refit draws its parts from, and some of
+     * it is there.
      *
      * @return {@code true} if the refit's parts ordered ahead are all here, so it can begin without waiting for them
      */
@@ -481,11 +476,14 @@ public final class RefitPartOrders {
         if (isAnythingStillOnOrder) {
             return false;
         }
-        List<Part> partsOrderedAhead = streamParts(campaign, unit)
+        LocalWarehouse unitWarehouse = campaign.getQuartermaster().getWarehouseOf(unit);
+        List<Part> partsOrderedAhead = streamParts(campaign)
                                              .filter(part -> unitId.equals(part.getOrderedAheadForUnitId()))
                                              .toList();
         for (Part part : partsOrderedAhead) {
-            if (!part.isPresent()) {
+            boolean isAtTheUnitsPlace = unitWarehouse.getPart(part.getId()) == part;
+            // A spare sent here is filed in this warehouse while it travels, so it must also be on hand
+            if (!part.isOnHand() || !isAtTheUnitsPlace) {
                 return false;
             }
         }

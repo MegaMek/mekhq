@@ -33,11 +33,39 @@
 package mekhq.gui.dialog.nagDialogs.nagLogic;
 
 import java.util.Collection;
+import java.util.List;
 
+import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.unit.Unit;
 
 public class InsufficientAsTechTimeNagLogic {
+    /**
+     * Calculates the AsTech time deficit across every place the force's units are at. Only the AsTechs at a unit's
+     * place can maintain it, so each place's units are weighed against its own AsTechs, and the deficits added up.
+     *
+     * @param campaign the campaign whose units and AsTechs to weigh
+     *
+     * @return the rounded-up AsTech time deficit, or {@code 0} if every place has enough AsTech time
+     */
+    public static int getAsTechTimeDeficit(Campaign campaign) {
+        int deficit = 0;
+        for (List<Unit> unitsAtPlace : LocationUtils.groupByPlace(campaign.getAllUnits(), campaign)) {
+            deficit += getAsTechTimeDeficitAt(campaign, unitsAtPlace);
+        }
+        return deficit;
+    }
+
+    private static int getAsTechTimeDeficitAt(Campaign campaign, List<Unit> unitsAtPlace) {
+        Unit workSite = unitsAtPlace.get(0);
+        ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
+        return getAsTechTimeDeficit(unitsAtPlace,
+              humanResources.getPossibleAsTechPoolMinutes(campaign, workSite),
+              campaign.isOvertimeAllowed(),
+              humanResources.getPossibleAsTechPoolOvertime(campaign, workSite));
+    }
     /**
      * Determines whether there is an AsTech time deficit in the campaign.
      *

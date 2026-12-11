@@ -85,7 +85,7 @@ public final class BombUnloader {
                 continue;
             }
             if (EquipmentType.get(bombType.getInternalName()) instanceof AmmoType bombAmmo) {
-                campaign.getQuartermaster().addAmmo(bombAmmo, count);
+                campaign.getQuartermaster().addAmmo(campaign.getQuartermaster().getWarehouseOf(unit), bombAmmo, count);
                 bombsReturned += count;
             } else {
                 LOGGER.error("[BombUnloader] no ammunition type for bomb {}; {} left on {}",
