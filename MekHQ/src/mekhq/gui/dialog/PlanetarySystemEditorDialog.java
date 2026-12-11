@@ -32,6 +32,9 @@
  */
 package mekhq.gui.dialog;
 
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+import static mekhq.utilities.MHQInternationalization.getTextAt;
+
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
@@ -65,6 +68,7 @@ import mekhq.campaign.universe.PlanetarySystemYamlIO;
 import mekhq.campaign.universe.SocioIndustrialData;
 import mekhq.campaign.universe.SourceableValue;
 import mekhq.campaign.universe.enums.HPGRating;
+import mekhq.campaign.universe.enums.HiringHallLevel;
 import mekhq.gui.baseComponents.AbstractMHQDialogBasic;
 import mekhq.utilities.PlanetarySystemChangeSummary;
 import mekhq.utilities.PlanetarySystemValidator;
@@ -79,6 +83,7 @@ import mekhq.utilities.ValidationResult;
  */
 public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
     private static final MMLogger LOGGER = MMLogger.create(PlanetarySystemEditorDialog.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.GUI";
 
     private static final int PADDING = UIUtil.scaleForGUI(8);
     private static final Dimension DEFAULT_SIZE = UIUtil.scaleForGUI(1320, 780);
@@ -119,6 +124,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
     private JTextField txtEventFactions;
     private JTextField txtEventPopulation;
     private JComboBox<String> cboEventHpg;
+    private JComboBox<HiringHallLevel> cboEventHiringHall;
     private JTextField txtEventSocioIndustrial;
     private JTextField txtEventSource;
     private JTextField txtEventVersion;
@@ -474,6 +480,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         for (HPGRating hpgRating : HPGRating.values()) {
             cboEventHpg.addItem(hpgRating.name());
         }
+        cboEventHiringHall = createHiringHallComboBox();
         txtEventSocioIndustrial = new JTextField(12);
         PlanetarySystemEditorInputFormatter.attachSocioIndustrialFormatter(txtEventSocioIndustrial);
         txtEventSource = new JTextField(18);
@@ -490,12 +497,13 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         addEventField(panel, row, 4, "PlanetarySystemEditorDialog.eventEditor.population", txtEventPopulation);
         row++;
         addEventField(panel, row, 0, "PlanetarySystemEditorDialog.eventEditor.hpg", cboEventHpg);
-        addEventField(panel, row, 2, "PlanetarySystemEditorDialog.eventEditor.socioIndustrial",
+        addEventField(panel, row, 2, "PlanetarySystemEditorDialog.eventEditor.hiringHall", cboEventHiringHall);
+        addEventField(panel, row, 4, "PlanetarySystemEditorDialog.eventEditor.socioIndustrial",
               txtEventSocioIndustrial);
-        addEventField(panel, row, 4, "PlanetarySystemEditorDialog.eventEditor.source", txtEventSource);
         row++;
-        addEventField(panel, row, 0, "PlanetarySystemEditorDialog.eventEditor.version", txtEventVersion);
-        addEventField(panel, row, 2, "PlanetarySystemEditorDialog.eventEditor.message", txtEventMessage, 3);
+        addEventField(panel, row, 0, "PlanetarySystemEditorDialog.eventEditor.source", txtEventSource);
+        addEventField(panel, row, 2, "PlanetarySystemEditorDialog.eventEditor.version", txtEventVersion);
+        addEventField(panel, row, 4, "PlanetarySystemEditorDialog.eventEditor.message", txtEventMessage);
         row++;
 
         GridBagConstraints constraints = createGridBagConstraints(row, 0, 1);
@@ -539,6 +547,27 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         panel.add(buttonPanel, constraints);
 
         return panel;
+    }
+
+    private JComboBox<HiringHallLevel> createHiringHallComboBox() {
+        JComboBox<HiringHallLevel> comboBox = new JComboBox<>();
+        comboBox.setName("cboPlanetaryEventHiringHall");
+        // The blank entry means the event leaves the hiring hall unchanged.
+        comboBox.addItem(null);
+        for (HiringHallLevel level : HiringHallLevel.values()) {
+            comboBox.addItem(level);
+        }
+        comboBox.setRenderer(new DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                  boolean isSelected, boolean cellHasFocus) {
+                String text = (value instanceof HiringHallLevel level) ? level.getLabel() : " ";
+                return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
+            }
+        });
+        comboBox.setToolTipText(getTextAt(RESOURCE_BUNDLE,
+              "PlanetarySystemEditorDialog.eventEditor.hiringHall.toolTipText"));
+        return comboBox;
     }
 
     private Component createDateFieldPane(JTextField textField, String buttonName) {
@@ -597,7 +626,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
     private void addEventField(JPanel panel, int row, int column, String labelKey, Component component, int width) {
         GridBagConstraints labelConstraints = createGridBagConstraints(row, column, 1);
         labelConstraints.anchor = GridBagConstraints.EAST;
-        panel.add(new JLabel(resources.getString(labelKey)), labelConstraints);
+        panel.add(new JLabel(getTextAt(RESOURCE_BUNDLE, labelKey)), labelConstraints);
 
         GridBagConstraints fieldConstraints = createGridBagConstraints(row, column + 1, width);
         fieldConstraints.fill = GridBagConstraints.HORIZONTAL;
@@ -1080,7 +1109,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         }
 
         try {
-            PlanetaryEvent updatedEvent = buildEventFromFields();
+            PlanetaryEvent updatedEvent = buildEventFromFields(selectedEvent);
             if (!confirmUnknownFactionCodes(getFactionCodes(updatedEvent))) {
                 return;
             }
@@ -1191,21 +1220,70 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         }
     }
 
-    private PlanetaryEvent buildEventFromFields() {
-        PlanetaryEvent event = new PlanetaryEvent();
-        event.date = parseEventDate();
-        event.faction = sourceableValue(parseFactionCodes());
-        event.population = sourceableValue(parsePopulation());
-        event.hpg = sourceableValue(parseHpgRating());
-        event.socioIndustrial = sourceableValue(parseSocioIndustrialData());
-        event.message = blankToNull(txtEventMessage.getText());
-        event.custom = chkEventCustom.isSelected();
+    private PlanetaryEvent buildEventFromFields(PlanetaryEvent originalEvent) {
+        PlanetaryEvent formEvent = new PlanetaryEvent();
+        formEvent.date = parseEventDate();
+        formEvent.faction = sourceableValue(parseFactionCodes());
+        formEvent.population = sourceableValue(parsePopulation());
+        formEvent.hpg = sourceableValue(parseHpgRating());
+        formEvent.hiringHall = sourceableValue((HiringHallLevel) cboEventHiringHall.getSelectedItem());
+        formEvent.socioIndustrial = sourceableValue(parseSocioIndustrialData());
+        formEvent.message = blankToNull(txtEventMessage.getText());
+        formEvent.custom = chkEventCustom.isSelected();
 
+        PlanetaryEvent event = mergeWithUneditedFields(originalEvent, formEvent);
         if (event.isEmpty() && !event.custom) {
             throw new IllegalArgumentException(resources.getString(
                   "PlanetarySystemEditorDialog.eventEditor.invalid.empty"));
         }
         return event;
+    }
+
+    /**
+     * Combines the values entered in the event form with an existing event. The form doesn't show every event field
+     * (names, administration, capital type, environment, ...), so those fields are kept from the original event
+     * instead of being dropped when the event is updated.
+     *
+     * @param originalEvent the event being updated, or {@code null} when adding a new event
+     * @param formEvent     the event built from the form fields
+     *
+     * @return the event to store on the planet
+     */
+    static PlanetaryEvent mergeWithUneditedFields(PlanetaryEvent originalEvent, PlanetaryEvent formEvent) {
+        if (originalEvent == null) {
+            return formEvent;
+        }
+        boolean metadataUnchanged = firstSource(formEvent).equals(firstSource(originalEvent))
+              && firstVersion(formEvent).equals(firstVersion(originalEvent));
+
+        PlanetaryEvent mergedEvent = new PlanetaryEvent();
+        mergedEvent.copyDataFrom(originalEvent);
+        mergedEvent.date = formEvent.date;
+        mergedEvent.faction = keepOriginalWhenUnchanged(originalEvent.faction, formEvent.faction, metadataUnchanged);
+        mergedEvent.factions = null;
+        mergedEvent.population = keepOriginalWhenUnchanged(originalEvent.population, formEvent.population,
+              metadataUnchanged);
+        mergedEvent.hpg = keepOriginalWhenUnchanged(originalEvent.hpg, formEvent.hpg, metadataUnchanged);
+        mergedEvent.hiringHall = keepOriginalWhenUnchanged(originalEvent.hiringHall, formEvent.hiringHall,
+              metadataUnchanged);
+        mergedEvent.socioIndustrial = keepOriginalWhenUnchanged(originalEvent.socioIndustrial,
+              formEvent.socioIndustrial, metadataUnchanged);
+        mergedEvent.message = formEvent.message;
+        mergedEvent.custom = formEvent.custom;
+        return mergedEvent;
+    }
+
+    /**
+     * The form has a single source and version for the whole event, so an untouched value keeps its own source and
+     * version instead of taking the ones shown in the form.
+     */
+    private static <T> SourceableValue<T> keepOriginalWhenUnchanged(SourceableValue<T> originalValue,
+          SourceableValue<T> editedValue, boolean metadataUnchanged) {
+        if (metadataUnchanged && (originalValue != null) && (editedValue != null)
+              && String.valueOf(originalValue.getValue()).equals(String.valueOf(editedValue.getValue()))) {
+            return originalValue;
+        }
+        return editedValue;
     }
 
     private LocalDate parseEventDate() {
@@ -1319,6 +1397,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         txtEventFactions.setText(formatSourceableList(event.faction));
         txtEventPopulation.setText(formatSourceableValue(event.population));
         cboEventHpg.setSelectedItem(formatSourceableHpg(event.hpg));
+        cboEventHiringHall.setSelectedItem((event.hiringHall == null) ? null : event.hiringHall.getValue());
         txtEventSocioIndustrial.setText(formatSourceableValue(event.socioIndustrial));
         txtEventSource.setText(firstSource(event));
         txtEventVersion.setText(firstVersion(event));
@@ -1337,6 +1416,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         txtEventFactions.setText("");
         txtEventPopulation.setText("");
         cboEventHpg.setSelectedItem("");
+        cboEventHiringHall.setSelectedItem(null);
         txtEventSocioIndustrial.setText("");
         txtEventSource.setText(defaultEditorSource());
         txtEventVersion.setText("");
@@ -2044,9 +2124,10 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         String factions = safeValue(() -> formatFactions(planet.getFactions(currentDate)));
         String population = safeValue(() -> formatPopulation(planet.getPopulation(currentDate)));
         String hpg = safeValue(() -> planet.getHPG(currentDate));
+        String hiringHall = safeValue(() -> planet.getHiringHallLevel(currentDate).getLabel());
 
-        return MessageFormat.format(resources.getString("PlanetarySystemEditorDialog.planetSummary"),
-              position, name, type, factions, population, hpg);
+        return getFormattedTextAt(RESOURCE_BUNDLE, "PlanetarySystemEditorDialog.planetSummary",
+              position, name, type, factions, population, hpg, hiringHall);
     }
 
     private String formatPlanetListName(Planet planet) {
@@ -2106,11 +2187,20 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
     }
 
     private static String firstSource(PlanetaryEvent event) {
-        return firstMetadataValue(true, event.faction, event.population, event.hpg, event.socioIndustrial);
+        return firstMetadataValue(true, event.faction, event.population, event.hpg, event.socioIndustrial,
+              event.hiringHall);
     }
 
     private static String firstVersion(PlanetaryEvent event) {
-        return firstMetadataValue(false, event.faction, event.population, event.hpg, event.socioIndustrial);
+        return firstMetadataValue(false, event.faction, event.population, event.hpg, event.socioIndustrial,
+              event.hiringHall);
+    }
+
+    private static String formatSourceableHiringHall(SourceableValue<HiringHallLevel> sourceableValue) {
+        if ((sourceableValue == null) || (sourceableValue.getValue() == null)) {
+            return "";
+        }
+        return sourceableValue.getValue().getLabel();
     }
 
     private static String firstMetadataValue(boolean source, SourceableValue<?>... values) {
@@ -2420,9 +2510,10 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         private static final int COL_FACTIONS = 1;
         private static final int COL_POPULATION = 2;
         private static final int COL_HPG = 3;
-        private static final int COL_SOCIO_INDUSTRIAL = 4;
-        private static final int COL_MESSAGE = 5;
-        private static final int COLUMN_COUNT = 6;
+        private static final int COL_HIRING_HALL = 4;
+        private static final int COL_SOCIO_INDUSTRIAL = 5;
+        private static final int COL_MESSAGE = 6;
+        private static final int COLUMN_COUNT = 7;
 
         private Planet planet;
         private List<PlanetaryEvent> events = new ArrayList<>();
@@ -2478,6 +2569,8 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
                 case COL_FACTIONS -> resources.getString("PlanetarySystemEditorDialog.eventEditor.factions");
                 case COL_POPULATION -> resources.getString("PlanetarySystemEditorDialog.eventEditor.population");
                 case COL_HPG -> resources.getString("PlanetarySystemEditorDialog.eventEditor.hpg");
+                case COL_HIRING_HALL -> getTextAt(RESOURCE_BUNDLE,
+                      "PlanetarySystemEditorDialog.eventEditor.hiringHall");
                 case COL_SOCIO_INDUSTRIAL -> resources.getString(
                       "PlanetarySystemEditorDialog.eventEditor.socioIndustrial");
                 case COL_MESSAGE -> resources.getString("PlanetarySystemEditorDialog.eventEditor.message");
@@ -2496,6 +2589,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
                 case COL_FACTIONS -> formatSourceableList(event.faction);
                 case COL_POPULATION -> formatSourceableValue(event.population);
                 case COL_HPG -> formatSourceableHpg(event.hpg);
+                case COL_HIRING_HALL -> formatSourceableHiringHall(event.hiringHall);
                 case COL_SOCIO_INDUSTRIAL -> formatSourceableValue(event.socioIndustrial);
                 case COL_MESSAGE -> nullToBlank(event.message);
                 default -> "";

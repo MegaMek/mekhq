@@ -56,6 +56,7 @@ import mekhq.campaign.universe.Satellite;
 import mekhq.campaign.universe.SocioIndustrialData;
 import mekhq.campaign.universe.SourceableValue;
 import mekhq.campaign.universe.enums.HPGRating;
+import mekhq.campaign.universe.enums.HiringHallLevel;
 import mekhq.campaign.universe.enums.PlanetaryType;
 import org.junit.jupiter.api.Test;
 
@@ -245,6 +246,7 @@ class PlanetarySystemChangeSummaryTest {
         event.faction = SourceableValue.of("Handbook", "1.2", List.of("LC"));
         event.population = SourceableValue.of(1234567L);
         event.hpg = SourceableValue.of(HPGRating.A);
+        event.hiringHall = SourceableValue.of(HiringHallLevel.STANDARD);
         event.socioIndustrial = SourceableValue.of(new SocioIndustrialData(PlanetarySophistication.A,
               PlanetaryRating.A, PlanetaryRating.A, PlanetaryRating.A, PlanetaryRating.A));
         event.message = "Major revision";
@@ -255,6 +257,7 @@ class PlanetarySystemChangeSummaryTest {
         assertTrue(changes.contains("Summary Test Prime: 3000-01-01 factions changed from FS to LC"));
         assertTrue(changes.contains("Summary Test Prime: 3000-01-01 population changed from none to 1,234,567"));
         assertTrue(changes.contains("Summary Test Prime: 3000-01-01 HPG changed from none to A-rated"));
+        assertTrue(changes.contains("Summary Test Prime: 3000-01-01 hiring hall changed from none to Standard (B)"));
         assertTrue(changes.contains(
               "Summary Test Prime: 3000-01-01 socio-industrial code changed from C-C-C-C-C to A-A-A-A-A"));
         assertTrue(changes.contains("Summary Test Prime: 3000-01-01 source changed from none to Handbook"));
