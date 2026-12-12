@@ -52,6 +52,8 @@ import megamek.common.units.*;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.parts.Part;
+import mekhq.campaign.parts.meks.MekActuator;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.unit.Unit;
@@ -203,5 +205,60 @@ class PersonTechSkillRoutingTest {
 
         assertTrue(tech.isRightTechTypeFor(part),
               "when the tech lacks the global skill, the specialist check still applies");
+    }
+
+    /**
+     * A spare part of the given type with no unit, in a campaign with the given setting, that accepts only
+     * Tech/Mechanical.
+     */
+    private static <T extends Part> T sparePart(Class<T> partType, boolean globalOnly) {
+        Campaign campaign = mock(Campaign.class);
+        CampaignOptions options = new CampaignOptions();
+        options.set(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY, globalOnly);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+
+        T part = mock(partType);
+        when(part.getCampaign()).thenReturn(campaign);
+        when(part.isRightTechType(S_TECH_MECHANICAL)).thenReturn(true);
+        return part;
+    }
+
+    private static Person vehicleTech() {
+        Person tech = new Person("Test", "Tech", null, "MERC");
+        tech.addSkill(S_TECH_VEHICLE, 5, 0);
+        return tech;
+    }
+
+    @Test
+    void byDefaultATechLackingTheSpecialistSkillIsTheWrongTypeForASparePart() {
+        assertFalse(mekTechGlobalOnly().isRightTechTypeFor(sparePart(Part.class, false)));
+    }
+
+    @Test
+    void withGlobalTechSkillsOnlyATechWithAnyGlobalSkillCanRepairGenericSpareEquipment() {
+        Person tech = vehicleTech();
+        Part part = sparePart(Part.class, true);
+
+        assertTrue(tech.isRightTechTypeFor(part), "generic equipment fits any unit, so any global skill qualifies");
+        Skill skill = tech.getSkillForWorkingOn(part);
+        assertNotNull(skill);
+        assertEquals(S_TECH_VEHICLE, skill.getType().getName());
+    }
+
+    @Test
+    void withGlobalTechSkillsOnlyASpareMekPartNeedsTechMek() {
+        MekActuator actuator = sparePart(MekActuator.class, true);
+
+        assertTrue(mekTechGlobalOnly().isRightTechTypeFor(actuator));
+        assertFalse(vehicleTech().isRightTechTypeFor(actuator),
+              "a Mek actuator only fits a Mek, so Tech/Vehicle should not qualify");
+    }
+
+    @Test
+    void withGlobalTechSkillsOnlyASparePartUsesTheGlobalSkillOverTheSpecialistSkill() {
+        Skill skill = mekTechWithSpecialist().getSkillForWorkingOn(sparePart(MekActuator.class, true));
+
+        assertNotNull(skill);
+        assertEquals(S_TECH_MEK, skill.getType().getName());
     }
 }

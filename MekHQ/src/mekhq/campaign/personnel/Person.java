@@ -146,6 +146,7 @@ import mekhq.campaign.log.ServiceLogger;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PodSpace;
 import mekhq.campaign.parts.Refit;
+import mekhq.campaign.parts.SparePartTechSkills;
 import mekhq.campaign.personnel.education.Academy;
 import mekhq.campaign.personnel.enums.*;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
@@ -8109,14 +8110,11 @@ public class Person implements ILocatable {
 
         // "Use global tech skills only" campaign option: repairs are resolved with the whole-unit global technician
         // skill (Tech/Mek, Tech/Vehicle, ...) instead of the granular specialist skill, for players who prefer the
-        // classic single-skill model. Fall through to the normal specialist resolution when no global skill applies
-        // (for example a spare part with no unit), so unattached parts are never left without a skill.
-        if ((unit != null)
-                  && unit.getCampaign().getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY)) {
-            Skill globalSkill = getSkillForWorkingOn(unit);
-            if (globalSkill != null) {
-                return globalSkill;
-            }
+        // classic single-skill model. Fall through to the normal specialist resolution when the tech has no global
+        // skill that applies, so they can still work on the part with any specialist skill they do hold.
+        Skill globalSkill = getGlobalTechSkillForWorkingOn(part);
+        if (globalSkill != null) {
+            return globalSkill;
         }
 
         SkillModifierData skillModifierData = getSkillModifierData();
@@ -8328,9 +8326,7 @@ public class Person implements ILocatable {
         // "Use global tech skills only" campaign option: part repairs are resolved with the whole-unit global
         // technician skill (Tech/Mek, Tech/Vehicle, ...) rather than the granular specialist skill (see
         // getSkillForWorkingOn(IPartWork)).
-        if ((unit != null)
-                  && unit.getCampaign().getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY)
-                  && (getSkillForWorkingOn(unit) != null)) {
+        if (getGlobalTechSkillForWorkingOn(part) != null) {
             return true;
         }
 
@@ -8343,6 +8339,54 @@ public class Person implements ILocatable {
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the global technician skill this person would use on a part when the "use global tech skills only"
+     * campaign option is on.
+     *
+     * <p>A part on a unit uses the global skill for that unit's type (see {@link #getSkillForWorkingOn(Unit)}). A
+     * spare part has no unit, so the best of the global skills that fit the part's type is used (see
+     * {@link SparePartTechSkills}).</p>
+     *
+     * @param part the part to be worked on
+     *
+     * @return the global skill to use, or {@code null} if the option is off or the tech has no global skill that
+     *       applies
+     */
+    private @Nullable Skill getGlobalTechSkillForWorkingOn(final IPartWork part) {
+        final Unit unit = part.getUnit();
+        if (unit != null) {
+            return isUsingGlobalTechSkillsOnly(unit.getCampaign()) ? getSkillForWorkingOn(unit) : null;
+        }
+
+        if ((part instanceof Part sparePart) && isUsingGlobalTechSkillsOnly(sparePart.getCampaign())) {
+            return getBestSkillOf(SparePartTechSkills.getGlobalTechSkills(sparePart));
+        }
+        return null;
+    }
+
+    private static boolean isUsingGlobalTechSkillsOnly(@Nullable Campaign campaign) {
+        return (campaign != null) && campaign.getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY);
+    }
+
+    /**
+     * @param skillNames the skills to choose from
+     *
+     * @return the best of the given skills this person holds, or {@code null} if they hold none
+     */
+    private @Nullable Skill getBestSkillOf(List<String> skillNames) {
+        SkillModifierData skillModifierData = getSkillModifierData();
+        Skill bestSkill = null;
+        for (String globalSkillName : skillNames) {
+            Skill candidate = getSkill(globalSkillName);
+            if ((candidate != null) && ((bestSkill == null)
+                  || (bestSkill.getFinalSkillValue(skillModifierData)
+                            > candidate.getFinalSkillValue(skillModifierData)))) {
+                bestSkill = candidate;
+            }
+        }
+        return bestSkill;
     }
 
     public @Nullable UUID getDoctorId() {
