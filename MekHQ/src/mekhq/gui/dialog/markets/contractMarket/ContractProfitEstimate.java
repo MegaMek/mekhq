@@ -47,9 +47,11 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Detachment;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractGeneration.AbstractContractDeterminationPay;
 import mekhq.campaign.mission.contract.contractSpecialRules.ContractSupportPayments;
 import mekhq.campaign.mission.contract.utilities.ContractAutomation;
 import mekhq.campaign.mission.utilities.ContractUtilities;
+import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.factionStanding.FactionStandings;
 
@@ -65,6 +67,9 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * costs are charged each month wherever the force is. Food is charged throughout, but housing only once the force is on
  * the target planet. Maintenance is projected per unit for each leg: off contract and travelling during the transit,
  * then on contract on the planet, where a combat contract maintains more often but at its own cost multiplier.</p>
+ *
+ * <p>When the campaign pays for transport, the jumps to the target are costed as the map charges them (see
+ * {@link TransportCostCalculations}). If the employer also pays for the trip back, so is the trip back.</p>
  *
  * <p>Straight support pays back its share of overhead and food and housing, but only for the contract term: the
  * contract is not active during the trip out. That share is capped at the whole charge. It does not cover maintenance
@@ -94,6 +99,7 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * @param trainingMunitions  the peacetime training munitions part of {@code operatingCosts}
  * @param fuel               the peacetime fuel part of {@code operatingCosts}
  * @param foodAndHousing     the food and housing part of {@code operatingCosts}
+ * @param transport          the jump cost part of {@code operatingCosts}
  * @param straightSupport    the straight support paid back on overhead and food and housing over the contract term
  * @param combatBonus        how many times the combat bonus can be paid, and what pays it
  * @param potentialCombatPay the combat pay if every chance at the bonus is won
@@ -103,7 +109,7 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  */
 public record ContractProfitEstimate(int transitDays, int contractMonths, Money guaranteedIncome, Money operatingCosts,
       Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep, Money spareParts,
-      Money trainingMunitions, Money fuel, Money foodAndHousing, Money straightSupport,
+      Money trainingMunitions, Money fuel, Money foodAndHousing, Money transport, Money straightSupport,
       StratConCombatBonusProjection combatBonus, Money potentialCombatPay) {
     /**
      * The {@link #transitDays} of an offer whose target no jump path reaches. Its trip out cannot be costed, so the
@@ -185,13 +191,16 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
             }
         }
 
+        Money transport = getTransport(campaign, path, detachment);
+
         Money operatingCosts = salaries.plus(maintenance)
                                      .plus(overhead)
                                      .plus(hotSpotsUpkeep)
                                      .plus(spareParts)
                                      .plus(trainingMunitions)
                                      .plus(fuel)
-                                     .plus(foodAndHousing);
+                                     .plus(foodAndHousing)
+                                     .plus(transport);
         Money straightSupport = getStraightSupport(campaign, contract, monthlyOverhead, months);
         Money estimatedNet = guaranteedIncome.plus(straightSupport).minus(operatingCosts);
 
@@ -213,9 +222,28 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
               trainingMunitions,
               fuel,
               foodAndHousing,
+              transport,
               straightSupport,
               combatBonus,
               potentialCombatPay);
+    }
+
+    /**
+     * The cost of the jumps to the target, as the map charges them, or nothing when the campaign doesn't pay for
+     * transport. When the employer pays for the trip back too, the trip back is costed as well.
+     */
+    private static Money getTransport(Campaign campaign, JumpPath path, Detachment detachment) {
+        if ((path == null) || !campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
+            return Money.zero();
+        }
+
+        Money transport = campaign.getTransportCostCalculation()
+                                .calculateJourneyCost(campaign.getCampaignOptions(), path);
+        if (AbstractContractDeterminationPay.isTwoWayTransportPay(campaign, campaign.getLocalDate(),
+              detachment.getCurrentLocation())) {
+            transport = transport.multipliedBy(AbstractContractDeterminationPay.HIRING_HALL_RETURN_MULTIPLIER);
+        }
+        return transport;
     }
 
     /**

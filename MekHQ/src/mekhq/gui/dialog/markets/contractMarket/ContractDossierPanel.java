@@ -479,13 +479,14 @@ public class ContractDossierPanel extends JPanel {
         Hud.addRow(money, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.expenses",
                     contract.getLengthInMonths(), Math.max(0, estimate.transitDays())),
               costAmount(estimate.operatingCosts()), DANGER, expensesBreakdown, false);
-        // The third segment is every running cost besides payroll, maintenance and food - not the operating costs as a
-        // whole, which already include the other three.
+        // The third segment is every cost besides payroll, maintenance and food, jumps included - not the operating
+        // costs as a whole, which already include the other three.
         Money otherCosts = estimate.overhead()
                                  .plus(estimate.hotSpotsUpkeep())
                                  .plus(estimate.spareParts())
                                  .plus(estimate.trainingMunitions())
-                                 .plus(estimate.fuel());
+                                 .plus(estimate.fuel())
+                                 .plus(estimate.transport());
         MarketHud.SegmentBar costBar = new MarketHud.SegmentBar(
               List.of(amount(estimate.salaries()), amount(estimate.maintenance()), amount(otherCosts),
                     amount(estimate.foodAndHousing())),
@@ -528,6 +529,7 @@ public class ContractDossierPanel extends JPanel {
         addExpenseLine(lines, "trainingMunitions", estimate.trainingMunitions());
         addExpenseLine(lines, "fuel", estimate.fuel());
         addExpenseLine(lines, "foodAndHousing", estimate.foodAndHousing());
+        addExpenseLine(lines, "transport", estimate.transport());
 
         if (lines.isEmpty()) {
             return null;

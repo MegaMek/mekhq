@@ -34,7 +34,6 @@ package mekhq.campaign.mission.contract.utilities;
 
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.enums.DailyReportType.TECHNICAL;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
@@ -130,8 +129,8 @@ public class ContractAutomation {
             return;
         }
 
-        TransportCostCalculations costCalculations = campaign.getTransportCostCalculation(EXP_REGULAR);
-        Money cost = costCalculations.calculateCostForEntireJourney(travelDays, jumpPath);
+        TransportCostCalculations costCalculations = campaign.getTransportCostCalculation();
+        Money cost = costCalculations.calculateJourneyCost(campaign.getCampaignOptions(), jumpPath);
 
         // Hyperlinked so the player can jump straight to the destination on the interstellar map.
         PlanetarySystem targetPlanetarySystem = contract.getTargetSystem();

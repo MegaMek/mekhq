@@ -39,7 +39,6 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.MEKHQ;
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.outOfContractMothballAutomation;
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.performActivationAfterCancelledTrip;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.randomEvents.prisoners.RecoverMIAPersonnel.abandonMissingPersonnel;
 
 import java.awt.*;
@@ -1021,11 +1020,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         field.setText((system == null) ? "" : system.getPrintableName(getCampaign().getLocalDate()));
     }
 
-    private void showJumpFeeSummary() {
-        TransportCostCalculations transportCostCalculations =
-              getCampaign().getTransportCostCalculation(EXP_REGULAR);
-        transportCostCalculations.calculateJumpCostForEachDay();
-        new JumpCostsSummary(getCampaign(), transportCostCalculations);
+    private void showJumpFeeSummary(JumpPath path) {
+        new JumpCostsSummary(getCampaign(), getCampaign().getTransportCostCalculation(), path);
     }
 
     private JLabel createRouteLabel(int fontStyle) {
@@ -1123,8 +1119,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
         String costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  " + unavailable;
         if (isCostVisible) {
-            TransportCostCalculations calculations = getCampaign().getTransportCostCalculation(EXP_REGULAR);
-            Money journeyCost = calculations.calculateCostForEntireJourney(duration, displayedPath);
+            TransportCostCalculations calculations = getCampaign().getTransportCostCalculation();
+            Money journeyCost = calculations.calculateJourneyCost(getCampaign().getCampaignOptions(), displayedPath);
             costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  "
                 + journeyCost.toAmountAndSymbolString();
         }
@@ -1526,14 +1522,9 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         outOfContractMothballAutomation(getCampaign());
 
         // Everything else
-        boolean isUseCommandCircuits = getCampaign().isUseCommandCircuit();
-        int duration = (int) ceil(jumpPath.getTotalTime(getCampaign().getLocalDate(),
-              currentLocation.getTransitTime(),
-              isUseCommandCircuits,
-              getCampaign().getJumpDriveProfile()));
-
-        TransportCostCalculations transportCostCalculations = getCampaign().getTransportCostCalculation(EXP_REGULAR);
-        Money journeyCost = transportCostCalculations.calculateCostForEntireJourney(duration, jumpPath);
+        TransportCostCalculations transportCostCalculations = getCampaign().getTransportCostCalculation();
+        Money journeyCost = transportCostCalculations.calculateJourneyCost(getCampaign().getCampaignOptions(),
+              jumpPath);
 
         boolean isPayForTransport = getCampaign().getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT);
         String jumpReport = TransportCostCalculations.performJumpTransaction(getCampaign().getPlayerForce()
@@ -1596,7 +1587,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
                   requestedStops);
         }
           return new JumpPathViewPanel(path, getCampaign(), courses, requestedStops, this::adoptRouteAlternative,
-              this::showJumpFeeSummary, plannedRoute ? null : this::cancelCurrentTrip,
+              () -> showJumpFeeSummary(path), plannedRoute ? null : this::cancelCurrentTrip,
               advancedRoutePlanningExpanded,
               expanded -> advancedRoutePlanningExpanded = expanded);
     }

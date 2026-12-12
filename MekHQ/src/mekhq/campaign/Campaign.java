@@ -53,7 +53,6 @@ import static mekhq.campaign.personnel.PersonnelOptions.ADMIN_LOGISTICIAN;
 import static mekhq.campaign.personnel.PersonnelOptions.EDGE_ADMIN_APPRAISAL_FAIL;
 import static mekhq.campaign.personnel.ranks.Rank.RO_MIN;
 import static mekhq.campaign.personnel.skills.SkillType.EXP_NONE;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.personnel.skills.SkillType.S_ADMIN;
 import static mekhq.campaign.personnel.skills.SkillType.S_MEDTECH;
 import static mekhq.campaign.personnel.skills.SkillType.S_NEGOTIATION;
@@ -1253,16 +1252,14 @@ public class Campaign implements ITechManager {
         return turnoverRetirementInformation;
     }
 
-    public TransportCostCalculations getTransportCostCalculation(int crewExperienceLevel) {
-        return getTransportCostCalculation(getTravelingUnits(), crewExperienceLevel);
+    public TransportCostCalculations getTransportCostCalculation() {
+        return getTransportCostCalculation(getTravelingUnits());
     }
 
-    private TransportCostCalculations getTransportCostCalculation(List<Unit> travelingUnits,
-          int crewExperienceLevel) {
+    private TransportCostCalculations getTransportCostCalculation(List<Unit> travelingUnits) {
         return new TransportCostCalculations(travelingUnits,
               LocalWarehouse.getSpareParts(getParts()),
-              getPlayerForce().getHumanResources().getPersonnelFilteringOutDepartedAndAbsent(),
-              crewExperienceLevel);
+              getPlayerForce().getHumanResources().getPersonnelFilteringOutDepartedAndAbsent());
     }
 
     /**
@@ -1305,7 +1302,7 @@ public class Campaign implements ITechManager {
         }
 
         List<Unit> travelingUnits = getTravelingUnits();
-        TransportCostCalculations transportCalculations = getTransportCostCalculation(travelingUnits, EXP_REGULAR);
+        TransportCostCalculations transportCalculations = getTransportCostCalculation(travelingUnits);
         return LithiumFusionBatteries.isFleetEligible(travelingUnits, transportCalculations)
                      ? mode
                      : LithiumFusionBatteryMode.DISABLED;

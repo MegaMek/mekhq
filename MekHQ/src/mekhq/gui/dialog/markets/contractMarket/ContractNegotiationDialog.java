@@ -173,6 +173,12 @@ public class ContractNegotiationDialog extends JDialog {
     /** The monthly overhead plus food and housing, which straight support pays a share of. Worked out once. */
     private final transient Money monthlySupportedCosts;
 
+    /**
+     * The transport pay before the contract's transport terms. Working it out weighs the whole force, so it is done
+     * once, when first needed.
+     */
+    private transient Money transportPayBeforeTerms;
+
     private final int[] facilityUnitCost = new int[3];
     private final int[] facilityQuantity = new int[3];
     private final int[] initialFacilityQuantity = new int[3];
@@ -1662,9 +1668,12 @@ public class ContractNegotiationDialog extends JDialog {
         if (stepValue == contract.getTransportStep().stepValue()) {
             return contract.getTransportPayment();
         }
+        if (transportPayBeforeTerms == null) {
+            transportPayBeforeTerms = AbstractContractDeterminationPay.getTransportPayBeforeTerms(campaign,
+                  campaign.getLocalDate(), contract, currentLocation);
+        }
         return withTerms(contract.getContractTerms().withTransport(ChaosContractStepsTable.fromStepValue(stepValue)),
-              () -> AbstractContractDeterminationPay.forCampaign(campaign).getTransportPay(campaign,
-                    campaign.getLocalDate(), contract, currentLocation));
+              () -> transportPayBeforeTerms.multipliedBy(contract.getTransportMultiplier()).round());
     }
 
     /** The straight support across the contract term at a support step, estimated as on the contract's dossier. */

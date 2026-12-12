@@ -32,8 +32,6 @@
  */
 package mekhq.campaign.mission.contract.contractGeneration;
 
-import static java.lang.Math.round;
-
 import java.time.LocalDate;
 
 import jakarta.annotation.Nonnull;
@@ -41,13 +39,13 @@ import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.campaignOptions.CampaignOption;
-import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules;
 import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.utilities.ContractUtilities;
+import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.factionStanding.FactionStandingUtilities;
 
@@ -188,36 +186,67 @@ public abstract class AbstractContractDeterminationPay {
     }
 
     /**
-     * Up-front transport compensation for the journey from the player's current location to the contract's target,
-     * derived from the contract's scale, transport terms, and jump count. Shared by every pay scheme.
+     * Up-front transport compensation for the journey from the player's current location to the contract's target:
+     * {@link #getTransportPayBeforeTerms the cost of the trip the employer covers}, scaled by the contract's transport
+     * terms. Shared by every pay scheme.
      */
     public @Nonnull Money getTransportPay(Campaign campaign, LocalDate currentDate, AbstractContract contract,
           AbstractLocation currentLocation) {
-        PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
+        return getTransportPayBeforeTerms(campaign, currentDate, contract, currentLocation)
+                     .multipliedBy(contract.getTransportMultiplier())
+                     .round();
+    }
 
-        JumpPath cachedJumpPath = ContractUtilities.getJumpPath(campaign, contract, currentLocation);
-        int jumpCount = cachedJumpPath == null ? 0 : cachedJumpPath.getJumps();
-
+    /**
+     * The cost of the trip to the contract that the employer covers, before the contract's transport terms are applied.
+     * It is what the force will pay for the jumps there (see {@link TransportCostCalculations}), so a force that
+     * carries itself is paid nothing. When the Hiring Hall caps the job's Scale, the employer only covers the share of
+     * the force the job needs (see {@link ChaosContractDeterminationPay#getJobShare}), and when the force sets out from
+     * a Hiring Hall with two-way pay enabled, the employer also covers the trip back.
+     *
+     * @param campaign        the campaign
+     * @param currentDate     the current date
+     * @param contract        the contract being paid
+     * @param currentLocation where the force sets out from
+     *
+     * @return the transport pay before the contract's transport terms
+     */
+    public static @Nonnull Money getTransportPayBeforeTerms(Campaign campaign, LocalDate currentDate,
+          AbstractContract contract, AbstractLocation currentLocation) {
+        JumpPath jumpPath = ContractUtilities.getJumpPath(campaign, contract, currentLocation);
+        int jumpCount = (jumpPath == null) ? 0 : jumpPath.getJumps();
         if (jumpCount == 0) {
             return Money.zero();
         }
 
-        double economicScale = contract.getEconomicScale(campaign.getCampaignOptions()
-                                                               .get(CampaignOption.USE_FRACTIONAL_SCALE));
-        double transportCostInSupportPoints = DEFAULT_TRANSPORT_COST_MULTIPLIER * economicScale * jumpCount;
-
-        // Two-way pay for hiring halls: when the player sets out from a hiring hall, the employer covers the return
-        // journey too, doubling transport pay. Only applied when the campaign opts into it.
-        boolean isAtHiringHall = currentSystem.isHiringHall(currentDate);
-        boolean useTwoWayPayForHiringHalls = campaign.getCampaignOptions().get(CampaignOption.IS_USE_TWO_WAY_PAY);
-        if (isAtHiringHall && useTwoWayPayForHiringHalls) {
-            transportCostInSupportPoints *= HIRING_HALL_RETURN_MULTIPLIER;
+        Money journeyCost = campaign.getTransportCostCalculation()
+                                  .calculateJourneyCost(campaign.getCampaignOptions(), jumpCount);
+        if (journeyCost.isZero()) {
+            return journeyCost;
         }
 
-        int roundedTransportCostInSupportPoints = (int) round(transportCostInSupportPoints
-                                                                    * contract.getTransportMultiplier());
-        return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(roundedTransportCostInSupportPoints,
-              shouldConvertSupportPoints(campaign));
+        double multiplier = ChaosContractDeterminationPay.getJobShare(campaign, contract);
+        if (isTwoWayTransportPay(campaign, currentDate, currentLocation)) {
+            multiplier *= HIRING_HALL_RETURN_MULTIPLIER;
+        }
+        return journeyCost.multipliedBy(multiplier).round();
+    }
+
+    /**
+     * Whether the employer covers the trip back as well as the trip out: the force sets out from a Hiring Hall and the
+     * campaign has {@link CampaignOption#IS_USE_TWO_WAY_PAY} enabled.
+     *
+     * @param campaign        the campaign
+     * @param currentDate     the current date
+     * @param currentLocation where the force sets out from
+     *
+     * @return {@code true} if transport is paid both ways
+     */
+    public static boolean isTwoWayTransportPay(Campaign campaign, LocalDate currentDate,
+          AbstractLocation currentLocation) {
+        PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
+        return (currentSystem != null) && currentSystem.isHiringHall(currentDate)
+                     && campaign.getCampaignOptions().get(CampaignOption.IS_USE_TWO_WAY_PAY);
     }
 
     /**
