@@ -1154,9 +1154,17 @@ public final class BriefingTab extends CampaignGuiTab {
 
     private void loadScenario() {
         Scenario scenario = getScenario();
-        if (null != scenario) {
-            getCampaignGui().getApplication().startHost(scenario, true, new ArrayList<>());
+        if (null == scenario) {
+            return;
         }
+
+        // The campaign may have been saved before the salvage operation was planned, so plan it again here or the
+        // resumed battle would end without any salvage recovery
+        if (handleSalvageAssignments(scenario)) {
+            return;
+        }
+
+        getCampaignGui().getApplication().startHost(scenario, true, new ArrayList<>());
     }
 
     /**
@@ -1184,7 +1192,8 @@ public final class BriefingTab extends CampaignGuiTab {
     }
 
     /**
-     * Plans the salvage operation for the supplied scenario before it is started or auto-resolved.
+     * Plans the salvage operation for the supplied scenario before it is started, resumed from a saved game, or
+     * resolved.
      *
      * <p>If the campaign's salvage system uses salvage operations and the contract allows salvage, the salvage
      * operation planner is shown, where the player picks the salvage teams and the techs who go with them. Nothing
