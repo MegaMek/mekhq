@@ -355,6 +355,8 @@ public final class PlanetarySystemChangeSummary {
               event -> formatPopulation(sourceableValue(event.population)));
         addFieldChange(changes, planetName, eventDate, "HPG", baselineEvent, editedEvent,
               event -> formatObject(sourceableValue(event.hpg)));
+        addFieldChange(changes, planetName, eventDate, "hiring hall", baselineEvent, editedEvent,
+              event -> (event.hiringHall == null) ? formatObject(null) : event.hiringHall.getValue().getLabel());
         addFieldChange(changes, planetName, eventDate, "socio-industrial code", baselineEvent, editedEvent,
               event -> formatObject(sourceableValue(event.socioIndustrial)));
         addFieldChange(changes, planetName, eventDate, "source", baselineEvent, editedEvent,
@@ -382,11 +384,13 @@ public final class PlanetarySystemChangeSummary {
     }
 
     private static String firstSource(PlanetaryEvent event) {
-        return firstMetadataValue(true, event.faction, event.population, event.hpg, event.socioIndustrial);
+        return firstMetadataValue(true, event.faction, event.population, event.hpg, event.socioIndustrial,
+              event.hiringHall);
     }
 
     private static String firstVersion(PlanetaryEvent event) {
-        return firstMetadataValue(false, event.faction, event.population, event.hpg, event.socioIndustrial);
+        return firstMetadataValue(false, event.faction, event.population, event.hpg, event.socioIndustrial,
+              event.hiringHall);
     }
 
     private static String firstMetadataValue(boolean source, SourceableValue<?>... values) {
