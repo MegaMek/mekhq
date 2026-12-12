@@ -52,7 +52,11 @@ import megamek.common.units.*;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.parts.AeroHeatSink;
+import mekhq.campaign.parts.Avionics;
+import mekhq.campaign.parts.LandingGear;
 import mekhq.campaign.parts.Part;
+import mekhq.campaign.parts.QuadVeeGear;
 import mekhq.campaign.parts.meks.MekActuator;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillType;
@@ -252,6 +256,25 @@ class PersonTechSkillRoutingTest {
         assertTrue(mekTechGlobalOnly().isRightTechTypeFor(actuator));
         assertFalse(vehicleTech().isRightTechTypeFor(actuator),
               "a Mek actuator only fits a Mek, so Tech/Vehicle should not qualify");
+    }
+
+    @Test
+    void withGlobalTechSkillsOnlySparePartsSharedAcrossUnitTypesAcceptEachOwnersSkill() {
+        assertTrue(mekTechGlobalOnly().isRightTechTypeFor(sparePart(Avionics.class, true)),
+              "Land-Air Meks have avionics, so Tech/Mek should qualify");
+        assertTrue(mekTechGlobalOnly().isRightTechTypeFor(sparePart(LandingGear.class, true)),
+              "Land-Air Meks have landing gear, so Tech/Mek should qualify");
+
+        Person vesselTech = new Person("Test", "Tech", null, "MERC");
+        vesselTech.addSkill(S_TECH_VESSEL, 5, 0);
+        assertTrue(vesselTech.isRightTechTypeFor(sparePart(AeroHeatSink.class, true)),
+              "DropShip and JumpShip cooling systems use aero heat sinks, so Tech/Vessel should qualify");
+    }
+
+    @Test
+    void withGlobalTechSkillsOnlySpareQuadVeeGearNeedsTechMek() {
+        assertFalse(vehicleTech().isRightTechTypeFor(sparePart(QuadVeeGear.class, true)),
+              "QuadVee gear only fits a QuadVee, which is a Mek");
     }
 
     @Test

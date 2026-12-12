@@ -72,8 +72,8 @@ public final class SparePartTechSkills {
           S_TECH_VESSEL);
     private static final List<String> MEK = List.of(S_TECH_MEK);
     private static final List<String> VEHICLE = List.of(S_TECH_VEHICLE);
-    private static final List<String> AERO = List.of(S_TECH_AERO);
     private static final List<String> AERO_OR_VESSEL = List.of(S_TECH_AERO, S_TECH_VESSEL);
+    private static final List<String> AERO_VESSEL_OR_MEK = List.of(S_TECH_AERO, S_TECH_VESSEL, S_TECH_MEK);
     private static final List<String> VESSEL = List.of(S_TECH_VESSEL);
     private static final List<String> BATTLE_ARMOR = List.of(S_TECH_BA);
     private static final List<String> MEK_OR_AERO = List.of(S_TECH_MEK, S_TECH_AERO);
@@ -93,13 +93,14 @@ public final class SparePartTechSkills {
         if (isVesselPart(part)) {
             return VESSEL;
         }
-        if (part instanceof AeroLifeSupport || part instanceof AeroSensor || part instanceof Avionics
-                  || part instanceof FireControlSystem || part instanceof LandingGear
+        if (part instanceof Avionics || part instanceof LandingGear) {
+            // Land-Air Meks have these too
+            return AERO_VESSEL_OR_MEK;
+        }
+        if (part instanceof AeroLifeSupport || part instanceof AeroSensor || part instanceof AeroHeatSink
+                  || part instanceof FireControlSystem || part instanceof SpacecraftCoolingSystem
                   || part instanceof SpacecraftEngine || part instanceof Thrusters) {
             return AERO_OR_VESSEL;
-        }
-        if (part instanceof AeroHeatSink) {
-            return AERO;
         }
         if (part instanceof TankLocation || part instanceof VeeSensor || part instanceof VeeStabilizer
                   || part instanceof BuildingLocation) {
@@ -123,15 +124,14 @@ public final class SparePartTechSkills {
                      || part instanceof MekLifeSupport || part instanceof MekLocation || part instanceof MekSensor
                      || part instanceof ProtoMekArmActuator || part instanceof ProtoMekJumpJet
                      || part instanceof ProtoMekLegActuator || part instanceof ProtoMekLocation
-                     || part instanceof ProtoMekSensor;
+                     || part instanceof ProtoMekSensor || part instanceof QuadVeeGear;
     }
 
     private static boolean isVesselPart(Part part) {
         return part instanceof CombatInformationCenter || part instanceof DropshipDockingCollar
                      || part instanceof JumpshipDockingCollar || part instanceof GravDeck
-                     || part instanceof LFBattery || part instanceof SpacecraftCoolingSystem
-                     || part instanceof KFBoom || part instanceof KFChargingSystem || part instanceof KFDriveCoil
-                     || part instanceof KFDriveController || part instanceof KFFieldInitiator
-                     || part instanceof KFHeliumTank;
+                     || part instanceof LFBattery || part instanceof KFBoom || part instanceof KFChargingSystem
+                     || part instanceof KFDriveCoil || part instanceof KFDriveController
+                     || part instanceof KFFieldInitiator || part instanceof KFHeliumTank;
     }
 }
