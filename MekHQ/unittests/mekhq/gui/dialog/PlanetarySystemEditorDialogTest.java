@@ -53,7 +53,7 @@ class PlanetarySystemEditorDialogTest {
     @Test
     void updatingAnEventKeepsFieldsTheFormDoesNotShowAndUntouchedSources() {
         PlanetaryEvent original = originalEvent();
-        PlanetaryEvent form = formEvent(HPGRating.C, HiringHallLevel.MINOR);
+        PlanetaryEvent form = formEvent(CANON_SOURCE, HPGRating.C, HiringHallLevel.MINOR);
 
         PlanetaryEvent merged = PlanetarySystemEditorDialog.mergeWithUneditedFields(original, form);
 
@@ -67,12 +67,37 @@ class PlanetarySystemEditorDialogTest {
     @Test
     void clearingTheHiringHallRemovesItFromTheEvent() {
         PlanetaryEvent original = originalEvent();
-        PlanetaryEvent form = formEvent(HPGRating.B, null);
+        PlanetaryEvent form = formEvent(CANON_SOURCE, HPGRating.B, null);
 
         PlanetaryEvent merged = PlanetarySystemEditorDialog.mergeWithUneditedFields(original, form);
 
         assertNull(merged.hiringHall);
         assertEquals("New Avalon", merged.name.getValue());
+    }
+
+    @Test
+    void addingAHiringHallWithItsOwnSourceKeepsTheSourceOfUntouchedValues() {
+        PlanetaryEvent original = originalEvent();
+        original.hiringHall = null;
+        PlanetaryEvent form = formEvent(HIRING_HALL_SOURCE, HPGRating.B, HiringHallLevel.STANDARD);
+
+        PlanetaryEvent merged = PlanetarySystemEditorDialog.mergeWithUneditedFields(original, form);
+
+        assertSame(original.hpg, merged.hpg);
+        assertEquals(HiringHallLevel.STANDARD, merged.hiringHall.getValue());
+        assertEquals(HIRING_HALL_SOURCE, merged.hiringHall.getSource());
+    }
+
+    @Test
+    void changingOnlyTheSourceAppliesItToEveryValue() {
+        PlanetaryEvent original = originalEvent();
+        original.hiringHall = null;
+        PlanetaryEvent form = formEvent(HIRING_HALL_SOURCE, HPGRating.B, null);
+
+        PlanetaryEvent merged = PlanetarySystemEditorDialog.mergeWithUneditedFields(original, form);
+
+        assertEquals(HPGRating.B, merged.hpg.getValue());
+        assertEquals(HIRING_HALL_SOURCE, merged.hpg.getSource());
     }
 
     private static PlanetaryEvent originalEvent() {
@@ -85,12 +110,12 @@ class PlanetarySystemEditorDialogTest {
         return event;
     }
 
-    /** Mirrors the form, which applies the event's first source to every value it shows. */
-    private static PlanetaryEvent formEvent(HPGRating hpg, HiringHallLevel hiringHall) {
+    /** Mirrors the form, which applies one source to every value it shows. */
+    private static PlanetaryEvent formEvent(String source, HPGRating hpg, HiringHallLevel hiringHall) {
         PlanetaryEvent event = new PlanetaryEvent();
         event.date = EVENT_DATE;
-        event.hpg = SourceableValue.of(CANON_SOURCE, null, hpg);
-        event.hiringHall = (hiringHall == null) ? null : SourceableValue.of(CANON_SOURCE, null, hiringHall);
+        event.hpg = SourceableValue.of(source, null, hpg);
+        event.hiringHall = (hiringHall == null) ? null : SourceableValue.of(source, null, hiringHall);
         return event;
     }
 }

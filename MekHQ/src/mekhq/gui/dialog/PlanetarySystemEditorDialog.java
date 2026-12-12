@@ -124,7 +124,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
     private JTextField txtEventFactions;
     private JTextField txtEventPopulation;
     private JComboBox<String> cboEventHpg;
-    private JComboBox<HiringHallLevel> cboEventHiringHall;
+    private JComboBox<HiringHallChoice> cboEventHiringHall;
     private JTextField txtEventSocioIndustrial;
     private JTextField txtEventSource;
     private JTextField txtEventVersion;
@@ -549,25 +549,35 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         return panel;
     }
 
-    private JComboBox<HiringHallLevel> createHiringHallComboBox() {
-        JComboBox<HiringHallLevel> comboBox = new JComboBox<>();
+    private JComboBox<HiringHallChoice> createHiringHallComboBox() {
+        JComboBox<HiringHallChoice> comboBox = new JComboBox<>();
         comboBox.setName("cboPlanetaryEventHiringHall");
         // The blank entry means the event leaves the hiring hall unchanged.
-        comboBox.addItem(null);
+        comboBox.addItem(HiringHallChoice.UNCHANGED);
         for (HiringHallLevel level : HiringHallLevel.values()) {
-            comboBox.addItem(level);
+            comboBox.addItem(new HiringHallChoice(level));
         }
-        comboBox.setRenderer(new DefaultListCellRenderer() {
-            @Override
-            public Component getListCellRendererComponent(JList<?> list, Object value, int index,
-                  boolean isSelected, boolean cellHasFocus) {
-                String text = (value instanceof HiringHallLevel level) ? level.getLabel() : " ";
-                return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
-            }
-        });
         comboBox.setToolTipText(getTextAt(RESOURCE_BUNDLE,
               "PlanetarySystemEditorDialog.eventEditor.hiringHall.toolTipText"));
         return comboBox;
+    }
+
+    private HiringHallLevel selectedHiringHall() {
+        HiringHallChoice choice = (HiringHallChoice) cboEventHiringHall.getSelectedItem();
+        return (choice == null) ? null : choice.level();
+    }
+
+    /**
+     * A hiring hall combo box entry. The blank entry is a real item rather than {@code null}, because a {@code null}
+     * selection has no index and stops keyboard navigation through the list.
+     */
+    private record HiringHallChoice(HiringHallLevel level) {
+        private static final HiringHallChoice UNCHANGED = new HiringHallChoice(null);
+
+        @Override
+        public String toString() {
+            return (level == null) ? " " : level.getLabel();
+        }
     }
 
     private Component createDateFieldPane(JTextField textField, String buttonName) {
@@ -1226,7 +1236,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         formEvent.faction = sourceableValue(parseFactionCodes());
         formEvent.population = sourceableValue(parsePopulation());
         formEvent.hpg = sourceableValue(parseHpgRating());
-        formEvent.hiringHall = sourceableValue((HiringHallLevel) cboEventHiringHall.getSelectedItem());
+        formEvent.hiringHall = sourceableValue(selectedHiringHall());
         formEvent.socioIndustrial = sourceableValue(parseSocioIndustrialData());
         formEvent.message = blankToNull(txtEventMessage.getText());
         formEvent.custom = chkEventCustom.isSelected();
@@ -1255,35 +1265,49 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         }
         boolean metadataUnchanged = firstSource(formEvent).equals(firstSource(originalEvent))
               && firstVersion(formEvent).equals(firstVersion(originalEvent));
+        boolean valuesUnchanged = sameValue(originalEvent.faction, formEvent.faction)
+              && sameValue(originalEvent.population, formEvent.population)
+              && sameValue(originalEvent.hpg, formEvent.hpg)
+              && sameValue(originalEvent.hiringHall, formEvent.hiringHall)
+              && sameValue(originalEvent.socioIndustrial, formEvent.socioIndustrial);
+        // Changing only the source or version is a correction of the whole event's provenance.
+        boolean keepUnchangedProvenance = metadataUnchanged || !valuesUnchanged;
 
         PlanetaryEvent mergedEvent = new PlanetaryEvent();
         mergedEvent.copyDataFrom(originalEvent);
         mergedEvent.date = formEvent.date;
-        mergedEvent.faction = keepOriginalWhenUnchanged(originalEvent.faction, formEvent.faction, metadataUnchanged);
+        mergedEvent.faction = keepOriginalWhenUnchanged(originalEvent.faction, formEvent.faction,
+              keepUnchangedProvenance);
         mergedEvent.factions = null;
         mergedEvent.population = keepOriginalWhenUnchanged(originalEvent.population, formEvent.population,
-              metadataUnchanged);
-        mergedEvent.hpg = keepOriginalWhenUnchanged(originalEvent.hpg, formEvent.hpg, metadataUnchanged);
+              keepUnchangedProvenance);
+        mergedEvent.hpg = keepOriginalWhenUnchanged(originalEvent.hpg, formEvent.hpg, keepUnchangedProvenance);
         mergedEvent.hiringHall = keepOriginalWhenUnchanged(originalEvent.hiringHall, formEvent.hiringHall,
-              metadataUnchanged);
+              keepUnchangedProvenance);
         mergedEvent.socioIndustrial = keepOriginalWhenUnchanged(originalEvent.socioIndustrial,
-              formEvent.socioIndustrial, metadataUnchanged);
+              formEvent.socioIndustrial, keepUnchangedProvenance);
         mergedEvent.message = formEvent.message;
         mergedEvent.custom = formEvent.custom;
         return mergedEvent;
     }
 
     /**
-     * The form has a single source and version for the whole event, so an untouched value keeps its own source and
-     * version instead of taking the ones shown in the form.
+     * The form has a single source and version for the whole event. Values the user changed take the form's source
+     * and version; untouched values keep their own, unless the user only changed the source or version.
      */
     private static <T> SourceableValue<T> keepOriginalWhenUnchanged(SourceableValue<T> originalValue,
-          SourceableValue<T> editedValue, boolean metadataUnchanged) {
-        if (metadataUnchanged && (originalValue != null) && (editedValue != null)
-              && String.valueOf(originalValue.getValue()).equals(String.valueOf(editedValue.getValue()))) {
+          SourceableValue<T> editedValue, boolean keepUnchangedProvenance) {
+        if (keepUnchangedProvenance && (originalValue != null) && sameValue(originalValue, editedValue)) {
             return originalValue;
         }
         return editedValue;
+    }
+
+    private static boolean sameValue(SourceableValue<?> originalValue, SourceableValue<?> editedValue) {
+        if ((originalValue == null) || (editedValue == null)) {
+            return originalValue == editedValue;
+        }
+        return String.valueOf(originalValue.getValue()).equals(String.valueOf(editedValue.getValue()));
     }
 
     private LocalDate parseEventDate() {
@@ -1397,7 +1421,8 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         txtEventFactions.setText(formatSourceableList(event.faction));
         txtEventPopulation.setText(formatSourceableValue(event.population));
         cboEventHpg.setSelectedItem(formatSourceableHpg(event.hpg));
-        cboEventHiringHall.setSelectedItem((event.hiringHall == null) ? null : event.hiringHall.getValue());
+        cboEventHiringHall.setSelectedItem(new HiringHallChoice(
+              (event.hiringHall == null) ? null : event.hiringHall.getValue()));
         txtEventSocioIndustrial.setText(formatSourceableValue(event.socioIndustrial));
         txtEventSource.setText(firstSource(event));
         txtEventVersion.setText(firstVersion(event));
@@ -1416,7 +1441,7 @@ public class PlanetarySystemEditorDialog extends AbstractMHQDialogBasic {
         txtEventFactions.setText("");
         txtEventPopulation.setText("");
         cboEventHpg.setSelectedItem("");
-        cboEventHiringHall.setSelectedItem(null);
+        cboEventHiringHall.setSelectedItem(HiringHallChoice.UNCHANGED);
         txtEventSocioIndustrial.setText("");
         txtEventSource.setText(defaultEditorSource());
         txtEventVersion.setText("");
