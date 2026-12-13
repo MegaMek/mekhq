@@ -69,7 +69,7 @@ import mekhq.campaign.universe.factionStanding.FactionStandingUtilities;
 public abstract class AbstractContractDeterminationPay {
     public final static int DEFAULT_TRANSPORT_COST_MULTIPLIER = 50; // Draconis Reach first printing pg 26
     public final static int HIRING_HALL_RETURN_MULTIPLIER = 2; // Draconis Reach first printing pg 26
-    private static final double MAXIMUM_PAID_TRAVEL_SHARE_OF_CONTRACT = 1.0 / 3; // Draconis Reach first printing pg 27
+    static final double MAXIMUM_PAID_TRAVEL_SHARE_OF_CONTRACT = 1.0 / 3; // Draconis Reach first printing pg 27
 
     /**
      * The deniability premium a false flag operation pays on its retainer and combat bonus, over the going rate for the

@@ -59,7 +59,7 @@ class ChaosContractDeterminationLocationTest {
     void whenThePlayerAttacksTheEmployerIsTheAttacker() {
         ILocation location = mock(ILocation.class);
         RandomFactionGenerator generator = mock(RandomFactionGenerator.class);
-        when(generator.getMissionTarget(eq(EMPLOYER), eq(ENEMY), any(), any())).thenReturn("attacker-target");
+        when(generator.getMissionTarget(eq(EMPLOYER), eq(ENEMY), any(), any(), any())).thenReturn("attacker-target");
 
         try (MockedStatic<RandomFactionGenerator> rfg = mockStatic(RandomFactionGenerator.class)) {
             rfg.when(RandomFactionGenerator::getInstance).thenReturn(generator);
@@ -75,7 +75,7 @@ class ChaosContractDeterminationLocationTest {
     void whenThePlayerDefendsTheEnemyIsTheAttacker() {
         ILocation location = mock(ILocation.class);
         RandomFactionGenerator generator = mock(RandomFactionGenerator.class);
-        when(generator.getMissionTarget(eq(ENEMY), eq(EMPLOYER), any(), any())).thenReturn("defender-target");
+        when(generator.getMissionTarget(eq(ENEMY), eq(EMPLOYER), any(), any(), any())).thenReturn("defender-target");
 
         try (MockedStatic<RandomFactionGenerator> rfg = mockStatic(RandomFactionGenerator.class)) {
             rfg.when(RandomFactionGenerator::getInstance).thenReturn(generator);
@@ -85,5 +85,23 @@ class ChaosContractDeterminationLocationTest {
 
             assertEquals("defender-target", target, "with the player defending, the enemy is the attacker faction");
         }
+    }
+
+    @Test
+    void targetsWithinTheDistanceTravelPayCoversAreAllEquallyLikely() {
+        // A 3-month contract covers a month of travel: four 30 LY jumps
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(120, 3));
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(0, 3));
+    }
+
+    @Test
+    void targetsBeyondTheDistanceTravelPayCoversHalveEveryTwoJumps() {
+        assertEquals(0.5, ChaosContractDeterminationLocation.getTravelDistanceWeight(180, 3), 1e-9);
+        assertEquals(0.25, ChaosContractDeterminationLocation.getTravelDistanceWeight(240, 3), 1e-9);
+    }
+
+    @Test
+    void longerContractsReachFurther() {
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(240, 6));
     }
 }
