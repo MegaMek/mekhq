@@ -1673,8 +1673,9 @@ public class ContractNegotiationDialog extends JDialog {
             return contract.getTransportPayment();
         }
         if (transportPayBeforeTerms == null) {
-            transportPayBeforeTerms = AbstractContractDeterminationPay.getTransportPayBeforeTerms(campaign,
-                  campaign.getLocalDate(), contract, currentLocation);
+            transportPayBeforeTerms = AbstractContractDeterminationPay.forCampaign(campaign)
+                                            .getTransportPayBeforeTerms(campaign, campaign.getLocalDate(), contract,
+                                                  currentLocation);
         }
         return withTerms(contract.getContractTerms().withTransport(ChaosContractStepsTable.fromStepValue(stepValue)),
               () -> transportPayBeforeTerms.multipliedBy(contract.getTransportMultiplier()).round());

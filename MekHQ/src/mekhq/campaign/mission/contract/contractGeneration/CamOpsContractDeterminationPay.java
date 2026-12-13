@@ -54,8 +54,8 @@ import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
  *     negotiation terms still matter under CamOps.</li>
  *     <li><b>Combat pay</b> &mdash; zero; CamOps folds combat compensation into the monthly retainer rather than a
  *     separate battle bonus.</li>
- *     <li><b>Transport pay</b> &mdash; inherited from {@link AbstractContractDeterminationPay} (scale, transport terms,
- *     and the journey to the target), which already applies the negotiated transport multiplier.</li>
+ *     <li><b>Transport pay</b> &mdash; inherited from {@link AbstractContractDeterminationPay} (the jumps to the target
+ *     and the CamOps base value while travelling), which already applies the negotiated transport multiplier.</li>
  * </ul>
  *
  * @see AbstractContractDeterminationPay
@@ -68,8 +68,13 @@ public class CamOpsContractDeterminationPay extends AbstractContractDeterminatio
      */
     @Override
     public @Nonnull Money getMonthlyPay(Campaign campaign, AbstractContract contract) {
-        Money base = campaign.getAccountant().getContractBase();
-        return base.multipliedBy(contract.getBasePayMultiplier());
+        return getFullRateMonthlyPay(campaign, contract).multipliedBy(contract.getBasePayMultiplier());
+    }
+
+    /** The CamOps contract-base force value, before the contract's base-pay multiplier. */
+    @Override
+    public @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract) {
+        return campaign.getAccountant().getContractBase();
     }
 
     /** CamOps folds combat compensation into the monthly retainer, so there is no separate combat bonus. */
