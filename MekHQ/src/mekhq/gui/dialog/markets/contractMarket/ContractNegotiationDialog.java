@@ -141,6 +141,8 @@ public class ContractNegotiationDialog extends JDialog {
     private final transient AbstractLocation currentLocation;
     /** Whether the contract needs no jumps to reach, so there is no transport to pay for or negotiate. */
     private final boolean isWithoutTravel;
+    /** Whether the campaign does not pay for transport, so the employer has none to cover or negotiate. */
+    private final boolean isTransportUnpaid;
     private transient NonNegotiableTermsData nonNegotiableTerms;
 
     private final int scale;
@@ -239,6 +241,7 @@ public class ContractNegotiationDialog extends JDialog {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         this.currentLocation = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
         this.isWithoutTravel = ContractUtilities.isWithoutJumpsToTarget(campaign, contract, currentLocation);
+        this.isTransportUnpaid = !campaignOptions.get(CampaignOption.PAY_FOR_TRANSPORT);
 
         this.scale = max(1, contract.getScale());
         if (contract.getPlayerNegotiator() == null) {
@@ -1042,13 +1045,14 @@ public class ContractNegotiationDialog extends JDialog {
      * transport on a self-directed (non-covert) raid (a secretly-bankrolled covert raid leaves those to its hidden
      * sponsor). A contract fought with simulated damage (such as Cadre Duty) also fixes salvage, as its battles leave
      * nothing behind to salvage. A contract that needs no jumps to reach (such as one on the world the force already
-     * stands on) fixes transport, as there is no journey to pay for.
+     * stands on) fixes transport, as there is no journey to pay for, and so does a campaign that does not pay for
+     * transport.
      */
     private boolean isPermanentlyLocked(Clause clause) {
         if (clause == Clause.SALVAGE && contract.usesSpecialRule(SIMULATED_DAMAGE)) {
             return true;
         }
-        if (clause == Clause.TRANSPORT && isWithoutTravel) {
+        if (clause == Clause.TRANSPORT && (isWithoutTravel || isTransportUnpaid)) {
             return true;
         }
         if (!isPirateContract()) {
@@ -1607,8 +1611,8 @@ public class ContractNegotiationDialog extends JDialog {
         JPanel impact = Hud.section(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.section.impact.money"));
         Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.pay"),
               offerToProposed(offeredMonthly, proposedMonthly), null, null, false);
-        // Without a jump to make there is no transport pay to negotiate, so the row would only ever read zero.
-        if (!isWithoutTravel) {
+        // Without a journey to pay for there is no transport pay to negotiate, so the row would only ever read zero.
+        if (!isWithoutTravel && !isTransportUnpaid) {
             Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.transport"),
                   offerToProposed(offeredTransport, proposedTransport), null, null, false);
         }
@@ -1923,9 +1927,12 @@ public class ContractNegotiationDialog extends JDialog {
                       BorderFactory.createLineBorder(fixed ? BORDER : AMBER, scaleForGUI(1)),
                       BorderFactory.createEmptyBorder(scaleForGUI(4), scaleForGUI(7), scaleForGUI(4),
                             scaleForGUI(7))));
-                String fixedTooltipKey = (clause == Clause.TRANSPORT && isWithoutTravel)
-                                               ? "negotiate.contractMarket.locked.noTravel.tooltip"
-                                               : "negotiate.contractMarket.locked.permanent.tooltip";
+                String fixedTooltipKey = "negotiate.contractMarket.locked.permanent.tooltip";
+                if (clause == Clause.TRANSPORT && isTransportUnpaid) {
+                    fixedTooltipKey = "negotiate.contractMarket.locked.transportUnpaid.tooltip";
+                } else if (clause == Clause.TRANSPORT && isWithoutTravel) {
+                    fixedTooltipKey = "negotiate.contractMarket.locked.noTravel.tooltip";
+                }
                 lockBadge.setToolTipText(fixed ? Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, fixedTooltipKey)) : null);
                 controls.add(lockBadge);
             } else {

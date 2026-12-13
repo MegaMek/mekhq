@@ -200,7 +200,7 @@ public abstract class AbstractContractDeterminationPay {
     /**
      * The cost of the trip to the contract that the employer covers, before the contract's transport terms are applied.
      * It is what the force will pay for the jumps there (see {@link TransportCostCalculations}), so a force that
-     * carries itself is paid nothing. When the Hiring Hall caps the job's Scale, the employer only covers the share of
+     * carries itself is paid nothing, and so is a campaign that does not pay for transport. When the Hiring Hall caps the job's Scale, the employer only covers the share of
      * the force the job needs (see {@link ChaosContractDeterminationPay#getJobShare}), and when the force sets out from
      * a Hiring Hall with two-way pay enabled, the employer also covers the trip back.
      *
@@ -213,6 +213,10 @@ public abstract class AbstractContractDeterminationPay {
      */
     public static @Nonnull Money getTransportPayBeforeTerms(Campaign campaign, LocalDate currentDate,
           AbstractContract contract, AbstractLocation currentLocation) {
+        if (!campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
+            return Money.zero();
+        }
+
         JumpPath jumpPath = ContractUtilities.getJumpPath(campaign, contract, currentLocation);
         int jumpCount = (jumpPath == null) ? 0 : jumpPath.getJumps();
         if (jumpCount == 0) {

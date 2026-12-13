@@ -250,7 +250,13 @@ class AbstractContractDeterminationPayTest {
      */
     private static Money transportPay(int jumps, double transportMultiplier, boolean atHiringHall, boolean twoWayPay,
           boolean carriesItself) {
+        return transportPay(jumps, transportMultiplier, atHiringHall, twoWayPay, carriesItself, true);
+    }
+
+    private static Money transportPay(int jumps, double transportMultiplier, boolean atHiringHall, boolean twoWayPay,
+          boolean carriesItself, boolean payForTransport) {
         CampaignOptions options = mock(CampaignOptions.class);
+        when(options.get(CampaignOption.PAY_FOR_TRANSPORT)).thenReturn(payForTransport);
         when(options.get(CampaignOption.IS_USE_TWO_WAY_PAY)).thenReturn(twoWayPay);
         when(options.get(CampaignOption.CAP_CONTRACT_SCALE_BY_HIRING_HALL)).thenReturn(false);
         TransportCostCalculations transportCalculations = mock(TransportCostCalculations.class);
@@ -290,6 +296,11 @@ class AbstractContractDeterminationPayTest {
     @Test
     void transportPayIsTheCostOfTheJumps() {
         assertEquals(Money.of(2_000), transportPay(2, 1.0, false, false, false));
+    }
+
+    @Test
+    void transportPayIsZeroWhenTheCampaignDoesNotPayForTransport() {
+        assertEquals(Money.zero(), transportPay(2, 1.0, true, true, false, false));
     }
 
     @Test
