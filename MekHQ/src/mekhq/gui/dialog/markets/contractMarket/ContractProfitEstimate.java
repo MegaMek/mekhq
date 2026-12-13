@@ -32,14 +32,11 @@
  */
 package mekhq.gui.dialog.markets.contractMarket;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.campaignOptions.CampaignOption;
-import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCombatBonusProjection;
 import mekhq.campaign.finances.Accountant;
 import mekhq.campaign.finances.ContractExpenseProjection;
@@ -63,10 +60,12 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * pays their monthly expenses while jumping to the target system but earns no monthly contract pay during that time, so
  * those months are pure cost.</p>
  *
- * <p>Expenses follow the way they are actually charged. Salaries, overhead, Hot Spots upkeep, and peacetime operating
- * costs are charged each month wherever the force is. Food is charged throughout, but housing only once the force is on
- * the target planet. Maintenance is projected per unit for each leg: off contract and travelling during the transit,
- * then on contract on the planet, where a combat contract maintains more often but at its own cost multiplier.</p>
+ * <p>Expenses follow the way they are actually charged. Salaries, overhead, and Hot Spots upkeep are charged each month
+ * wherever the force is. Food is charged throughout, but housing only once the force is on the target planet.
+ * Peacetime operating costs are left out: they are only charged while the force is at peace (see
+ * {@link Accountant#isForceAtPeace()}), never while travelling or under contract. Maintenance is projected per unit
+ * for each leg: off contract and travelling during the transit, then on contract on the planet, where a combat
+ * contract maintains more often but at its own cost multiplier.</p>
  *
  * <p>When the campaign pays for transport, the jumps to the target are costed as the map charges them (see
  * {@link TransportCostCalculations}). If the employer also pays for the trip back, so is the trip back.</p>
@@ -78,8 +77,8 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  *
  * <p>When the player has chosen to mothball units on departure, the units contract automation will mothball (see
  * {@link ContractAutomation#getAutomatedMothballCandidates}) cost nothing on the way out: they leave the TO&amp;E, so
- * add no Hot Spots upkeep or peacetime operating costs, and need no maintenance until they are activated on arrival.
- * Their crews are still paid and fed.</p>
+ * add no Hot Spots upkeep, and need no maintenance until they are activated on arrival. Their crews are still paid
+ * and fed.</p>
  *
  * <p>The estimated net is deliberately conservative: it counts only guaranteed pay and straight support, and excludes
  * repairs and battlefield losses (which depend on how the fighting goes). Combat pay is given separately, as the most
@@ -95,9 +94,6 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * @param maintenance        the unit maintenance part of {@code operatingCosts}
  * @param overhead           the overhead part of {@code operatingCosts}
  * @param hotSpotsUpkeep     the Hot Spots upkeep part of {@code operatingCosts}
- * @param spareParts         the peacetime spare parts part of {@code operatingCosts}
- * @param trainingMunitions  the peacetime training munitions part of {@code operatingCosts}
- * @param fuel               the peacetime fuel part of {@code operatingCosts}
  * @param foodAndHousing     the food and housing part of {@code operatingCosts}
  * @param transport          the jump cost part of {@code operatingCosts}
  * @param straightSupport    the straight support paid back on overhead and food and housing over the contract term
@@ -108,8 +104,8 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * @since 0.51.01
  */
 public record ContractProfitEstimate(int transitDays, int contractMonths, Money guaranteedIncome, Money operatingCosts,
-      Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep, Money spareParts,
-      Money trainingMunitions, Money fuel, Money foodAndHousing, Money transport, Money straightSupport,
+      Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep,
+      Money foodAndHousing, Money transport, Money straightSupport,
       StratConCombatBonusProjection combatBonus, Money potentialCombatPay) {
     /**
      * The {@link #transitDays} of an offer whose target no jump path reaches. Its trip out cannot be costed, so the
@@ -164,41 +160,11 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
         Money hotSpotsUpkeep = getHotSpotsUpkeep(accountant, months, transitMonths, mothballedForTransit);
         Money foodAndHousing = getFoodAndHousing(campaign, contract, months, transitMonths);
         Money maintenance = getMaintenance(campaign, contract, months, costedTransitDays, mothballedForTransit);
-        Money spareParts = Money.zero();
-        Money trainingMunitions = Money.zero();
-        Money fuel = Money.zero();
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        if (campaignOptions.isChargingPeacetimeCost()) {
-            Collection<Unit> units = accountant.getUnitsInFormations();
-            List<Unit> transitUnits = new ArrayList<>(units);
-            transitUnits.removeAll(mothballedForTransit);
-            if (campaignOptions.isChargingPeacetimeSpareParts()) {
-                spareParts = Accountant.getSparePartsTotal(units).multipliedBy(months)
-                                   .plus(Accountant.getSparePartsTotal(transitUnits).multipliedBy(transitMonths));
-            }
-            if (campaignOptions.isChargingPeacetimeTrainingMunitions()) {
-                trainingMunitions = Accountant.getAmmoTotal(units).multipliedBy(months)
-                                          .plus(Accountant.getAmmoTotal(transitUnits).multipliedBy(transitMonths));
-            }
-            if (campaignOptions.isChargingPeacetimeFuel()) {
-                // Every active fusion engine in the hangar adds to the hydrogen pool, not only those in the TO&E
-                Collection<Unit> hydrogenProducers = campaign.getPlayerForce().getHangar().getUnits();
-                List<Unit> transitHydrogenProducers = new ArrayList<>(hydrogenProducers);
-                transitHydrogenProducers.removeAll(mothballedForTransit);
-                fuel = Accountant.getFuelTotal(hydrogenProducers, units).multipliedBy(months)
-                             .plus(Accountant.getFuelTotal(transitHydrogenProducers, transitUnits)
-                                         .multipliedBy(transitMonths));
-            }
-        }
-
         Money transport = getTransport(campaign, path, detachment);
 
         Money operatingCosts = salaries.plus(maintenance)
                                      .plus(overhead)
                                      .plus(hotSpotsUpkeep)
-                                     .plus(spareParts)
-                                     .plus(trainingMunitions)
-                                     .plus(fuel)
                                      .plus(foodAndHousing)
                                      .plus(transport);
         Money straightSupport = getStraightSupport(campaign, contract, monthlyOverhead, months);
@@ -218,9 +184,6 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
               maintenance,
               overhead,
               hotSpotsUpkeep,
-              spareParts,
-              trainingMunitions,
-              fuel,
               foodAndHousing,
               transport,
               straightSupport,

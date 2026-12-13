@@ -400,9 +400,10 @@ public class Finances {
 
         // Handle peacetime operating expenses, payroll, and loan payments
         if (isNewMonth) {
-            boolean isChargingSpareParts = campaignOptions.isChargingPeacetimeSpareParts();
-            boolean isChargingTrainingMunitions = campaignOptions.isChargingPeacetimeTrainingMunitions();
-            boolean isChargingFuel = campaignOptions.isChargingPeacetimeFuel();
+            boolean isChargingPeacetimeCost = campaignOptions.isChargingPeacetimeCost() && accountant.isForceAtPeace();
+            boolean isChargingSpareParts = isChargingPeacetimeCost && campaignOptions.isChargingPeacetimeSpareParts();
+            boolean isChargingTrainingMunitions = isChargingPeacetimeCost && campaignOptions.isChargingPeacetimeTrainingMunitions();
+            boolean isChargingFuel = isChargingPeacetimeCost && campaignOptions.isChargingPeacetimeFuel();
             if (isChargingSpareParts || isChargingTrainingMunitions || isChargingFuel) {
                 if (!campaignOptions.get(CampaignOption.SHOW_PEACETIME_COST)) {
                     // Do not include salaries as that will be tracked below

@@ -483,9 +483,6 @@ public class ContractDossierPanel extends JPanel {
         // costs as a whole, which already include the other three.
         Money otherCosts = estimate.overhead()
                                  .plus(estimate.hotSpotsUpkeep())
-                                 .plus(estimate.spareParts())
-                                 .plus(estimate.trainingMunitions())
-                                 .plus(estimate.fuel())
                                  .plus(estimate.transport());
         MarketHud.SegmentBar costBar = new MarketHud.SegmentBar(
               List.of(amount(estimate.salaries()), amount(estimate.maintenance()), amount(otherCosts),
@@ -525,9 +522,6 @@ public class ContractDossierPanel extends JPanel {
         addExpenseLine(lines, "maintenance", estimate.maintenance());
         addExpenseLine(lines, "overhead", estimate.overhead());
         addExpenseLine(lines, "hotSpotsUpkeep", estimate.hotSpotsUpkeep());
-        addExpenseLine(lines, "spareParts", estimate.spareParts());
-        addExpenseLine(lines, "trainingMunitions", estimate.trainingMunitions());
-        addExpenseLine(lines, "fuel", estimate.fuel());
         addExpenseLine(lines, "foodAndHousing", estimate.foodAndHousing());
         addExpenseLine(lines, "transport", estimate.transport());
 
