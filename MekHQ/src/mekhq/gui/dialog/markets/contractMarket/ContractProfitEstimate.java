@@ -68,7 +68,11 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * contract maintains more often but at its own cost multiplier.</p>
  *
  * <p>When the campaign pays for transport, the jumps to the target are costed as the map charges them (see
- * {@link TransportCostCalculations}). If the employer also pays for the trip back, so is the trip back.</p>
+ * {@link TransportCostCalculations}), with the units mothballed for the journey carried as cargo.</p>
+ *
+ * <p>When the employer also pays for the trip back, its transport pay covers the return, so the trip back is costed
+ * too: its jumps, and the force's expenses while it travels, with the whole force active. It also counts as time
+ * away.</p>
  *
  * <p>Straight support pays back its share of overhead and food and housing, but only for the contract term: the
  * contract is not active during the trip out. That share is capped at the whole charge. It does not cover maintenance
@@ -86,9 +90,11 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  *
  * @param transitDays        one-way travel time to the target system, in days, or {@link #NO_ROUTE} when no jump path
  *                           reaches it
+ * @param returnTransitDays  the travel time back that is costed, in days: the same as the trip out when the employer
+ *                           pays for the return, otherwise {@code 0}
  * @param contractMonths     the contract term, in months
  * @param guaranteedIncome   monthly pay across the contract term plus the transport payment
- * @param operatingCosts     the total expenses across the contract term and the transit out
+ * @param operatingCosts     the total expenses across the contract term and the transit
  * @param estimatedNet       {@code guaranteedIncome} plus {@code straightSupport}, minus {@code operatingCosts}
  * @param salaries           the payroll part of {@code operatingCosts}
  * @param maintenance        the unit maintenance part of {@code operatingCosts}
@@ -103,7 +109,8 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * @author Illiani
  * @since 0.51.01
  */
-public record ContractProfitEstimate(int transitDays, int contractMonths, Money guaranteedIncome, Money operatingCosts,
+public record ContractProfitEstimate(int transitDays, int returnTransitDays, int contractMonths,
+      Money guaranteedIncome, Money operatingCosts,
       Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep,
       Money foodAndHousing, Money transport, Money straightSupport,
       StratConCombatBonusProjection combatBonus, Money potentialCombatPay) {
@@ -139,12 +146,20 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
               false,
               factionStandings);
         int costedTransitDays = Math.max(0, transitDays);
+        // The employer only pays for the trip back when it pays for transport at all, so only then is it costed
+        boolean isReturnPaid = (transitDays != NO_ROUTE) && (path.getJumps() > 0)
+                                     && campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)
+                                     && AbstractContractDeterminationPay.isTwoWayTransportPay(campaign,
+              campaign.getLocalDate(),
+              detachment.getCurrentLocation());
+        int returnTransitDays = isReturnPaid ? costedTransitDays : 0;
 
         int months = contract.getLengthInMonths();
         Money guaranteedIncome = contract.getTotalMonthlyPay().plus(contract.getTransportPayment());
 
         double transitMonths = costedTransitDays / ContractExpenseProjection.DAYS_PER_MONTH;
-        double engagementMonths = months + transitMonths;
+        double returnTransitMonths = returnTransitDays / ContractExpenseProjection.DAYS_PER_MONTH;
+        double engagementMonths = months + transitMonths + returnTransitMonths;
 
         // Contract automation only mothballs when there is a journey ahead. The units are activated on arrival, so the
         // contract term is costed with the whole force.
@@ -157,10 +172,14 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
         Money salaries = getMonthlySalaries(campaign, accountant).multipliedBy(engagementMonths);
         Money monthlyOverhead = accountant.getOverheadExpenses();
         Money overhead = monthlyOverhead.multipliedBy(engagementMonths);
-        Money hotSpotsUpkeep = getHotSpotsUpkeep(accountant, months, transitMonths, mothballedForTransit);
-        Money foodAndHousing = getFoodAndHousing(campaign, contract, months, transitMonths);
-        Money maintenance = getMaintenance(campaign, contract, months, costedTransitDays, mothballedForTransit);
-        Money transport = getTransport(campaign, path, detachment);
+        Money hotSpotsUpkeep = getHotSpotsUpkeep(accountant, months, transitMonths, mothballedForTransit)
+                                     .plus(accountant.getHotSpotsUpkeepCosts().multipliedBy(returnTransitMonths));
+        Money foodAndHousing = getFoodAndHousing(campaign, contract, months, transitMonths + returnTransitMonths);
+        Money maintenance = getMaintenance(campaign, contract, months, costedTransitDays, mothballedForTransit)
+                                  .plus(ContractExpenseProjection.getTransitMaintenance(campaign,
+                                        returnTransitDays,
+                                        List.of()));
+        Money transport = getTransport(campaign, path, mothballedForTransit, isReturnPaid);
 
         Money operatingCosts = salaries.plus(maintenance)
                                      .plus(overhead)
@@ -176,6 +195,7 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
                                          .multipliedBy(combatBonus.bonusCount());
 
         return new ContractProfitEstimate(transitDays,
+              returnTransitDays,
               months,
               guaranteedIncome,
               operatingCosts,
@@ -193,18 +213,21 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
 
     /**
      * The cost of the jumps to the target, as the map charges them, or nothing when the campaign doesn't pay for
-     * transport. When the employer pays for the trip back too, the trip back is costed as well.
+     * transport. The units mothballed for the journey out travel as cargo. When the employer pays for the trip back
+     * too, the trip back is costed as well, with the whole force active.
      */
-    private static Money getTransport(Campaign campaign, JumpPath path, Detachment detachment) {
+    private static Money getTransport(Campaign campaign, JumpPath path, List<Unit> mothballedForTransit,
+          boolean isReturnPaid) {
         if ((path == null) || !campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
             return Money.zero();
         }
 
         Money transport = campaign.getTransportCostCalculation()
+                                .withUnitsMothballed(mothballedForTransit)
                                 .calculateJourneyCost(campaign.getCampaignOptions(), path);
-        if (AbstractContractDeterminationPay.isTwoWayTransportPay(campaign, campaign.getLocalDate(),
-              detachment.getCurrentLocation())) {
-            transport = transport.multipliedBy(AbstractContractDeterminationPay.HIRING_HALL_RETURN_MULTIPLIER);
+        if (isReturnPaid) {
+            transport = transport.plus(campaign.getTransportCostCalculation()
+                                             .calculateJourneyCost(campaign.getCampaignOptions(), path));
         }
         return transport;
     }
@@ -220,13 +243,22 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
     }
 
     /**
-     * @return how long the force is away earning nothing else: the contract term plus the unpaid trip out, in months
+     * @return how long the force is away earning nothing else: the contract term plus the unpaid trip out, and the
+     *       trip back when the employer pays for it, in months
      *
      * @author Illiani
      * @since 0.51.01
      */
     public double getEngagementMonths() {
-        return contractMonths + (Math.max(0, transitDays) / ContractExpenseProjection.DAYS_PER_MONTH);
+        return contractMonths + (getCostedTransitDays() / ContractExpenseProjection.DAYS_PER_MONTH);
+    }
+
+    /**
+     * @return the travel time the estimate costs, in days: the trip out, plus the trip back when the employer pays for
+     *       it
+     */
+    public int getCostedTransitDays() {
+        return Math.max(0, transitDays) + returnTransitDays;
     }
 
     /**

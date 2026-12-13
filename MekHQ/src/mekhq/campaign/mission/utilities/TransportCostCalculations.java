@@ -48,6 +48,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.codeUtilities.MathUtility;
@@ -179,6 +180,7 @@ public class TransportCostCalculations {
     private final Collection<Part> travelingSpareParts;
     /** When set, the force's own bays, cargo holds, berths and docking collars are ignored, as if it owned none. */
     private final boolean ignoreOwnedTransport;
+    private Set<Unit> unitsToMothball = Set.of();
 
     private double additionalCargoSpaceRequired;
     private double spareBayCargoCapacity;
@@ -500,6 +502,23 @@ public class TransportCostCalculations {
     }
 
     /**
+     * Prices the journey as if these units were already mothballed, for a projection made before they are: they travel
+     * as cargo rather than in bays. Call it before anything is calculated.
+     *
+     * @param units the traveling units that will be mothballed before departure
+     *
+     * @return these calculations, for chaining
+     */
+    public TransportCostCalculations withUnitsMothballed(final Collection<Unit> units) {
+        unitsToMothball = Set.copyOf(units);
+        return this;
+    }
+
+    private boolean isMothballed(final Unit unit) {
+        return unit.isMothballed() || unitsToMothball.contains(unit);
+    }
+
+    /**
      * Calculates the cargo tonnage provided by unit bays that are not needed to carry the supplied units. Each unused
      * bay contributes the maximum tonnage of the unit it could have held.
      *
@@ -574,7 +593,7 @@ public class TransportCostCalculations {
         if (transportNeed == null) {
             calculateRequirements();
             TransportCostCalculations withoutOwnedTransport = new TransportCostCalculations(travelingUnits,
-                  travelingSpareParts, travelingPersonnel, true);
+                  travelingSpareParts, travelingPersonnel, true).withUnitsMothballed(unitsToMothball);
             withoutOwnedTransport.calculateRequirements();
 
             double fullHireCost = withoutOwnedTransport.dailyHireCost.getAmount().doubleValue();
@@ -713,6 +732,7 @@ public class TransportCostCalculations {
 
         double totalCargoUsage = CargoStatistics.getCargoTonnage(travelingUnits, travelingSpareParts, false, false);
         totalCargoUsage += CargoStatistics.getCargoTonnage(travelingUnits, travelingSpareParts, false, true);
+        totalCargoUsage += getProjectedMothballedTonnage();
 
         additionalCargoSpaceRequired = max(0, totalCargoUsage - totalCargoCapacity);
         cargoBayCost = round(additionalCargoSpaceRequired * CARGO_PER_TON_COST);
@@ -722,6 +742,18 @@ public class TransportCostCalculations {
         additionalDropShipsRequired += requiredCargoDropShips;
 
         dailyHireCost = dailyHireCost.plus(cargoBayCost);
+    }
+
+    /** The tonnage of the units that are only projected to be mothballed, which travel as cargo once they are. */
+    private double getProjectedMothballedTonnage() {
+        double tonnage = 0;
+        for (Unit unit : unitsToMothball) {
+            Entity entity = unit.getEntity();
+            if (!unit.isMothballed() && unit.isPresent() && (entity != null) && travelingUnits.contains(unit)) {
+                tonnage += entity.getWeight();
+            }
+        }
+        return tonnage;
     }
 
     private double getTotalCargoCapacity() {
@@ -872,7 +904,7 @@ public class TransportCostCalculations {
     void countUnitsByType() {
         for (Unit unit : travelingUnits) {
             // Support carriers are an organisational wrapper; their occupants are counted as passengers instead
-            if (unit.isMothballed() || unit.isCarrier()) {
+            if (isMothballed(unit) || unit.isCarrier()) {
                 continue;
             }
 

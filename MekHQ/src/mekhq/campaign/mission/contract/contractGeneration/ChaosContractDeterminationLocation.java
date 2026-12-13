@@ -64,12 +64,13 @@ public class ChaosContractDeterminationLocation {
      * @param employerFactionCode the employer faction's short code
      * @param enemyFactionCode    the enemy faction's short code
      * @param currentLocation     the campaign's current location
+     * @param contractMonths      the contract's length in months, which sets how far its travel pay reaches
      *
      * @return the target system id, or {@code null} if no valid target could be found
      */
     public static @Nullable String determineContractLocation(ContractObjectiveType objectiveType,
           boolean isPlayerAttacker,
-          String employerFactionCode, String enemyFactionCode, ILocation currentLocation) {
+          String employerFactionCode, String enemyFactionCode, ILocation currentLocation, int contractMonths) {
         MissionLocationProfile missionLocationProfile = objectiveType.getMissionLocationProfile();
 
         RandomFactionGenerator randomFactionGenerator = RandomFactionGenerator.getInstance();
@@ -77,10 +78,8 @@ public class ChaosContractDeterminationLocation {
         String defenderFactionCode = !isPlayerAttacker ? employerFactionCode : enemyFactionCode;
 
         PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
-        ChaosObjectiveType chaosObjectiveType = objectiveType.getChaosObjectiveType();
         ToDoubleFunction<PlanetarySystem> distanceWeight = system -> 1.0;
-        if ((currentSystem != null) && (chaosObjectiveType != null)) {
-            int contractMonths = chaosObjectiveType.getMonthsLength();
+        if (currentSystem != null) {
             distanceWeight = system -> getTravelDistanceWeight(currentSystem.getDistanceTo(system), contractMonths);
         }
 

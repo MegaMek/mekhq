@@ -420,6 +420,34 @@ public class TransportCostCalculationsTest {
               "Expected " + expectedCapacity + " spare bay cargo capacity but was " + actualCapacity);
     }
 
+    /** A unit projected to be mothballed before departure travels as cargo, not in a bay. */
+    @Test
+    public void unitsProjectedToBeMothballedTravelAsCargo() {
+        Entity mek = mock(Entity.class);
+        when(mek.isMek()).thenReturn(true);
+        when(mek.getWeight()).thenReturn(50.0);
+        Unit unit = unitWithEntity(mek);
+        when(unit.isPresent()).thenReturn(true);
+
+        TransportCostCalculations unmothballed = calculationsWithUnits(List.of(unit));
+        TransportCostCalculations projected = calculationsWithUnits(List.of(unit)).withUnitsMothballed(List.of(unit));
+        try (MockedStatic<CargoStatistics> mockedCargo = mockStatic(CargoStatistics.class)) {
+            mockedCargo.when(() -> CargoStatistics.getTotalCargoCapacity(ArgumentMatchers.any())).thenReturn(0.0);
+            mockedCargo.when(() -> CargoStatistics.getCargoTonnage(anyCollection(), anyCollection(), eq(false),
+                  ArgumentMatchers.anyBoolean())).thenReturn(0.0);
+
+            for (TransportCostCalculations calculations : List.of(unmothballed, projected)) {
+                calculations.countUnitsByType();
+                calculations.calculateCargoRequirements();
+            }
+        }
+
+        assertEquals(1, unmothballed.getMekCount());
+        assertEquals(0.0, unmothballed.getAdditionalCargoSpaceRequired());
+        assertEquals(0, projected.getMekCount());
+        assertEquals(50.0, projected.getAdditionalCargoSpaceRequired());
+    }
+
     @Test
     public void calculateCargoRequirements_unusedBaysOffsetCargoShortfall() {
         TransportCostCalculations local = calculationsWithUnits(List.of(unitWithMekCapacity(2)));

@@ -477,7 +477,7 @@ public class ContractDossierPanel extends JPanel {
 
         String expensesBreakdown = buildExpensesBreakdown(estimate);
         Hud.addRow(money, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.expenses",
-                    contract.getLengthInMonths(), Math.max(0, estimate.transitDays())),
+                    contract.getLengthInMonths(), estimate.getCostedTransitDays()),
               costAmount(estimate.operatingCosts()), DANGER, expensesBreakdown, false);
         // The third segment is every cost besides payroll, maintenance and food, jumps included - not the operating
         // costs as a whole, which already include the other three.
