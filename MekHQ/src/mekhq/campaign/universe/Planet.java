@@ -1069,7 +1069,7 @@ public class Planet {
         @JsonProperty("pressure")
         private SourceableValue<Atmosphere> pressure;
         @JsonProperty("hiringHall")
-        private SourceableValue<HiringHallLevel> hiringHall;
+        public SourceableValue<HiringHallLevel> hiringHall;
         @JsonProperty("atmosphere")
         private SourceableValue<AtmosphericTaint> atmosphere;
         @JsonProperty("composition")
