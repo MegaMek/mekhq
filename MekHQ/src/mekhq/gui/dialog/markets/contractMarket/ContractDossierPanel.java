@@ -493,7 +493,8 @@ public class ContractDossierPanel extends JPanel {
 
         Money straightSupport = estimate.straightSupport();
         if (straightSupport.isPositive()) {
-            Hud.addRow(money, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport"),
+            Hud.addRow(money, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport",
+                        contract.getLengthInMonths()),
                   signedAmount(straightSupport), READY,
                   Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
                         "dossier.contractMarket.profit.straightSupport.tooltip")), false);

@@ -1618,7 +1618,7 @@ public class ContractNegotiationDialog extends JDialog {
         }
         Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.total"),
               totalPay.toAmountString(), null, totalPay.toAmountAndSymbolString(), false);
-        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport"),
+        Hud.addRow(impact, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport", months),
               offerToProposed(offeredSupport, proposedSupport), null,
               Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport.tooltip")),
               false);
