@@ -45,6 +45,7 @@ import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
@@ -59,6 +60,10 @@ class InterstellarMapPanelExportTest {
     private static final Color FACTION_COLOR = new Color(255, 0, 255);
     /** Above the render-layer cache budget, so the export paints its layers directly as the 8192 px export does. */
     private static final int EXPORT_SIZE = 4200;
+    private static final int NORTH_WEST = 0;
+    private static final int NORTH_EAST = 1;
+    private static final int SOUTH_WEST = 2;
+    private static final int SOUTH_EAST = 3;
 
     @Test
     void exportCentersEveryLayerOnTheEnlargedCanvas() throws Exception {
@@ -98,26 +103,40 @@ class InterstellarMapPanelExportTest {
                 Systems.setInstance(originalSystems);
             }
 
-            long[] quadrantCounts = new long[4];
-            double sumX = 0.0;
-            double sumY = 0.0;
-            long count = 0;
+            QuadrantPixels markers = new QuadrantPixels();
+            QuadrantPixels territory = new QuadrantPixels();
             for (int y = 0; y < image.getHeight(); y++) {
                 for (int x = 0; x < image.getWidth(); x++) {
-                    if (isFactionTinted(image.getRGB(x, y))) {
-                        quadrantCounts[((y < EXPORT_SIZE / 2) ? 0 : 2) + ((x < EXPORT_SIZE / 2) ? 0 : 1)]++;
-                        sumX += x;
-                        sumY += y;
-                        count++;
+                    int rgb = image.getRGB(x, y);
+                    if (isMarker(rgb)) {
+                        markers.add(x, y);
+                    } else if (isFactionTinted(rgb)) {
+                        territory.add(x, y);
                     }
                 }
             }
-            for (long quadrantCount : quadrantCounts) {
-                assertTrue(quadrantCount > 0, "every quadrant of the export must show its system and territory");
+
+            double center = EXPORT_SIZE / 2.0;
+            for (int quadrant = 0; quadrant < 4; quadrant++) {
+                assertTrue(markers.counts[quadrant] > 0, "every system marker must be drawn, none culled");
+                assertTrue(territory.counts[quadrant] > 0, "every system's territory must be drawn");
             }
-            assertEquals(EXPORT_SIZE / 2.0, sumX / count, 8.0);
-            assertEquals(EXPORT_SIZE / 2.0, sumY / count, 8.0);
+            // The systems are placed symmetrically around the view center, so their markers must mirror each other
+            // around the export's center; an offset projection breaks the symmetry.
+            assertEquals(center, (markers.centroidX(NORTH_WEST) + markers.centroidX(NORTH_EAST)) / 2.0, 2.0);
+            assertEquals(center, (markers.centroidX(SOUTH_WEST) + markers.centroidX(SOUTH_EAST)) / 2.0, 2.0);
+            assertEquals(center, (markers.centroidY(NORTH_WEST) + markers.centroidY(SOUTH_WEST)) / 2.0, 2.0);
+            assertEquals(center, (markers.centroidY(NORTH_EAST) + markers.centroidY(SOUTH_EAST)) / 2.0, 2.0);
+            assertEquals(center, territory.centroidX(), 8.0);
+            assertEquals(center, territory.centroidY(), 8.0);
         });
+    }
+
+    private static boolean isMarker(int rgb) {
+        int red = (rgb >> 16) & 0xFF;
+        int green = (rgb >> 8) & 0xFF;
+        int blue = rgb & 0xFF;
+        return (red > 150) && (blue > 150) && (green < 80);
     }
 
     private static boolean isFactionTinted(int rgb) {
@@ -127,6 +146,34 @@ class InterstellarMapPanelExportTest {
         return (red > green + 20) && (blue > green + 20);
     }
 
+    private static final class QuadrantPixels {
+        private final long[] counts = new long[4];
+        private final double[] sumsX = new double[4];
+        private final double[] sumsY = new double[4];
+
+        void add(int x, int y) {
+            int quadrant = ((y < EXPORT_SIZE / 2) ? NORTH_WEST : SOUTH_WEST) + ((x < EXPORT_SIZE / 2) ? 0 : 1);
+            counts[quadrant]++;
+            sumsX[quadrant] += x;
+            sumsY[quadrant] += y;
+        }
+
+        double centroidX(int quadrant) {
+            return sumsX[quadrant] / counts[quadrant];
+        }
+
+        double centroidY(int quadrant) {
+            return sumsY[quadrant] / counts[quadrant];
+        }
+
+        double centroidX() {
+            return Arrays.stream(sumsX).sum() / Arrays.stream(counts).sum();
+        }
+
+        double centroidY() {
+            return Arrays.stream(sumsY).sum() / Arrays.stream(counts).sum();
+        }
+    }
     private static PlanetarySystem systemAt(String id, double x, double y, Faction faction) {
         PlanetarySystem system = mock(PlanetarySystem.class);
         when(system.getId()).thenReturn(id);
