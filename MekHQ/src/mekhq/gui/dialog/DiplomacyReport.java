@@ -213,9 +213,9 @@ public class DiplomacyReport extends JDialog {
                 continue; // Avoid duplicates due to symmetry
             }
 
-            // We're filtering down here so that we can ensure the pair is still added to the 'seenPairs' Set
+            // Skip only this pair; the primary faction's remaining relationships may still be visible
             if (shouldHideFaction(primaryFaction, otherFaction)) {
-                return;
+                continue;
             }
 
             List<FactionHint> factionHints = innerEntry.getValue();
