@@ -38,6 +38,7 @@ import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.next
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.rawValue;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.restoreStep;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.sacrificeAllowed;
+import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.topDistinctStep;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.totalStepsSacrificed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -108,6 +109,17 @@ class NegotiationStepMathTest {
           "SUPPORT, 1, 2", "SUPPORT, 8, 9", "SUPPORT, 14, 15", "SUPPORT, 15, -1" })
     void nextHigherDifferentStepCrossesPlateaus(final Term term, final int fromStep, final int expected) {
         assertEquals(expected, nextHigherDifferentStep(term, fromStep));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+          "BASE_PAY, 17",        // no plateau at the top
+          "COMMAND_RIGHTS, 11",  // INDEPENDENT spans 11-17
+          "TRANSPORT, 9",        // 1.0 spans 9-17
+          "SALVAGE, 13",         // 1.0 spans 13-17
+          "SUPPORT, 15" })       // (1.0,1.0) spans 15-17
+    void topDistinctStepIsTheStartOfTheTopPlateau(final Term term, final int expected) {
+        assertEquals(expected, topDistinctStep(term));
     }
 
     @ParameterizedTest
