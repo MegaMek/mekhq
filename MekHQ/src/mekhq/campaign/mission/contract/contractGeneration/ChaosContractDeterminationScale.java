@@ -236,7 +236,7 @@ public class ChaosContractDeterminationScale {
      * @author Illiani
      * @since 0.51.01
      */
-    private static double convertBattleValueToExactScale(int battleValue, boolean convertSupportPointsToBattleValue) {
+    public static double convertBattleValueToExactScale(int battleValue, boolean convertSupportPointsToBattleValue) {
         double battleValuePerScale = BATTLE_VALUE_PER_SCALE;
         if (convertSupportPointsToBattleValue) {
             // Fold the battlefield-support-point allotment into the per-scale Battle Value by converting it to BV.

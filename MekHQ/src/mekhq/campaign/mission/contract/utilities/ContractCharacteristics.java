@@ -186,7 +186,7 @@ public final class ContractCharacteristics {
      * Applies the characteristics whose effect is baked into the contract's stored data at generation. Everything else
      * is a lifecycle characteristic and is left untouched here.
      */
-    private static void applyGenerationEffects(final AbstractContract contract, final Campaign campaign) {
+    static void applyGenerationEffects(final AbstractContract contract, final Campaign campaign) {
         for (final ContractCharacteristic characteristic : contract.getCharacteristics()) {
             switch (characteristic.getCategory()) {
                 case PAY -> applyPayMultiplier(contract, characteristic.getMagnitude());
@@ -214,6 +214,21 @@ public final class ContractCharacteristics {
         if (isIntensityChanged) {
             refreshCombatPayForIntensity(contract, campaign);
         }
+
+        if (contract.getCharacteristic(Category.LENGTH) != null) {
+            refreshTransportPayForLength(contract, campaign);
+        }
+    }
+
+    /**
+     * Transport pay was worked out before the length characteristic was rolled, and the travel pay inside it is
+     * capped by the contract's length. So it is worked out again for the new length.
+     *
+     * @param contract the contract whose length has changed
+     * @param campaign the campaign, for the force's location and the pay scheme
+     */
+    static void refreshTransportPayForLength(final AbstractContract contract, final Campaign campaign) {
+        contract.updateTransportPay(AbstractContractGeneration.determineTransportPay(campaign, contract));
     }
 
     /**

@@ -103,6 +103,7 @@ class FinancialReportHotSpotsUpkeepTest {
         when(accountant.getMonthlySpareParts()).thenReturn(SPARE_PARTS);
         when(accountant.getMonthlyAmmo()).thenReturn(AMMO);
         when(accountant.getMonthlyFuel()).thenReturn(FUEL);
+        when(accountant.isForceAtPeace()).thenReturn(true);
         when(campaign.getAccountant()).thenReturn(accountant);
     }
 
@@ -145,6 +146,19 @@ class FinancialReportHotSpotsUpkeepTest {
         assertEquals(SPARE_PARTS, report.getMonthlySparePartCosts());
         assertEquals(MONTHLY_MAINTENANCE.plus(SALARIES).plus(OVERHEAD).plus(SPARE_PARTS).plus(AMMO).plus(FUEL),
               report.getMonthlyExpenses());
+    }
+
+    @Test
+    void peacetimeCostsAreNotReportedWhenTheForceIsNotAtPeace() {
+        campaignOptions.set(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP, false);
+        when(accountant.isForceAtPeace()).thenReturn(false);
+
+        FinancialReport report = FinancialReport.calculate(campaign);
+
+        assertEquals(Money.zero(), report.getMonthlySparePartCosts());
+        assertEquals(Money.zero(), report.getMonthlyAmmoCosts());
+        assertEquals(Money.zero(), report.getMonthlyFuelCosts());
+        assertEquals(MONTHLY_MAINTENANCE.plus(SALARIES).plus(OVERHEAD), report.getMonthlyExpenses());
     }
 
     @Test

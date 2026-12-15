@@ -32,9 +32,7 @@
  */
 package mekhq.gui.view;
 
-import static java.lang.Math.ceil;
 import static megamek.client.ui.util.FontHandler.symbolIcon;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 
 import java.awt.Color;
 import java.awt.Component;
@@ -315,9 +313,8 @@ public class JumpPathViewPanel extends JScrollablePanel {
               formatDays(itineraryPlan.totalDays()));
 
         if (campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
-            TransportCostCalculations calculations = campaign.getTransportCostCalculation(EXP_REGULAR);
-            int duration = (int) ceil(itineraryPlan.totalDays());
-            Money journeyCost = calculations.calculateCostForEntireJourney(duration, path);
+            TransportCostCalculations calculations = campaign.getTransportCostCalculation();
+            Money journeyCost = calculations.calculateJourneyCost(campaign.getCampaignOptions(), path);
             addMetric(summary, metricIndex++, "metric.cost.text", journeyCost.toAmountAndSymbolString());
         }
         if (jumpFeeSummaryHandler != null) {

@@ -415,6 +415,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // the player about any that couldn't be
         for (Person person : campaign.getPlayerForce().getHumanResources().getPersonnel()) {
             person.reportUnresolvedLegacyNaturalAptitudes(campaign);
+            // The removed Transport Negotiator SPA was refunded as each person loaded
+            person.logLegacyTransportNegotiatorRefund(campaign);
         }
 
         // <51.01 compatibility handler: technicians from before the granular Tech/... skills existed carry only their

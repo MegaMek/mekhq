@@ -848,6 +848,7 @@ public class MekHQMenuBar extends JMenuBar {
 
                     // <51.01 compatibility handler: an older export may hold a Natural Aptitude SPA we couldn't convert
                     person.reportUnresolvedLegacyNaturalAptitudes(campaign);
+                    person.logLegacyTransportNegotiatorRefund(campaign);
                     importedPersonnel.add(person);
                 }
             }

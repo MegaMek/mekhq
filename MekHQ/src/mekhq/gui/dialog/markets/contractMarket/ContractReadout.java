@@ -226,7 +226,7 @@ public record ContractReadout(String employerLine, String title, String statusLi
         rows.add(new Row(getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.transport"),
               contract.getTransportPayment().toAmountString(), false));
         rows.add(new Row(getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.expenses",
-              contract.getLengthInMonths(), Math.max(0, estimate.transitDays())),
+              contract.getLengthInMonths(), estimate.getCostedTransitDays()),
               costAmount(estimate.operatingCosts()), false));
         rows.add(new Row(getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.net"),
               signedAmount(estimate.estimatedNet()), true));

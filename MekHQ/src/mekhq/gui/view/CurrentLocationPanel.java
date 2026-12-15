@@ -34,7 +34,6 @@
 package mekhq.gui.view;
 
 import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.PERSONNEL_MARKET_DISABLED;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 
 import java.awt.Color;
 import java.awt.Dimension;
@@ -408,8 +407,8 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
     /**
      * Generates jump cost summary line.
      *
-     * @return a formatted HTML string with remaining (or weekly average in case of traveling to a planet) jump cost,
-     *       information, or an empty string if not traveling
+     * @return a formatted HTML string with the cost of the remaining jumps (or the cost of one jump, when the force is
+     *       only travelling within the system), or an empty string if not traveling
      */
     public String getJumpCostInfo() {
         AbstractLocation location = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
@@ -417,15 +416,13 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
         if ((jumpPath == null) || jumpPath.isEmpty()) {
             return "";
         }
-        TransportCostCalculations calculation = campaign.getTransportCostCalculation(EXP_REGULAR);
-        if ((jumpPath.getJumps() > 0) || jumpPath.isInSystemTransfer()) {
-            int duration = (int) Math.ceil(jumpPath.getTotalTime(campaign.getLocalDate(), location.getTransitTime(),
-                  campaign.isUseCommandCircuit(), campaign.getJumpDriveProfile(location)));
-            Money jumpCost = calculation.calculateCostForEntireJourney(duration, jumpPath);
+        TransportCostCalculations calculation = campaign.getTransportCostCalculation();
+        if (jumpPath.getJumps() > 0) {
+            Money jumpCost = calculation.calculateJourneyCost(campaign.getCampaignOptions(), jumpPath);
             return getFormattedTextAt("info.jumpCost.remaining", jumpCost.toAmountString());
         } else {
-            Money jumpCost = calculation.calculateJumpCostForEntireJourney(7, 0);
-            return getFormattedTextAt("info.jumpCost.average", jumpCost.toAmountString());
+            Money jumpCost = calculation.getCostPerJump(campaign.getCampaignOptions());
+            return getFormattedTextAt("info.jumpCost.perJump", jumpCost.toAmountString());
         }
     }
 

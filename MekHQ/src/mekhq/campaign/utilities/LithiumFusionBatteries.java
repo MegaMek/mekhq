@@ -96,10 +96,7 @@ public class LithiumFusionBatteries {
             return false;
         }
 
-        // The transport calculations aren't idempotent, so only run them if nobody has yet
-        if (transportCalculations.getTotalCost() == null) {
-            transportCalculations.calculateJumpCostForEachDay();
-        }
+        transportCalculations.calculateRequirements();
         return transportCalculations.getJumpShipsRequired() <= 0;
     }
 
