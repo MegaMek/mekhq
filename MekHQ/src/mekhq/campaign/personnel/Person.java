@@ -189,6 +189,7 @@ import mekhq.campaign.randomEvents.personalities.PersonalityTraitType;
 import mekhq.campaign.randomEvents.personalities.Reasoning;
 import mekhq.campaign.randomEvents.personalities.Social;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
+import mekhq.campaign.storyArc.StoryPortrait;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.campaign.universe.Faction;
@@ -1250,10 +1251,18 @@ public class Person implements ILocatable {
         if (hasDefaultPortrait()) {
             return false;
         }
+        AbstractDirectory portraits = MHQStaticDirectoryManager.getPortraits();
+        if (portraits == null) {
+            return false;
+        }
         String category = portrait.hasDefaultCategory() ? "" : portrait.getCategory();
         String filename = portrait.getFilename();
-        return containsPortrait(MHQStaticDirectoryManager.getPortraits(), category, filename)
-                     || containsPortrait(MHQStaticDirectoryManager.getUserStoryPortraits(), category, filename);
+        if (containsPortrait(portraits, category, filename)) {
+            return true;
+        }
+        // Like the loaders, only story portraits also look in the user's story arc portraits
+        return (portrait instanceof StoryPortrait)
+                     && containsPortrait(MHQStaticDirectoryManager.getUserStoryPortraits(), category, filename);
     }
 
     private static boolean containsPortrait(@Nullable AbstractDirectory directory, String category,
