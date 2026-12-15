@@ -53,10 +53,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.Nullable;
 import megamek.codeUtilities.ObjectUtility;
+import megamek.common.util.weightedMaps.WeightedDoubleMap;
 import megamek.common.util.weightedMaps.WeightedIntMap;
 import megamek.logging.MMLogger;
 import mekhq.MHQConstants;
@@ -887,6 +889,24 @@ public class RandomFactionGenerator {
     @Nullable
     public String getMissionTarget(String attacker, String defender, ILocation location,
           MissionLocationProfile profile) {
+        return getMissionTarget(attacker, defender, location, profile, system -> 1.0);
+    }
+
+    /**
+     * As {@link #getMissionTarget(String, String, ILocation, MissionLocationProfile)}, with each candidate's chance
+     * further scaled by {@code distanceWeight}, so a caller can make far-off targets rarer.
+     *
+     * @param attacker       The faction key of the attacker
+     * @param defender       The faction key of the defender
+     * @param location       the location to center the search on
+     * @param profile        the location profile for the contract's type
+     * @param distanceWeight a positive multiplier on each candidate's weight
+     *
+     * @return The planetId of the chosen planet, or null if there are no target candidates
+     */
+    @Nullable
+    public String getMissionTarget(String attacker, String defender, ILocation location,
+          MissionLocationProfile profile, ToDoubleFunction<PlanetarySystem> distanceWeight) {
         Faction attackerFaction = Factions.getInstance().getFaction(attacker);
         Faction defenderFaction = Factions.getInstance().getFaction(defender);
         if (null == attackerFaction) {
@@ -901,10 +921,7 @@ public class RandomFactionGenerator {
         if (planetList.isEmpty()) {
             return null;
         }
-        if (profile.isPopulationWeighted()) {
-            return pickPopulationWeighted(planetList, profile).getId();
-        }
-        return ObjectUtility.getRandomItem(planetList).getId();
+        return pickWeighted(planetList, profile, distanceWeight).getId();
     }
 
     /**
@@ -922,20 +939,24 @@ public class RandomFactionGenerator {
     private static final int INDUSTRIAL_WEIGHT_MULTIPLIER = 2;
 
     /**
-     * Picks a candidate weighted by {@link #populationWeight}, plus {@link #industrialWeight} for
-     * {@linkplain MissionLocationProfile#isIndustriallyWeighted() industrially-weighted} profiles, so the most valuable
-     * world is favored without making it the only possible outcome.
+     * Picks a candidate weighted by {@code distanceWeight} and, for
+     * {@linkplain MissionLocationProfile#isPopulationWeighted() population-weighted} profiles, by
+     * {@link #missionTargetWeight}, so the most valuable or nearest world is favored without making it the only
+     * possible outcome.
      *
-     * @param candidates the candidate systems; must not be empty
-     * @param profile    the location profile driving this pick, used to decide whether industrial capacity counts
+     * @param candidates     the candidate systems; must not be empty
+     * @param profile        the location profile driving this pick
+     * @param distanceWeight a positive multiplier on each candidate's weight
      *
      * @return the chosen system
      */
-    private PlanetarySystem pickPopulationWeighted(List<PlanetarySystem> candidates, MissionLocationProfile profile) {
+    private PlanetarySystem pickWeighted(List<PlanetarySystem> candidates, MissionLocationProfile profile,
+          ToDoubleFunction<PlanetarySystem> distanceWeight) {
         LocalDate now = getCurrentDate();
-        WeightedIntMap<PlanetarySystem> weightedCandidates = new WeightedIntMap<>();
+        WeightedDoubleMap<PlanetarySystem> weightedCandidates = new WeightedDoubleMap<>();
         for (PlanetarySystem system : candidates) {
-            weightedCandidates.add(missionTargetWeight(system, now, profile), system);
+            double weight = profile.isPopulationWeighted() ? missionTargetWeight(system, now, profile) : 1.0;
+            weightedCandidates.add(weight * distanceWeight.applyAsDouble(system), system);
         }
         PlanetarySystem chosen = weightedCandidates.randomItem();
         return (chosen != null) ? chosen : ObjectUtility.getRandomItem(candidates);
@@ -944,7 +965,7 @@ public class RandomFactionGenerator {
     /**
      * Combines {@link #populationWeight} with {@link #industrialWeight} for
      * {@linkplain MissionLocationProfile#isIndustriallyWeighted() industrially-weighted} profiles, into the total
-     * weight {@link #pickPopulationWeighted} uses for a single candidate.
+     * weight {@link #pickWeighted} uses for a single candidate.
      *
      * @param system  the system to score
      * @param when    the date to check population, HPG, and USILR rating against

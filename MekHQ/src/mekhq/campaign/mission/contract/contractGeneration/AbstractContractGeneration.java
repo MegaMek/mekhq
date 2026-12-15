@@ -180,6 +180,10 @@ public abstract class AbstractContractGeneration {
         // rebels, a mercenary command, a corporation - still yields a sensible nearby belligerent)
         EnemyData enemyData = pickEnemy(campaign, currentDate, currentLocation, employerData, objectiveData, contract);
 
+        // The length is rolled before the location, because how far away a target may be depends on it
+        int monthsLength = chaosObjectiveType.calculateLength(
+              campaignOptions.get(CampaignOption.VARIABLE_CONTRACT_LENGTH));
+
         // Step 4: Location
         SystemsTargetData systemsTargetData = pickTargetLocation(currentLocation,
               currentDate,
@@ -188,7 +192,8 @@ public abstract class AbstractContractGeneration {
               enemyData,
               contract,
               isDefensiveObjective,
-              employerData.type().isCurrentSystemEmployer());
+              employerData.type().isCurrentSystemEmployer(),
+              monthsLength);
         if (systemsTargetData == null) {
             // No valid target planet means nowhere to situate the contract.
             return null;
@@ -209,16 +214,14 @@ public abstract class AbstractContractGeneration {
               contract,
               provingGround);
 
-        // Step 6: Length
-        boolean useVariableContractLength = campaignOptions.get(CampaignOption.VARIABLE_CONTRACT_LENGTH);
+        // Step 6: Schedule
         determineSchedule(campaign,
-              useVariableContractLength,
+              monthsLength,
               currentDate,
               currentLocation,
               factionStandings,
               overridingCommandCircuitRequirements,
               isGM,
-              chaosObjectiveType,
               contract);
 
         // Step 7: Initial Terms
@@ -729,16 +732,14 @@ public abstract class AbstractContractGeneration {
         contract.setNonNegotiableTermsData(locked.withLocked(Term.SALVAGE));
     }
 
-    private static void determineSchedule(Campaign campaign, boolean useVariableContractLength, LocalDate currentDate,
+    private static void determineSchedule(Campaign campaign, int monthsLength, LocalDate currentDate,
           AbstractLocation currentLocation, FactionStandings factionStandings,
-          boolean overridingCommandCircuitRequirements, boolean isGM, ChaosObjectiveType objectiveType,
-          ChaosContract contract) {
+          boolean overridingCommandCircuitRequirements, boolean isGM, ChaosContract contract) {
         // Contract schedule - the player journeys from their current location to the target world, arriving on the
         // start date (this also caches the jump path on the contract).
         LocalDate startDate = determineStartDate(campaign, currentDate, currentLocation, factionStandings,
               overridingCommandCircuitRequirements, isGM, contract);
 
-        int monthsLength = objectiveType.calculateLength(useVariableContractLength);
         LocalDate endDate = startDate.plusMonths(monthsLength);
 
         ContractScheduleData contractScheduleData = new ContractScheduleData(startDate, endDate, monthsLength);
@@ -811,7 +812,7 @@ public abstract class AbstractContractGeneration {
 
     private static @Nullable SystemsTargetData pickTargetLocation(ILocation currentLocation, LocalDate currentDate,
           ContractObjectiveData objectiveData, EmployerData employerData, EnemyData enemyData,
-          ChaosContract contract, boolean isDefensiveObjective, boolean currentSystemEmployer) {
+          ChaosContract contract, boolean isDefensiveObjective, boolean currentSystemEmployer, int monthsLength) {
         // A rebellion happens where the rebels are - here, against the local ruling power - so it is always situated in
         // the current system rather than drawn from the employer/enemy border.
         boolean isRebellion = employerData.type() == ChaosEmployerType.CIVILIAN_ORGANIZATION_REBELS;
@@ -824,7 +825,8 @@ public abstract class AbstractContractGeneration {
                                             !isDefensiveObjective,
                                             employerData.anchorFactionCode(),
                                             enemyData.factionCode(),
-                                            currentLocation);
+                                            currentLocation,
+                                            monthsLength);
         PlanetarySystem targetSystem = Systems.getInstance().getSystemById(targetSystemId);
         if (targetSystem == null) {
             LOGGER.warn("Target system {} could not be resolved. Contract generation failed.", targetSystemId);

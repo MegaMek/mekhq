@@ -102,6 +102,7 @@ class FinancesHotSpotsUpkeepTest {
         when(accountant.getHotSpotsUpkeepCosts()).thenReturn(UPKEEP);
         when(accountant.getOverheadExpenses()).thenReturn(OVERHEAD);
         when(accountant.getPeacetimeCost(anyBoolean())).thenReturn(PEACETIME);
+        when(accountant.isForceAtPeace()).thenReturn(true);
         when(accountant.getMonthlyFoodAndHousingExpenses()).thenReturn(Money.zero());
         when(accountant.getProjectedMonthlyMaintenanceCosts()).thenReturn(Money.zero());
         when(campaign.getAccountant()).thenReturn(accountant);
@@ -202,5 +203,18 @@ class FinancesHotSpotsUpkeepTest {
                   never());
         }
         assertEquals(STARTING_FUNDS.minus(PEACETIME), finances.getBalance());
+    }
+
+    /** Under contract or travelling, the force pays for what it actually uses, not for peacetime training. */
+    @Test
+    void peacetimeCostsAreNotChargedWhenTheForceIsNotAtPeace() {
+        campaignOptions.set(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP, false);
+        campaignOptions.set(CampaignOption.PAY_FOR_OVERHEAD, false);
+        when(accountant.isForceAtPeace()).thenReturn(false);
+
+        newDay(FIRST_OF_MONTH);
+
+        assertEquals(STARTING_FUNDS, finances.getBalance());
+        verify(accountant, never()).getPeacetimeCost(anyBoolean());
     }
 }

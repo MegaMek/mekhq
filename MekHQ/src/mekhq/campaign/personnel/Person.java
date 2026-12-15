@@ -497,6 +497,12 @@ public class Person implements ILocatable {
     private transient boolean hasUnresolvedLegacyNaturalAptitudeGunnery;
     private transient boolean hasUnresolvedLegacyNaturalAptitudePiloting;
 
+    // Compatibility: the Transport Negotiator SPA was removed once transport pay covered the real jump cost
+    private static final String LEGACY_TRANSPORT_NEGOTIATOR = "unofficial_transport_negotiator";
+    static final int LEGACY_TRANSPORT_NEGOTIATOR_XP_COST = 100;
+
+    private transient boolean hasUnloggedTransportNegotiatorRefund;
+
     // initializes the AtB ransom values
     static {
         MEKWARRIOR_AERO_RANSOM_VALUES = new HashMap<>();
@@ -5335,6 +5341,9 @@ public class Person implements ILocatable {
                     } else if (LEGACY_NATURAL_APTITUDE_PILOTING.equals(advName)) {
                         hasLegacyNaturalAptitudePiloting = true;
                         continue;
+                    } else if (LEGACY_TRANSPORT_NEGOTIATOR.equals(advName)) {
+                        person.refundLegacyTransportNegotiator();
+                        continue;
                     }
 
                     try {
@@ -6835,6 +6844,29 @@ public class Person implements ILocatable {
         if (hasUnresolvedLegacyNaturalAptitudePiloting) {
             reportUnresolvedLegacyNaturalAptitude(campaign, "compatibility.naturalAptitude.piloting");
             hasUnresolvedLegacyNaturalAptitudePiloting = false;
+        }
+    }
+
+    /**
+     * Compatibility handler. Gives back the XP the person spent on the removed Transport Negotiator SPA, at its
+     * default cost. The refund is noted in their personal log by {@link #logLegacyTransportNegotiatorRefund(Campaign)}.
+     */
+    void refundLegacyTransportNegotiator() {
+        setXPDirect(getXP() + LEGACY_TRANSPORT_NEGOTIATOR_XP_COST);
+        hasUnloggedTransportNegotiatorRefund = true;
+    }
+
+    /**
+     * Compatibility handler. Notes in the person's personal log that the removed Transport Negotiator SPA was
+     * refunded (see {@link #refundLegacyTransportNegotiator()}). The note is only made once.
+     *
+     * @param campaign the campaign, for today's date
+     */
+    public void logLegacyTransportNegotiatorRefund(Campaign campaign) {
+        if (hasUnloggedTransportNegotiatorRefund) {
+            PersonalLogger.transportNegotiatorRefunded(this, LEGACY_TRANSPORT_NEGOTIATOR_XP_COST,
+                  campaign.getLocalDate());
+            hasUnloggedTransportNegotiatorRefund = false;
         }
     }
 

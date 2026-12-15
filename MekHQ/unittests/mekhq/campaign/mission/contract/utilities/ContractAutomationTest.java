@@ -38,7 +38,6 @@ import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
@@ -610,7 +609,7 @@ class ContractAutomationTest {
         private static JumpPath startWithTravel(Fixture f, boolean chargeSucceeds, boolean isPayForTransport) {
             JumpPath jumpPath = mock(JumpPath.class);
             when(f.campaign().getGUI()).thenReturn(mock(CampaignGUI.class));
-            when(f.campaign().getTransportCostCalculation(anyInt())).thenReturn(mock(TransportCostCalculations.class));
+            when(f.campaign().getTransportCostCalculation()).thenReturn(mock(TransportCostCalculations.class));
             CampaignOptions campaignOptions = mock(CampaignOptions.class);
             when(campaignOptions.get(CampaignOption.PAY_FOR_TRANSPORT)).thenReturn(isPayForTransport);
             when(f.campaign().getCampaignOptions()).thenReturn(campaignOptions);

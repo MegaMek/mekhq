@@ -39,13 +39,11 @@ import static java.lang.Math.round;
 import static megamek.common.units.Jumpship.DRIVE_CORE_NONE;
 import static mekhq.campaign.enums.CampaignTransportType.SHIP_TRANSPORT;
 import static mekhq.campaign.mission.utilities.TransportCostCalculations.*;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.unit.enums.TransporterType.HEAVY_VEHICLE_BAY;
 import static mekhq.campaign.unit.enums.TransporterType.LIGHT_VEHICLE_BAY;
 import static mekhq.campaign.unit.enums.TransporterType.SUPER_HEAVY_VEHICLE_BAY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -72,6 +70,8 @@ import megamek.common.units.Jumpship;
 import megamek.common.units.SpaceStation;
 import megamek.common.units.Tank;
 import mekhq.campaign.JumpPath;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
@@ -100,17 +100,17 @@ public class TransportCostCalculationsTest {
     @BeforeEach
     public void setup() {
         transportCostCalculations = calculationsWithUnits(List.of());
-        transportCostCalculations.setTotalCost(Money.zero());
+        transportCostCalculations.setDailyHireCost(Money.zero());
     }
 
     // Helpers
 
     private TransportCostCalculations calculationsWithUnits(Collection<Unit> units) {
         TransportCostCalculations calculations = new TransportCostCalculations(units,
-              new ArrayList<>(), new ArrayList<>(), EXP_REGULAR);
-        // totalCost is only initialized by calculateJumpCostForEachDay(); tests exercising individual
-        // calculation steps directly need it pre-seeded to avoid NPEs on totalCost.plus(...).
-        calculations.setTotalCost(Money.zero());
+              new ArrayList<>(), new ArrayList<>());
+        // dailyHireCost is only initialized by calculateRequirements(); tests exercising individual
+        // calculation steps directly need it pre-seeded to avoid NPEs on dailyHireCost.plus(...).
+        calculations.setDailyHireCost(Money.zero());
         return calculations;
     }
 
@@ -418,6 +418,34 @@ public class TransportCostCalculationsTest {
         double actualCapacity = local.getSpareBayCargoCapacity();
         assertEquals(expectedCapacity, actualCapacity,
               "Expected " + expectedCapacity + " spare bay cargo capacity but was " + actualCapacity);
+    }
+
+    /** A unit projected to be mothballed before departure travels as cargo, not in a bay. */
+    @Test
+    public void unitsProjectedToBeMothballedTravelAsCargo() {
+        Entity mek = mock(Entity.class);
+        when(mek.isMek()).thenReturn(true);
+        when(mek.getWeight()).thenReturn(50.0);
+        Unit unit = unitWithEntity(mek);
+        when(unit.isPresent()).thenReturn(true);
+
+        TransportCostCalculations unmothballed = calculationsWithUnits(List.of(unit));
+        TransportCostCalculations projected = calculationsWithUnits(List.of(unit)).withUnitsMothballed(List.of(unit));
+        try (MockedStatic<CargoStatistics> mockedCargo = mockStatic(CargoStatistics.class)) {
+            mockedCargo.when(() -> CargoStatistics.getTotalCargoCapacity(ArgumentMatchers.any())).thenReturn(0.0);
+            mockedCargo.when(() -> CargoStatistics.getCargoTonnage(anyCollection(), anyCollection(), eq(false),
+                  ArgumentMatchers.anyBoolean())).thenReturn(0.0);
+
+            for (TransportCostCalculations calculations : List.of(unmothballed, projected)) {
+                calculations.countUnitsByType();
+                calculations.calculateCargoRequirements();
+            }
+        }
+
+        assertEquals(1, unmothballed.getMekCount());
+        assertEquals(0.0, unmothballed.getAdditionalCargoSpaceRequired());
+        assertEquals(0, projected.getMekCount());
+        assertEquals(50.0, projected.getAdditionalCargoSpaceRequired());
     }
 
     @Test
@@ -1054,7 +1082,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getDropShipCount();
@@ -1077,7 +1105,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getSmallCraftCount();
@@ -1101,7 +1129,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getMekCount();
@@ -1126,7 +1154,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getAsfCount();
@@ -1152,7 +1180,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getProtoMekCount();
@@ -1179,7 +1207,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getBattleArmorCount();
@@ -1233,7 +1261,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedUnits = local.getOtherUnitCount();
@@ -1255,7 +1283,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedSuperHeavyVehicles = local.getSuperHeavyVehicleCount();
@@ -1286,7 +1314,7 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(units, new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         int countedSuperHeavyVehicles = local.getSuperHeavyVehicleCount();
@@ -1316,7 +1344,7 @@ public class TransportCostCalculationsTest {
         when(mockTank.getWeight()).thenReturn(weight);
 
         TransportCostCalculations local = new TransportCostCalculations(List.of(mockUnit), new ArrayList<>(),
-              new ArrayList<>(), EXP_REGULAR);
+              new ArrayList<>());
         local.countUnitsByType();
 
         TransporterType expectedBay;
@@ -1348,8 +1376,8 @@ public class TransportCostCalculationsTest {
         }
 
         TransportCostCalculations local = new TransportCostCalculations(List.of(),
-              new ArrayList<>(), passengers, EXP_REGULAR);
-        local.setTotalCost(Money.zero());
+              new ArrayList<>(), passengers);
+        local.setDailyHireCost(Money.zero());
 
         local.calculateAdditionalBayRequirementsFromPassengers(0);
 
@@ -1440,23 +1468,19 @@ public class TransportCostCalculationsTest {
     }
 
     @Test
-    public void testGetTotalCost_whenTotalCostIsSet() {
-        TransportCostCalculations local = calculationsWithUnits(List.of());
-        Money expectedCost = Money.of(1000);
-        local.setTotalCost(expectedCost);
+    public void testPerformJumpTransaction_freeJourneyIsNotCharged() {
+        Finances finances = new Finances();
+        PlanetarySystem mockCurrentPlanetarySystem = mock(PlanetarySystem.class);
 
-        Money actualCost = local.getTotalCost();
-        assertEquals(expectedCost, actualCost, "Expected total cost to be " + expectedCost + " but was " + actualCost);
-    }
+        String report = TransportCostCalculations.performJumpTransaction(finances,
+              mock(JumpPath.class),
+              today,
+              Money.zero(),
+              mockCurrentPlanetarySystem,
+              true);
 
-    @Test
-    public void testGetTotalCost_whenTotalCostIsNull() {
-        // Deliberately bypasses calculationsWithUnits(), which pre-seeds totalCost for the other tests
-        TransportCostCalculations local = new TransportCostCalculations(List.of(),
-              new ArrayList<>(), new ArrayList<>(), EXP_REGULAR);
-
-        Money actualCost = local.getTotalCost();
-        assertNull(actualCost, "Expected total cost to be null but was " + actualCost);
+        assertTrue(report.isBlank(), "A force that carries itself can always jump");
+        assertTrue(finances.getTransactions().isEmpty(), "Nothing should be recorded for a free journey");
     }
 
     @Test
@@ -1669,40 +1693,105 @@ public class TransportCostCalculationsTest {
                               .get(null);
     }
 
-    @Test
-    public void journeyWithoutAJumpIsNotChargedForDockingCollars() {
-        // A lone DropShip has no JumpShip of its own, so it needs a hired collar - but only to jump
+    private static CampaignOptions campaignOptions(boolean useFractionalScale, boolean convertSupportPoints) {
+        CampaignOptions options = mock(CampaignOptions.class);
+        when(options.get(CampaignOption.USE_FRACTIONAL_SCALE)).thenReturn(useFractionalScale);
+        when(options.get(CampaignOption.USE_CHAOS_SCALE_SUPPORT_POINT_CONVERSION)).thenReturn(false);
+        when(options.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).thenReturn(convertSupportPoints);
+        return options;
+    }
+
+    private Unit dropShipWithBattleValue(int battleValue) {
         Entity dropShip = mock(Entity.class);
         when(dropShip.isDropShip()).thenReturn(true);
-        TransportCostCalculations local = calculationsWithUnits(List.of(unitWithEntity(dropShip)));
+        when(dropShip.calculateBattleValue(true, true)).thenReturn(battleValue);
+        return unitWithEntity(dropShip);
+    }
 
-        try (MockedStatic<CargoStatistics> mockedCargo = mockStatic(CargoStatistics.class)) {
-            local.calculateJumpCostForEachDay();
-        }
-
-        assertEquals(1, local.getAdditionalCollarsRequired());
-        Money dailyCollarCost = Money.of(round(JUMP_SHIP_COLLAR_COST));
-        assertEquals(dailyCollarCost.multipliedBy(10).round(), local.calculateJumpCostForEntireJourney(10, 0));
-        assertTrue(local.calculateInSystemCostForEntireJourney(10).isZero(),
-              "No JumpShip is involved, so no collar is hired");
+    /** Builds the calculations without pre-seeding the daily hire cost, as the game does. */
+    private static TransportCostCalculations uncalculated(Collection<Unit> units) {
+        return new TransportCostCalculations(units, new ArrayList<>(), new ArrayList<>());
     }
 
     @Test
-    public void journeyCostChargesForJumpShipsOnlyWhenThePathJumps() {
-        Entity dropShip = mock(Entity.class);
-        when(dropShip.isDropShip()).thenReturn(true);
-        TransportCostCalculations local = calculationsWithUnits(List.of(unitWithEntity(dropShip)));
-        try (MockedStatic<CargoStatistics> mockedCargo = mockStatic(CargoStatistics.class)) {
-            local.calculateJumpCostForEachDay();
+    public void ownedCollarsAreUsedForHiredDropShips() {
+        TransportCostCalculations local = calculationsWithUnits(List.of(unitThatIsJumpShipWithDocks(3)));
+        local.setDropShipCount(1);
+        local.setAdditionalDropShipsRequired(2);
+
+        local.calculateAdditionalJumpCollarsRequirements();
+
+        assertEquals(0, local.getAdditionalCollarsRequired());
+    }
+
+    @Test
+    public void calculateRequirementsOnlyCountsOnce() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(0)));
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            local.calculateRequirements();
+            local.calculateRequirements();
         }
+
+        assertEquals(1, local.getAdditionalCollarsRequired());
+        assertEquals(Money.of(round(JUMP_SHIP_COLLAR_COST)), local.getDailyHireCost());
+    }
+
+    @Test
+    public void transportNeedIsWholeWhenTheForceOwnsNoTransport() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(0)));
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            assertEquals(1.0, local.getTransportNeed());
+        }
+    }
+
+    @Test
+    public void transportNeedIsZeroWhenTheForceCarriesItself() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(0),
+              unitThatIsJumpShipWithDocks(1)));
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            assertEquals(0.0, local.getTransportNeed());
+            assertTrue(local.calculateJourneyCost(campaignOptions(false, true), 3).isZero());
+        }
+    }
+
+    @Test
+    public void transportNeedIsZeroWithNothingToMove() {
+        assertEquals(0.0, uncalculated(List.of()).getTransportNeed());
+    }
+
+    @Test
+    public void travelScaleFollowsTheBattleValueOfTheForce() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(9_000)));
+        assertEquals(2.0, local.getTravelScale(false, false));
+    }
+
+    @Test
+    public void travelScaleIsNeverBelowTheSmallestScale() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(0)));
+        assertEquals(1.0, local.getTravelScale(false, false));
+        assertEquals(0.1, local.getTravelScale(true, false));
+    }
+
+    @Test
+    public void baseCostPerJumpIsFiftySupportPointsPerScale() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(9_000)));
+        assertEquals(Money.of(100), local.getBaseCostPerJump(campaignOptions(false, false)));
+        assertEquals(Money.of(1_000_000), local.getBaseCostPerJump(campaignOptions(false, true)));
+    }
+
+    @Test
+    public void journeyCostIsTheCostPerJumpForEachJump() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(9_000)));
+        CampaignOptions options = campaignOptions(false, false);
+        JumpPath threeJumps = mock(JumpPath.class);
+        when(threeJumps.getJumps()).thenReturn(3);
         JumpPath inSystem = mock(JumpPath.class);
         when(inSystem.getJumps()).thenReturn(0);
-        JumpPath oneJump = mock(JumpPath.class);
-        when(oneJump.getJumps()).thenReturn(1);
 
-        assertEquals(local.calculateInSystemCostForEntireJourney(10),
-              local.calculateCostForEntireJourney(10, inSystem));
-        assertEquals(local.calculateJumpCostForEntireJourney(10, 1), local.calculateCostForEntireJourney(10, oneJump));
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            assertEquals(Money.of(300), local.calculateJourneyCost(options, threeJumps));
+            assertTrue(local.calculateJourneyCost(options, inSystem).isZero(), "Travel within a system is free");
+        }
     }
 
     private static double getModularDivider() throws Exception {

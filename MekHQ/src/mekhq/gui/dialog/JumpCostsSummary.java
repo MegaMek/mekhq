@@ -47,17 +47,18 @@ import javax.swing.BoxLayout;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
+import jakarta.annotation.Nullable;
 import mekhq.campaign.Campaign;
-import mekhq.campaign.finances.Money;
+import mekhq.campaign.JumpPath;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationScale;
 import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogNotification;
 
 /**
- * Dialog to display a detailed summary of jump-related transport costs for a campaign in MekHQ.
- *
- * <p>This dialog presents the breakdown of costs for cargo, passengers, units, and DropShip hiring, based on the
- * provided {@link TransportCostCalculations}. All values are presented in a vertically arranged and scrollable window,
- * with appropriate borders and padding for clarity.</p>
+ * Dialog showing what the force's jumps cost and why: the cost of one jump for a force of its Scale, how much of its
+ * transport it has to hire, and the transport it lacks.
  *
  * @author Illiani
  * @since 0.50.10
@@ -65,327 +66,146 @@ import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogNotification;
 public class JumpCostsSummary {
     private static final String RESOURCE_BUNDLE = "mekhq.resources.TransportCostCalculations";
     private static final int PADDING = scaleForGUI(10);
-      private static final Color SECTION_DIVIDER = new Color(35, 66, 82);
+    private static final Color SECTION_DIVIDER = new Color(35, 66, 82);
 
     private final TransportCostCalculations calculations;
 
-
     /**
-     * Constructs a modal dialog to display a complete transport cost summary for the given calculations. The dialog
-     * includes sections for overall costs, cargo and passengers, units, and DropShip hiring. All content is
-     * automatically formatted and displayed in a scrollable pane.
+     * Shows the jump cost summary for the given calculations.
      *
-      * @param campaign     the campaign that owns the immersive dialog
-     * @param calculations the {@link TransportCostCalculations} used for summary calculations and display
+     * @param campaign     the campaign that owns the immersive dialog
+     * @param calculations the transport calculations for the traveling force
+     * @param path         the route being planned or travelled, used to show its total cost; may be {@code null}
      *
      * @author Illiani
      * @since 0.50.10
      */
-      public JumpCostsSummary(Campaign campaign, TransportCostCalculations calculations) {
+    public JumpCostsSummary(Campaign campaign, TransportCostCalculations calculations, @Nullable JumpPath path) {
         this.calculations = calculations;
+        calculations.calculateRequirements();
+
+        JPanel report = new JPanel();
+        report.setLayout(new BoxLayout(report, BoxLayout.Y_AXIS));
+        report.setOpaque(false);
+        report.add(getJumpCostSummary(campaign.getCampaignOptions(), path));
+        report.add(getCargoAndPassengersSummary());
+        JPanel unitsSummary = getUnitsSummary();
+        if (unitsSummary != null) {
+            report.add(unitsSummary);
+        }
+        report.add(getDropShipSummary());
 
         JPanel mainPanel = new JPanel(new BorderLayout());
-            JPanel report = new JPanel();
-            report.setLayout(new BoxLayout(report, BoxLayout.Y_AXIS));
-            report.setOpaque(false);
-            report.add(getTotalCost());
-            report.add(getCargoAndPassengersSummary());
-            JPanel unitsSummary = getUnitsSummary();
-            if (unitsSummary.getComponentCount() > 0) {
-                  report.add(unitsSummary);
-            }
-            report.add(getDropShipSummary());
-            mainPanel.setOpaque(false);
-            mainPanel.add(report, BorderLayout.CENTER);
+        mainPanel.setOpaque(false);
+        mainPanel.add(report, BorderLayout.CENTER);
 
-            new ImmersiveDialogNotification(campaign,
-                    getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.message"),
-                    null,
-                    mainPanel,
-                    true);
+        new ImmersiveDialogNotification(campaign,
+              getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.message"),
+              null,
+              mainPanel,
+              true);
     }
 
-
     /**
-     * Creates and returns a summary panel displaying the total transport cost per month, week, and day.
-     *
-     * <p>Each cost value is retrieved from the {@link TransportCostCalculations} for a standard period, formatted
-     * using localized resource strings, and shown as a label in a vertically arranged panel. The summary panel includes
-     * a titled border for context and is aligned to the left.</p>
-     *
-     * @return a {@link JPanel} containing formatted labels for per-month, per-week, and per-day costs
-     *
-     * @author Illiani
-     * @since 0.50.10
+     * @return the section working out the cost of a jump: the travel Scale, the cost of one jump for a force that owns
+     *       no transport, the transport need, and the resulting cost of one jump and of the route
      */
-    private JPanel getTotalCost() {
-        Money costPerMonth = calculations.calculateJumpCostForEntireJourney(30, 0);
-        String perMonthText = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.totalCost.month",
-              costPerMonth.toAmountString());
-        JLabel lblPerMonth = new JLabel(perMonthText);
+    private JPanel getJumpCostSummary(CampaignOptions campaignOptions, @Nullable JumpPath path) {
+        JPanel summary = createSection(getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.all"));
 
-        Money costPerWeek = calculations.calculateJumpCostForEntireJourney(7, 0);
-        String perWeekText = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.totalCost.week",
-              costPerWeek.toAmountString());
-        JLabel lblPerWeek = new JLabel(perWeekText);
+        boolean useFractionalScale = campaignOptions.get(CampaignOption.USE_FRACTIONAL_SCALE);
+        String travelScale = ChaosContractDeterminationScale.formatScale(calculations.getTravelScale(campaignOptions),
+              useFractionalScale);
+        addEntry(summary, "TransportCostCalculations.report.entry.travelScale", travelScale);
+        addEntry(summary, "TransportCostCalculations.report.entry.baseCostPerJump",
+              calculations.getBaseCostPerJump(campaignOptions).toAmountString());
+        addEntry(summary, "TransportCostCalculations.report.entry.transportNeed",
+              (int) round(calculations.getTransportNeed() * 100));
+        addEntry(summary, "TransportCostCalculations.report.entry.costPerJump",
+              calculations.getCostPerJump(campaignOptions).toAmountString());
 
-        Money costPerDay = calculations.calculateJumpCostForEntireJourney(1, 0);
-        String perDayText = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.totalCost.day",
-              costPerDay.toAmountString());
-        JLabel lblPerDay = new JLabel(perDayText);
+        int jumps = (path == null) ? 0 : path.getJumps();
+        if (jumps > 0) {
+            addEntry(summary, "TransportCostCalculations.report.entry.routeCost", jumps,
+                  calculations.calculateJourneyCost(campaignOptions, jumps).toAmountString());
+        }
 
+        if (!campaignOptions.get(CampaignOption.PAY_FOR_TRANSPORT)) {
+            summary.add(Box.createVerticalStrut(PADDING / 2));
+            addEntry(summary, "TransportCostCalculations.report.entry.transportNotCharged");
+        }
+        return summary;
+    }
 
-        String title = getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.all");
-      JPanel summary = createSection(title);
-        summary.add(lblPerMonth);
-        summary.add(lblPerWeek);
-        summary.add(lblPerDay);
-        summary.setAlignmentX(Component.LEFT_ALIGNMENT);
-
+    private JPanel getCargoAndPassengersSummary() {
+        JPanel summary = createSection(getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.cargo"));
+        addEntry(summary, "TransportCostCalculations.report.entry.requiredSpace",
+              (int) round(calculations.getAdditionalCargoSpaceRequired()));
+        addEntry(summary, "TransportCostCalculations.report.entry.passengerBays",
+              calculations.getAdditionalPassengerBaysRequired());
         return summary;
     }
 
     /**
-     * Creates a summary panel with information about cargo and passenger requirements and costs. The returned panel
-     * uses a custom rounded titled border.
-     *
-     * @return a {@link JPanel} summarizing cargo and passenger transport needs and costs
-     *
-     * @author Illiani
-     * @since 0.50.10
+     * @return the bays the force lacks for each kind of unit, or {@code null} if it lacks none
      */
-    private JPanel getCargoAndPassengersSummary() {
-        int requiredCargoSpace = (int) round(calculations.getAdditionalCargoSpaceRequired());
-        String cargoSpaceLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.requiredSpace", requiredCargoSpace);
-        JLabel lblCargo = new JLabel(cargoSpaceLabel);
-
-        int cargoCost = (int) round(calculations.getCargoBayCost());
-        String cargoCostLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.cost", cargoCost);
-        JLabel lblCargoCost = new JLabel(cargoCostLabel);
-
-        int requiredPassengerBays = calculations.getAdditionalPassengerBaysRequired();
-        String passengersLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.passengerBays", requiredPassengerBays);
-        JLabel lblPassengers = new JLabel(passengersLabel);
-
-        int passengerCost = (int) round(calculations.getAdditionalPassengerBaysCost());
-        String passengersCostLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.cost", passengerCost);
-        JLabel lblPassengerCost = new JLabel(passengersCostLabel);
-
-        String title = getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.cargo");
-      JPanel cargoSummary = createSection(title);
-        cargoSummary.add(lblCargo);
-        cargoSummary.add(lblCargoCost);
-        cargoSummary.add(Box.createVerticalStrut(PADDING));
-        cargoSummary.add(lblPassengers);
-        cargoSummary.add(lblPassengerCost);
-        cargoSummary.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        return cargoSummary;
+    private @Nullable JPanel getUnitsSummary() {
+        JPanel summary = createSection(getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.units"));
+        boolean hasContents = addBaysEntry(summary, "smallCraft", calculations.getAdditionalSmallCraftBaysRequired());
+        hasContents |= addBaysEntry(summary, "asf", calculations.getAdditionalASFBaysRequired());
+        hasContents |= addBaysEntry(summary, "mek", calculations.getAdditionalMekBaysRequired());
+        hasContents |= addBaysEntry(summary, "superHeavyVehicle",
+              calculations.getAdditionalSuperHeavyVehicleBaysRequired());
+        hasContents |= addBaysEntry(summary, "heavyVehicle", calculations.getAdditionalHeavyVehicleBaysRequired());
+        hasContents |= addBaysEntry(summary, "lightVehicle", calculations.getAdditionalLightVehicleBaysRequired());
+        hasContents |= addBaysEntry(summary, "protoMek", calculations.getAdditionalProtoMekBaysRequired());
+        hasContents |= addBaysEntry(summary, "battleArmor", calculations.getAdditionalBattleArmorBaysRequired());
+        hasContents |= addBaysEntry(summary, "infantry", calculations.getAdditionalInfantryBaysRequired());
+        hasContents |= addBaysEntry(summary, "other", calculations.getOtherUnitCount());
+        return hasContents ? summary : null;
     }
 
-    /**
-     * Creates a summary panel listing all relevant unit categories (e.g., small craft, vehicles, infantry) with their
-     * corresponding required space and transport costs. Only categories with values greater than zero are included.
-     * Each entry is displayed as a pair of vertically stacked labels with spacing.
-     *
-     * @return a {@link JPanel} summarizing all movable units and their respective costs
-     *
-     * @author Illiani
-     * @since 0.50.10
-     */
-    private JPanel getUnitsSummary() {
-        String title = getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.units");
-      JPanel cargoSummary = createSection(title);
-        cargoSummary.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        boolean hasContents = false;
-        int requiredSmallCraftSpace = calculations.getAdditionalSmallCraftBaysRequired();
-        if (requiredSmallCraftSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.smallCraft",
-                  requiredSmallCraftSpace,
-                  cargoSummary,
-                  calculations.getAdditionalSmallCraftBaysCost());
-            hasContents = true;
+    private static boolean addBaysEntry(JPanel panel, String bayType, int requiredBays) {
+        if (requiredBays <= 0) {
+            return false;
         }
-
-        int requiredASFSpace = calculations.getAdditionalASFBaysRequired();
-        if (requiredASFSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.asf",
-                  requiredASFSpace,
-                  cargoSummary,
-                  calculations.getAdditionalASFBaysCost());
-            hasContents = true;
-        }
-
-        int requiredMekSpace = calculations.getAdditionalMekBaysRequired();
-        if (requiredMekSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.mek",
-                  requiredMekSpace,
-                  cargoSummary,
-                  calculations.getAdditionalMekBaysCost());
-            hasContents = true;
-        }
-
-        int requiredSuperHeavyVehicleSpace = calculations.getAdditionalSuperHeavyVehicleBaysRequired();
-        if (requiredSuperHeavyVehicleSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.superHeavyVehicle",
-                  requiredSuperHeavyVehicleSpace,
-                  cargoSummary,
-                  calculations.getAdditionalSuperHeavyVehicleBaysCost());
-            hasContents = true;
-        }
-
-        int requiredHeavyVehicleSpace = calculations.getAdditionalHeavyVehicleBaysRequired();
-        if (requiredHeavyVehicleSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.heavyVehicle",
-                  requiredHeavyVehicleSpace,
-                  cargoSummary,
-                  calculations.getAdditionalHeavyVehicleBaysCost());
-            hasContents = true;
-        }
-
-        int requiredLightVehicleSpace = calculations.getAdditionalLightVehicleBaysRequired();
-        if (requiredLightVehicleSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.lightVehicle",
-                  requiredLightVehicleSpace,
-                  cargoSummary,
-                  calculations.getAdditionalLightVehicleBaysCost());
-            hasContents = true;
-        }
-
-        int requiredProtoMekSpace = calculations.getAdditionalProtoMekBaysRequired();
-        if (requiredProtoMekSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.protoMek",
-                  requiredProtoMekSpace,
-                  cargoSummary,
-                  calculations.getAdditionalProtoMekBaysCost());
-            hasContents = true;
-        }
-
-        int requiredBattleArmorSpace = calculations.getAdditionalBattleArmorBaysRequired();
-        if (requiredBattleArmorSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.battleArmor",
-                  requiredBattleArmorSpace,
-                  cargoSummary,
-                  calculations.getAdditionalBattleArmorBaysCost());
-            hasContents = true;
-        }
-
-        int requiredInfantrySpace = calculations.getAdditionalInfantryBaysRequired();
-        if (requiredInfantrySpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.infantry",
-                  requiredInfantrySpace,
-                  cargoSummary,
-                  calculations.getAdditionalInfantryBaysCost());
-            hasContents = true;
-        }
-
-        int requiredOtherUnitSpace = calculations.getOtherUnitCount();
-        if (requiredOtherUnitSpace > 0) {
-            createSummaryEntry("TransportCostCalculations.report.entry.other",
-                  requiredOtherUnitSpace,
-                  cargoSummary,
-                  calculations.getAdditionalOtherUnitBaysCost());
-            hasContents = true;
-        }
-
-        return hasContents ? cargoSummary : new JPanel();
+        addEntry(panel, "TransportCostCalculations.report.entry." + bayType, requiredBays);
+        return true;
     }
 
-    /**
-     * Utility method to add a formatted label and its cost, with vertical padding, to the given panel.
-     *
-     * @param key          the resource key for the label text
-     * @param requiredBays the amount to be displayed in the primary label
-     * @param panel        the JPanel to which the labels should be added
-     * @param cost         the numeric value to be shown in the cost label
-     *
-     * @author Illiani
-     * @since 0.50.10
-     */
-    private void createSummaryEntry(String key, int requiredBays, JPanel panel, double cost) {
-        String label = getFormattedTextAt(RESOURCE_BUNDLE,
-              key, requiredBays);
-        JLabel lblUnit = new JLabel(label);
-        panel.add(lblUnit);
-
-        cost = (int) round(cost);
-        String costLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.cost", cost);
-        JLabel lblUnitCost = new JLabel(costLabel);
-
-        panel.add(lblUnitCost);
-        panel.add(Box.createVerticalStrut(PADDING));
-    }
-
-    /**
-     * Creates a summary panel showing DropShip-related requirements and total costs, such as additional bays, required
-     * DropShips, collars, and their associated costs. Each value is formatted and added in a vertically stacked layout
-     * with a titled border.
-     *
-     * @return a {@link JPanel} presenting DropShip hiring and jump collar information
-     *
-     * @author Illiani
-     * @since 0.50.10
-     */
     private JPanel getDropShipSummary() {
-        String title = getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.dropShipHiring");
-      JPanel summary = createSection(title);
-        summary.setAlignmentX(Component.LEFT_ALIGNMENT);
-
-        int totalAdditionalBaysRequired = calculations.getTotalAdditionalBaysRequired();
-        String bayLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.totalBays", totalAdditionalBaysRequired);
-        JLabel lblBays = new JLabel(bayLabel);
-        summary.add(lblBays);
+        JPanel summary = createSection(getTextAt(RESOURCE_BUNDLE,
+              "TransportCostCalculations.report.header.dropShipHiring"));
+        addEntry(summary, "TransportCostCalculations.report.entry.totalBays",
+              calculations.getTotalAdditionalBaysRequired());
 
         int requiredCargoDropShips = calculations.getRequiredCargoDropShips();
-        int additionalDropShips = max(0, calculations.getAdditionalDropShipsRequired() - requiredCargoDropShips);
-        String dropShipLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.regularDropShips", additionalDropShips);
-        JLabel lblDropShips = new JLabel(dropShipLabel);
-        summary.add(lblDropShips);
-
-        String cargoDropShipLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.cargoDropShips", requiredCargoDropShips);
-        JLabel lblCargoDropShips = new JLabel(cargoDropShipLabel);
-        summary.add(lblCargoDropShips);
-
-        int jumpShipCollars = calculations.getAdditionalCollarsRequired();
-        String jumpShipLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.collars", jumpShipCollars);
-        JLabel lblJumpShips = new JLabel(jumpShipLabel);
-        summary.add(lblJumpShips);
-
-        int jumpShipCost = (int) round(calculations.getDockingCollarCost());
-        int perJumpCost = (int) round(calculations.getJumpShipsRequired() *
-                                            TransportCostCalculations.COST_PER_JUMP_PER_JUMPSHIP_AS_INT);
-        String jumpShipCostLabel = getFormattedTextAt(RESOURCE_BUNDLE,
-              "TransportCostCalculations.report.entry.cost.plusJump", jumpShipCost, perJumpCost);
-        JLabel lblJumpShipsCost = new JLabel(jumpShipCostLabel);
-        summary.add(lblJumpShipsCost);
-
+        addEntry(summary, "TransportCostCalculations.report.entry.regularDropShips",
+              max(0, calculations.getAdditionalDropShipsRequired() - requiredCargoDropShips));
+        addEntry(summary, "TransportCostCalculations.report.entry.cargoDropShips", requiredCargoDropShips);
+        addEntry(summary, "TransportCostCalculations.report.entry.collars",
+              calculations.getAdditionalCollarsRequired());
         return summary;
     }
 
-      private static JPanel createSection(String title) {
-            JPanel section = new JPanel();
-            section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
-            section.setOpaque(false);
-            section.setBorder(BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(1, 0, 0, 0, SECTION_DIVIDER),
-                    BorderFactory.createEmptyBorder(PADDING, 0, PADDING, 0)));
-            JLabel heading = new JLabel(title);
-            heading.setAlignmentX(Component.LEFT_ALIGNMENT);
-            section.add(heading);
-            section.add(Box.createVerticalStrut(PADDING / 2));
-            return section;
-      }
+    private static void addEntry(JPanel panel, String key, Object... args) {
+        JLabel label = new JLabel(getFormattedTextAt(RESOURCE_BUNDLE, key, args));
+        label.setAlignmentX(Component.LEFT_ALIGNMENT);
+        panel.add(label);
+    }
+
+    private static JPanel createSection(String title) {
+        JPanel section = new JPanel();
+        section.setLayout(new BoxLayout(section, BoxLayout.Y_AXIS));
+        section.setOpaque(false);
+        section.setAlignmentX(Component.LEFT_ALIGNMENT);
+        section.setBorder(BorderFactory.createCompoundBorder(
+              BorderFactory.createMatteBorder(1, 0, 0, 0, SECTION_DIVIDER),
+              BorderFactory.createEmptyBorder(PADDING, 0, PADDING, 0)));
+        JLabel heading = new JLabel(title);
+        heading.setAlignmentX(Component.LEFT_ALIGNMENT);
+        section.add(heading);
+        section.add(Box.createVerticalStrut(PADDING / 2));
+        return section;
+    }
 }

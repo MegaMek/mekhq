@@ -510,6 +510,10 @@ public class SpecialAbility {
                 }
             }
 
+            if (isRemovedAbility(specialAbility.lookupName, options)) {
+                return;
+            }
+
             for (int x = 0; x < nl.getLength(); x++) {
                 Node wn2 = nl.item(x);
                 String textContent = wn2.getTextContent().trim();

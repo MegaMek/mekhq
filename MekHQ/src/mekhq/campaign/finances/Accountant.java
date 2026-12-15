@@ -881,6 +881,21 @@ public record Accountant(Campaign campaign) {
     }
 
     /**
+     * Whether the force is at peace: on a planet and not under an active contract. Peacetime operating costs (spare
+     * parts, training munitions, and fuel) are only charged then. Under contract the force pays for the ammunition,
+     * parts, and repairs it actually uses instead, and a force travelling aboard ship does not train.
+     *
+     * @return {@code true} if peacetime operating costs apply today
+     */
+    public boolean isForceAtPeace() {
+        if (!campaign.getActiveContracts().isEmpty()) {
+            return false;
+        }
+        AbstractLocation location = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        return (location == null) || location.isOnPlanet();
+    }
+
+    /**
      * @return the monthly peacetime spare parts cost of the units in the TO&amp;E, or zero when spare parts are not part
      *       of peacetime costs
      */

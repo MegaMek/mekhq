@@ -100,20 +100,30 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
      */
     @Override
     public @Nonnull Money getMonthlyPay(Campaign campaign, AbstractContract contract) {
+        return getMonthlyPayAtRate(campaign, contract, contract.getBasePayMultiplier());
+    }
+
+    /** {@link #getMonthlyPay} at the full rate, before the contract's base pay multiplier. */
+    @Override
+    public @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract) {
+        return getMonthlyPayAtRate(campaign, contract, 1.0);
+    }
+
+    private static Money getMonthlyPayAtRate(Campaign campaign, AbstractContract contract, double basePayMultiplier) {
         boolean isConvertSupportPoints = shouldConvertSupportPoints(campaign);
 
         if (campaign.getCampaignOptions().get(CampaignOption.BASE_PAY_ONLY_CONSIDERS_SCALE)) {
             double economicScale = contract.getEconomicScale(campaign.getCampaignOptions()
                                                                    .get(CampaignOption.USE_FRACTIONAL_SCALE));
             int monthlyPayInSupportPoints = (int) round(DEFAULT_MONTHLY_PAY_MULTIPLIER * economicScale
-                                                              * contract.getBasePayMultiplier());
+                                                              * basePayMultiplier);
             return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(monthlyPayInSupportPoints,
                   isConvertSupportPoints);
         }
 
         Money monthlyPay = getCoveredMonthlyCosts(campaign, contract)
                                  .multipliedBy(getJobShare(campaign, contract))
-                                 .multipliedBy(contract.getBasePayMultiplier());
+                                 .multipliedBy(basePayMultiplier);
         if (isConvertSupportPoints) {
             return monthlyPay;
         }

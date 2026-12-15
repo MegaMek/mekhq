@@ -35,6 +35,7 @@ package mekhq.campaign.mission.contract.utilities;
 import static mekhq.campaign.mission.contract.contractData.ContractCharacteristic.*;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.intThat;
@@ -47,6 +48,7 @@ import static org.mockito.Mockito.when;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 
 import megamek.common.compute.Compute;
 import megamek.common.enums.SkillLevel;
@@ -66,6 +68,8 @@ import mekhq.campaign.mission.contract.contractData.ContractScheduleData;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.contract.contractGeneration.AbstractContractGeneration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 
 /**
@@ -190,9 +194,33 @@ class ContractCharacteristicsTest {
     }
 
     /** Intensity changes how many bonuses combat pay is spread across, so it is recomputed and rebaked. */
+    /** The length characteristic changes the cap on travel pay, so transport pay is worked out for the new length. */
+    @ParameterizedTest
+    @EnumSource(value = ContractCharacteristic.class, names = { "LENGTHY", "QUICK" })
+    void transportPayIsRecomputedForTheLengthCharacteristic(ContractCharacteristic lengthCharacteristic) {
+        AbstractContract contract = contractWith(lengthCharacteristic);
+        Campaign campaign = mock(Campaign.class);
+        Money recomputed = Money.of(2000);
+        int[] lengthWhenPriced = new int[1];
+
+        try (MockedStatic<AbstractContractGeneration> generation = mockStatic(AbstractContractGeneration.class)) {
+            generation.when(() -> AbstractContractGeneration.rollScenarioSchedule(eq(campaign), eq(contract),
+                  anyInt())).thenReturn(List.of());
+            generation.when(() -> AbstractContractGeneration.determineTransportPay(campaign, contract))
+                  .thenAnswer(invocation -> {
+                      lengthWhenPriced[0] = contract.getLengthInMonths();
+                      return recomputed;
+                  });
+
+            ContractCharacteristics.applyGenerationEffects(contract, campaign);
+        }
+
+        assertEquals(ContractCharacteristics.bakeLength(LENGTH_MONTHS, contract), lengthWhenPriced[0]);
+        assertEquals(recomputed, contract.getContractFinanceData().transport());
+    }
+
     @Test
-    void refreshCombatPayRecomputesForTheIntensityAndRebakesTheCharacteristic() {
-        AbstractContract contract = contractWith(HIGH_INTENSITY, HAZARD_PAY);
+    void refreshCombatPayRecomputesForTheIntensityAndRebakesTheCharacteristic() {        AbstractContract contract = contractWith(HIGH_INTENSITY, HAZARD_PAY);
         Campaign campaign = mock(Campaign.class);
         Money recomputed = Money.of(200);
 

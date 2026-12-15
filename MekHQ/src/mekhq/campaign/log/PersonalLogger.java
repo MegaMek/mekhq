@@ -131,6 +131,18 @@ public class PersonalLogger {
               getFormattedTextAt(RESOURCE_BUNDLE, arrivalType.getReportKey() + ".text", child.getFullName())));
     }
 
+    /**
+     * Logs the XP refunded for the removed Transport Negotiator special ability.
+     *
+     * @param person the person who had the ability
+     * @param xp     the XP refunded
+     * @param date   the date of the refund
+     */
+    public static void transportNegotiatorRefunded(Person person, int xp, LocalDate date) {
+        person.addPersonalLogEntry(new PersonalLogEntry(date,
+              getFormattedTextAt(RESOURCE_BUNDLE, "transportNegotiatorRefunded.text", xp)));
+    }
+
     public static void cheatedDeath(Person person, LocalDate date) {
         String message = getTextAt(RESOURCE_BUNDLE, "cheatedDeath.text");
         person.addPersonalLogEntry(new PersonalLogEntry(date, message));

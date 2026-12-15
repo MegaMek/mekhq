@@ -1027,6 +1027,56 @@ public class AccountantTest {
         assertEquals(expected, actual);
     }
 
+    @Nested
+    class TestIsForceAtPeace {
+        private Campaign campaign;
+        private Accountant accountant;
+        private PlanetarySystem system;
+
+        @BeforeEach
+        void setUp() {
+            campaign = mockCampaign();
+            accountant = new Accountant(campaign);
+            system = mock(PlanetarySystem.class);
+            when(system.getTimeToJumpPoint(1.0)).thenReturn(5.0);
+            when(campaign.getActiveContracts()).thenReturn(List.of());
+        }
+
+        private void placeForce(double transitTime) {
+            CurrentLocation location = new CurrentLocation(system, transitTime);
+            when(campaign.getPlayerForce().getForceDetachment().getCurrentLocation()).thenReturn(location);
+        }
+
+        @Test
+        void onAPlanetWithoutAContractIsAtPeace() {
+            placeForce(0);
+
+            assertTrue(accountant.isForceAtPeace());
+        }
+
+        @Test
+        void underAnActiveContractIsNotAtPeace() {
+            placeForce(0);
+            when(campaign.getActiveContracts()).thenReturn(List.of(mock(AbstractContract.class)));
+
+            assertFalse(accountant.isForceAtPeace());
+        }
+
+        @Test
+        void travellingInSystemIsNotAtPeace() {
+            placeForce(2.0);
+
+            assertFalse(accountant.isForceAtPeace());
+        }
+
+        @Test
+        void atTheJumpPointIsNotAtPeace() {
+            placeForce(5.0);
+
+            assertFalse(accountant.isForceAtPeace());
+        }
+    }
+
     /**
      * tests {@link Accountant#getPayRollSummary()}
      */
