@@ -121,7 +121,7 @@ final class PersonnelMarketHud {
         if (person == null) {
             return null;
         }
-        if (person.hasDefaultPortrait()) {
+        if (!person.hasPortraitImage()) {
             Icon logo = factionLogoIcon(person, size);
             if (logo != null) {
                 return logo;

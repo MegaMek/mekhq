@@ -773,7 +773,7 @@ public final class Hud {
             // An absent portrait (or a missing logo) comes back as an empty icon, with no image to scale.
             if (portrait != null && portrait.getImage() != null && portrait.getIconWidth() > 0) {
                 ImageIcon scaled = new ImageIcon(portrait.getImage().getScaledInstance(size, size, Image.SCALE_SMOOTH));
-                icon = person.hasDefaultPortrait() ? tinted(scaled, ACCENT_BRIGHT) : scaled;
+                icon = person.hasPortraitImage() ? scaled : tinted(scaled, ACCENT_BRIGHT);
             }
         }
         return portraitFrame(icon, size);
