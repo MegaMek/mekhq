@@ -90,7 +90,7 @@ public final class HudStyle {
      *                   {@link #readableSizeFactor(float)}
      * @param tracking   letter spacing (0 for none)
      *
-     * @return a HUD font derived from the label font
+     * @return a HUD font derived from the label font, at a whole point size (see {@link #wholePointFont})
      *
      * @author Illiani
      * @since 0.51.01
@@ -100,13 +100,28 @@ public final class HudStyle {
         if (base == null) {
             base = new JLabel().getFont();
         }
-        Font sized = base.deriveFont(style, base.getSize2D() * readableSizeFactor(sizeFactor));
+        Font sized = wholePointFont(base, style, readableSizeFactor(sizeFactor));
         if (tracking == 0.0f) {
             return sized;
         }
         Map<TextAttribute, Object> attributes = new HashMap<>();
         attributes.put(TextAttribute.TRACKING, tracking);
         return sized.deriveFont(attributes);
+    }
+
+    /**
+     * Derives a font scaled by {@code sizeFactor} and rounded to a whole point size. On Windows, text in Swing
+     * components is drawn by the system at the size cut down to a whole pixel, while Java spaces the letters for the
+     * exact size, so at fractional sizes wide letters such as "m" are left with a visible gap after them ("m atch").
+     *
+     * @param font       the font to derive from
+     * @param style      a {@link Font} style constant
+     * @param sizeFactor multiplier on the font's size
+     *
+     * @return the derived font, never smaller than one point
+     */
+    public static Font wholePointFont(Font font, int style, float sizeFactor) {
+        return font.deriveFont(style, (float) Math.max(1, Math.round(font.getSize2D() * sizeFactor)));
     }
 
     /**
