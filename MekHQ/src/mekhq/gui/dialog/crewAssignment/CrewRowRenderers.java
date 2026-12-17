@@ -646,7 +646,8 @@ final class CrewRowRenderers {
             if (tech == null) {
                 setLink(list, index, label, getTextAt(RESOURCE_BUNDLE, "row.noTechName"), null);
             } else {
-                setLink(list, index, label, tech.getFullTitle(), tech);
+                setLink(list, index, label,
+                      getFormattedTextAt(RESOURCE_BUNDLE, "row.techName", tech.getFullTitle(), roleLabel(tech)), tech);
             }
         }
 
