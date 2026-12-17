@@ -118,6 +118,23 @@ public final class NegotiationStepMath {
     }
 
     /**
+     * The lowest step at which a term reaches its best value: the start of the plateau that runs up to the top of the
+     * table, such as Salvage holding 100% across steps 13-17. Raising a term at or above this step changes nothing, so
+     * negotiation stops here rather than charging for steps that buy no improvement.
+     *
+     * @since 0.51.01
+     */
+    public static int topDistinctStep(Term term) {
+        Object topValue = rawValue(term, ChaosContractStepsTable.fromStepValue(CHAOS_CONTRACT_MAXIMUM_STEP_VALUE));
+        int step = CHAOS_CONTRACT_MAXIMUM_STEP_VALUE;
+        while (step > CHAOS_CONTRACT_MINIMUM_STEP_VALUE
+                     && Objects.equals(topValue, rawValue(term, ChaosContractStepsTable.fromStepValue(step - 1)))) {
+            step--;
+        }
+        return step;
+    }
+
+    /**
      * The step a sacrificed term rises to when a single raise undoes one lower: the sacrifice boundary directly above
      * {@code currentStep} on the deterministic path lowered down from {@code originalStep}.
      *
