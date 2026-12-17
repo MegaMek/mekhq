@@ -124,6 +124,20 @@ final class CrewRowRenderers {
         return getTextAt(RESOURCE_BUNDLE, "SeatType." + type.name());
     }
 
+    /**
+     * @param person the person
+     *
+     * @return the person's primary role, followed by their secondary role if they have one, for example
+     *       "MekTech / Soldier", since either role can qualify them for a seat
+     */
+    static String roleLabel(Person person) {
+        String primary = person.getPrimaryRole().getLabel(false);
+        if (person.getSecondaryRole().isNone()) {
+            return primary;
+        }
+        return getFormattedTextAt(RESOURCE_BUNDLE, "row.roles", primary, person.getSecondaryRole().getLabel(false));
+    }
+
     static Color skillColor(SkillLevel level) {
         return switch (level) {
             case LEGENDARY, HEROIC -> AMBER;
@@ -349,7 +363,7 @@ final class CrewRowRenderers {
             Person person = entry.person();
             paintState(isSelected.test(person));
             name.setText(person.getFullTitle());
-            role.setText(person.getPrimaryRole().getLabel(false));
+            role.setText(roleLabel(person));
             status.setText("");
             List<String> parts = new ArrayList<>();
             if (entry.hits() > 0) {
@@ -625,7 +639,7 @@ final class CrewRowRenderers {
             setLink(list, index, name, person.getFullTitle(), person);
             name.setFont(HudLinkList.isLinkHovered(list, index, person) ? NAME_FONT.deriveFont(Map.of(
                   TextAttribute.UNDERLINE, TextAttribute.UNDERLINE_ON)) : NAME_FONT);
-            role.setText(person.getPrimaryRole().getLabel(false));
+            role.setText(roleLabel(person));
         }
 
         private void showTechName(JList<?> list, int index, JLabel label, Person tech) {
