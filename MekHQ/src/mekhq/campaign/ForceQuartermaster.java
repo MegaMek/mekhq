@@ -767,8 +767,8 @@ public record ForceQuartermaster(Campaign campaign) {
         Objects.requireNonNull(part);
 
         Money refund = getCancelledOrderRefund(part.getAmountPaid());
-        getWarehouse().removePart(part);
-        if (refund.isPositive()) {
+        // a stack already cancelled or merged into another is not removed, so nothing is refunded for it
+        if (getWarehouse().removePart(part) && refund.isPositive()) {
             campaign().getPlayerForce().getFinances().credit(TransactionType.EQUIPMENT_PURCHASE,
                   campaign().getLocalDate(), refund,
                   getFormattedTextAt(FINANCES_RESOURCE_BUNDLE, "CancelledOrder.finances", part.getName()));

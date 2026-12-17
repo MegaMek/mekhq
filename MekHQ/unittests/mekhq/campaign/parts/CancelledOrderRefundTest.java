@@ -37,6 +37,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceQuartermaster;
 import mekhq.campaign.campaignOptions.CampaignOption;
@@ -56,6 +59,7 @@ import testUtilities.parts.UnitFixture;
  */
 class CancelledOrderRefundTest {
     private static final int TRANSIT_DAYS = 5;
+    private static final String SMALL_LASER = "Small Laser";
 
     private PartsScenario scenario;
     private Campaign campaign;
@@ -124,6 +128,65 @@ class CancelledOrderRefundTest {
 
         assertEquals(balanceBefore, balance());
         assertFalse(scenario.getWarehouse().getParts().contains(order), "The cancelled order is gone");
+    }
+
+    @Test
+    void cancellingTheSameOrderTwiceRefundsItOnce() {
+        Money balanceBefore = balance();
+        Part order = orderAutocannon(true);
+        Money paid = balanceBefore.minus(balance());
+
+        quartermaster.cancelPartOrder(order);
+        quartermaster.cancelPartOrder(order);
+
+        assertEquals(balanceBefore.minus(paid.dividedBy(2)), balance());
+    }
+
+    @Test
+    void cancellingAnOrderMergedIntoAnotherStackRefundsNothing() {
+        Part stack = orderAutocannon(true);
+        Part mergedOrder = orderAutocannon(true);
+        assertEquals(2, stack.getQuantity(), "Both orders arrive the same day, so they share one stack");
+        Money balanceBefore = balance();
+
+        quartermaster.cancelPartOrder(mergedOrder);
+
+        assertEquals(balanceBefore, balance(), "The stack it merged into carries what was paid for it");
+        assertTrue(scenario.getWarehouse().getParts().contains(stack), "The stack is still on order");
+    }
+
+    @Test
+    void aPartSplitOffForARefitTakesItsShareOfWhatWasPaid() throws Exception {
+        // Three Small Lasers paid for and five days out; the LCT-1V to LCT-1E refit needs two of them
+        Unit locust = scenario.withUnit(UnitFixture.LOCUST_LCT_1V);
+        Part smallLasers = null;
+        for (EquipmentPart equipmentPart : PartsScenario.unitParts(scenario.withUnit(UnitFixture.LOCUST_LCT_1E),
+              EquipmentPart.class)) {
+            if (SMALL_LASER.equals(equipmentPart.getName())) {
+                smallLasers = equipmentPart.clone();
+            }
+        }
+        assertNotNull(smallLasers, "The LCT-1E carries Small Lasers");
+        smallLasers.setCampaign(campaign);
+        smallLasers.setQuantity(3);
+        smallLasers.setAmountPaid(Money.of(30000));
+        quartermaster.addPart(smallLasers, TRANSIT_DAYS, true);
+        Refit refit = new Refit(locust, UnitFixture.LOCUST_LCT_1E.loadEntity(), true, false, false);
+
+        assertTrue(refit.begin());
+
+        List<Part> heldForTheRefit = new ArrayList<>();
+        for (Part part : scenario.getWarehouse().getParts()) {
+            if (SMALL_LASER.equals(part.getName()) && (part.getRefitUnit() == locust)) {
+                heldForTheRefit.add(part);
+            }
+        }
+        assertEquals(2, heldForTheRefit.size(), "Two lasers are held for the refit");
+        for (Part laser : heldForTheRefit) {
+            assertEquals(Money.of(10000), laser.getAmountPaid(), "Each laser held carries its own share");
+        }
+        assertEquals(1, smallLasers.getQuantity(), "One spare laser is left on its way");
+        assertEquals(Money.of(10000), smallLasers.getAmountPaid(), "The spare laser keeps only its own share");
     }
 
     @Test
