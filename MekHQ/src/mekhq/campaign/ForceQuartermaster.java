@@ -727,7 +727,8 @@ public record ForceQuartermaster(Campaign campaign) {
                       .debit(TransactionType.UNIT_PURCHASE, campaign().getLocalDate(),
                   cost, "Purchased " + en.getShortName())) {
 
-                campaign().addNewUnit(en, false, days, quality, UnitAcquisitionType.PURCHASED);
+                Unit unit = campaign().addNewUnit(en, false, days, quality, UnitAcquisitionType.PURCHASED);
+                unit.setAmountPaid(cost);
 
                 return true;
             } else {
@@ -737,6 +738,45 @@ public record ForceQuartermaster(Campaign campaign) {
             campaign().addNewUnit(en, false, days, quality, UnitAcquisitionType.PURCHASED);
             return true;
         }
+    }
+
+    /**
+     * Cancels the order for a unit that has not arrived yet, refunding the campaign's cancelled order share of what was
+     * actually paid for it. A unit that cost nothing, such as a free order or salvage, refunds nothing.
+     *
+     * @param unit The unit whose order is cancelled.
+     */
+    public void cancelUnitOrder(Unit unit) {
+        Objects.requireNonNull(unit);
+
+        Money refund = getCancelledOrderRefund(unit.getAmountPaid());
+        // a unit the campaign cannot find is not cancelled, so nothing is refunded for it
+        if (campaign().removeUnit(unit.getId()) && refund.isPositive()) {
+            campaign().getPlayerForce().getFinances().credit(TransactionType.UNIT_PURCHASE, campaign().getLocalDate(),
+                  refund, getFormattedTextAt(FINANCES_RESOURCE_BUNDLE, "CancelledOrder.finances", unit.getName()));
+        }
+    }
+
+    /**
+     * Cancels the order for a stack of parts that has not arrived yet, refunding the campaign's cancelled order share
+     * of what was actually paid for it. Parts that cost nothing refund nothing.
+     *
+     * @param part The in-transit stack whose order is cancelled.
+     */
+    public void cancelPartOrder(Part part) {
+        Objects.requireNonNull(part);
+
+        Money refund = getCancelledOrderRefund(part.getAmountPaid());
+        getWarehouse().removePart(part);
+        if (refund.isPositive()) {
+            campaign().getPlayerForce().getFinances().credit(TransactionType.EQUIPMENT_PURCHASE,
+                  campaign().getLocalDate(), refund,
+                  getFormattedTextAt(FINANCES_RESOURCE_BUNDLE, "CancelledOrder.finances", part.getName()));
+        }
+    }
+
+    private Money getCancelledOrderRefund(Money amountPaid) {
+        return amountPaid.multipliedBy(getCampaignOptions().get(CampaignOption.CANCELLED_ORDER_REFUND_MULTIPLIER));
     }
 
     /**
@@ -1057,6 +1097,8 @@ public record ForceQuartermaster(Campaign campaign) {
 
             if (campaign().getPlayerForce().getFinances().debit(TransactionType.EQUIPMENT_PURCHASE,
                   campaign().getLocalDate(), cost, "Purchase of " + part.getName())) {
+                // recorded before adding, so a part merged into a stack already on order adds its price to the stack's
+                part.setAmountPaid(cost);
                 addPart(part, transitDays, true, target);
                 return true;
             } else {

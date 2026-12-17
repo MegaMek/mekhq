@@ -511,6 +511,8 @@ public class QuartermasterTest {
         when(mockEntity.getTechRating()).thenReturn(TechRating.F);
         double cost = 1.0;
         doReturn(cost).when(mockEntity).getCost(anyBoolean());
+        when(mockCampaign.addNewUnit(eq(mockEntity), eq(false), eq(0), eq(PartQuality.QUALITY_D),
+              eq(UnitAcquisitionType.PURCHASED))).thenReturn(mock(Unit.class));
 
         // ...then buying it should cost the multiplied amount...
         assertTrue(quartermaster.buyUnit(mockEntity, 0));

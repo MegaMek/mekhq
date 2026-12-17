@@ -303,6 +303,7 @@ public class LocalWarehouse implements ILocation {
             removePart(part);
         } else {
             if (quantity > 0) {
+                part.keepShareOfAmountPaid(part.getQuantity() - quantity, part.getQuantity());
                 part.changeQuantity(-quantity);
             }
 
@@ -346,6 +347,9 @@ public class LocalWarehouse implements ILocation {
 
             // Ensure a matching spare exists and both parts share the same isBrandNew state
             if (spare != null && part.isBrandNew() == spare.isBrandNew()) {
+                // both are on the same order schedule, so the stack now carries what was paid for both
+                spare.setAmountPaid(spare.getAmountPaid().plus(part.getAmountPaid()));
+
                 // Handle specific part types
                 if (part instanceof Armor && spare instanceof Armor) {
                     ((Armor) spare).setAmount(((Armor) spare).getAmount() + ((Armor) part).getAmount());
@@ -558,6 +562,7 @@ public class LocalWarehouse implements ILocation {
         if (shots >= ammo.getShots()) {
             removePart(ammo);
         } else {
+            ammo.keepShareOfAmountPaid(ammo.getShots() - shots, ammo.getShots());
             ammo.changeShots(-shots);
             MekHQ.triggerEvent(new PartChangedEvent(ammo));
         }
@@ -571,6 +576,7 @@ public class LocalWarehouse implements ILocation {
         if (points >= armor.getAmount()) {
             removePart(armor);
         } else {
+            armor.keepShareOfAmountPaid(armor.getAmount() - points, armor.getAmount());
             armor.changeAmountAvailable(-points);
             MekHQ.triggerEvent(new PartChangedEvent(armor));
         }
