@@ -35,12 +35,14 @@ package mekhq.gui.dialog;
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.MHQConstants.DISCORD_BUG_REPORT_LINK;
 import static mekhq.MHQConstants.DISCORD_LINK;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Desktop;
 import java.awt.Dimension;
+import java.awt.Font;
 import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -188,7 +190,8 @@ public class EasyBugReportDialog extends ImmersiveDialogCore {
         // Sized and coloured as the main thing to press: every other button here only opens a link.
         AccentRoundedJButton btnPackage = new AccentRoundedJButton(lblPackageBundle, Accent.HAZARD);
         btnPackage.setName(lblPackageBundle);
-        btnPackage.setFont(btnPackage.getFont().deriveFont(btnPackage.getFont().getSize2D() * SAVE_BUTTON_FONT_FACTOR));
+        Font packageFont = btnPackage.getFont();
+        btnPackage.setFont(wholePointFont(packageFont, packageFont.getStyle(), SAVE_BUTTON_FONT_FACTOR));
         btnPackage.setPreferredSize(new Dimension(scaleForGUI(UNSCALED_SAVE_BUTTON_WIDTH),
               scaleForGUI(UNSCALED_SAVE_BUTTON_HEIGHT)));
         btnPackage.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));

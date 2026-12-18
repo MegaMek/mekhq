@@ -40,6 +40,7 @@ import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.M
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.outOfContractMothballAutomation;
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.performActivationAfterCancelledTrip;
 import static mekhq.campaign.randomEvents.prisoners.RecoverMIAPersonnel.abandonMissingPersonnel;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
@@ -371,8 +372,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
         JLabel searchLabel = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "mapHud.systemSearch.text"));
         searchLabel.setForeground(ROUTE_MUTED_COLOR);
-        searchLabel.setFont(searchLabel.getFont().deriveFont(Font.BOLD,
-              searchLabel.getFont().getSize2D() * 0.8f));
+        searchLabel.setFont(wholePointFont(searchLabel.getFont(), Font.BOLD, 0.8f));
         GridBagConstraints constraints = new GridBagConstraints();
         constraints.gridx = 0;
         constraints.gridy = 0;
@@ -733,7 +733,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private JLabel createRouteWorkspaceHeading(String text) {
         JLabel heading = new JLabel(text);
         heading.setForeground(PLANNED_ROUTE_COLOR);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, heading.getFont().getSize2D() * 0.85f));
+        heading.setFont(wholePointFont(heading.getFont(), Font.BOLD, 0.85f));
         return heading;
     }
 
@@ -946,7 +946,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private JLabel createRouteFieldLabel(String textKey) {
         JLabel label = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, textKey));
         label.setForeground(ROUTE_MUTED_COLOR);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         return label;
     }
 
@@ -1683,7 +1683,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
           JLabel status = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routePlanner.empty.text"));
         status.setForeground(ROUTE_TEXT_COLOR);
-        status.setFont(status.getFont().deriveFont(Font.BOLD, status.getFont().getSize2D() * 1.3f));
+        status.setFont(wholePointFont(status.getFont(), Font.BOLD, 1.3f));
         constraints = new GridBagConstraints();
         constraints.gridx = 0;
         constraints.gridy = 1;
