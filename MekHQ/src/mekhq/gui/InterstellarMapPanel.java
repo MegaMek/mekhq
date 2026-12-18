@@ -2278,8 +2278,7 @@ public class InterstellarMapPanel extends JPanel {
                 currentLocationRingCenter = null;
                 currentLocationCharging = false;
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    RenderViewKey renderViewKey = RenderViewKey.create(getWidth(), getHeight(), conf.centerX,
-                        conf.centerY, conf.scale, pixelScale);
+                    RenderViewKey renderViewKey = getMapCanvasViewKey(pixelScale);
                 double size = getSystemMarkerSize();
 
                     final Stroke thick = new BasicStroke(1.35f, BasicStroke.CAP_ROUND,
@@ -9369,19 +9368,19 @@ public class InterstellarMapPanel extends JPanel {
     /**
      * Computes the map-coordinate from the screen coordinate system
      */
-    private double scr2mapX(double x) {
+    double scr2mapX(double x) {
         return (x - getMapViewportWidth() / 2.0) / conf.scale - conf.centerX;
     }
 
-    private double map2scrX(double x) {
+    double map2scrX(double x) {
         return getMapViewportWidth() / 2.0 + (x + conf.centerX) * conf.scale;
     }
 
-    private double scr2mapY(double y) {
+    double scr2mapY(double y) {
         return (getMapViewportHeight() / 2.0 - y) / conf.scale + conf.centerY;
     }
 
-    private double map2scrY(double y) {
+    double map2scrY(double y) {
         return getMapViewportHeight() / 2.0 - (y - conf.centerY) * conf.scale;
     }
 
@@ -9397,23 +9396,40 @@ public class InterstellarMapPanel extends JPanel {
         return (mapPanel == null) ? getHeight() : mapPanel.getHeight();
     }
 
+    /** The view the map canvas paints its territory, background and culling bounds from. */
+    RenderViewKey getMapCanvasViewKey(double pixelScale) {
+        return RenderViewKey.create(getMapViewportWidth(), getMapViewportHeight(), conf.centerX, conf.centerY,
+              conf.scale, pixelScale);
+    }
+
     /** Renders the map into a square image centered on the current view, at the current zoom. */
-    BufferedImage renderStarMapImage(int imageSize) {
+    private BufferedImage renderStarMapImage(int imageSize) {
         BufferedImage image = new BufferedImage(imageSize, imageSize, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
+        try {
+            withExportCanvas(imageSize, () -> mapPanel.print(graphics));
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+
+    /**
+     * Enlarges only the map canvas to a square of the given size, keeping the camera where it is, runs the export
+     * painting, then restores the canvas.
+     */
+    void withExportCanvas(int imageSize, Runnable exportPainter) {
         Dimension originalSize = mapPanel.getSize();
         try {
             prepareStaticCartography();
             clearRenderLayerCaches();
             mapPanel.setSize(imageSize, imageSize);
-            mapPanel.print(graphics);
+            exportPainter.run();
         } finally {
-            graphics.dispose();
             mapPanel.setSize(originalSize);
             clearRenderLayerCaches();
             mapPanel.repaint();
         }
-        return image;
     }
 
     private AffineTransform getMap2ScrTransform() {

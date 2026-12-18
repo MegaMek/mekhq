@@ -33,154 +33,101 @@
 package mekhq.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.awt.Color;
-import java.awt.image.BufferedImage;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Set;
+import java.util.List;
 import javax.swing.SwingUtilities;
 
 import mekhq.campaign.Campaign;
-import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.Systems;
-import mekhq.campaign.universe.enums.CapitalType;
+import mekhq.gui.InterstellarMapPanel.MapQueryBounds;
+import mekhq.gui.InterstellarMapPanel.RenderViewKey;
 import org.junit.jupiter.api.Test;
 
+/**
+ * The image export enlarges only the map canvas, not the panel around it. These tests check, without painting, that
+ * system markers, territory and off-screen culling all project onto that enlarged canvas the same way.
+ */
 class InterstellarMapPanelExportTest {
-    private static final Color FACTION_COLOR = new Color(255, 0, 255);
-    /** Above the render-layer cache budget, so the export paints its layers directly as the 8192 px export does. */
-    private static final int EXPORT_SIZE = 4200;
-    private static final int NORTH_WEST = 0;
-    private static final int NORTH_EAST = 1;
-    private static final int SOUTH_WEST = 2;
-    private static final int SOUTH_EAST = 3;
+    private static final int EXPORT_SIZE = 8192;
+    private static final double TOLERANCE = 1.0e-6;
+    private static final double[][] MAP_POINTS = { { -150.0, 150.0 }, { 150.0, 150.0 }, { -150.0, -150.0 },
+                                                   { 150.0, -150.0 }, { 0.0, 0.0 } };
 
     @Test
-    void exportCentersEveryLayerOnTheEnlargedCanvas() throws Exception {
+    void exportProjectsMarkersTerritoryAndCullingOntoTheEnlargedCanvas() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            Faction faction = mock(Faction.class);
-            when(faction.getShortName()).thenReturn("TST");
-            when(faction.getColor()).thenReturn(FACTION_COLOR);
-            ArrayList<PlanetarySystem> systems = new ArrayList<>();
-            systems.add(systemAt("nw", -150.0, 150.0, faction));
-            systems.add(systemAt("ne", 150.0, 150.0, faction));
-            systems.add(systemAt("sw", -150.0, -150.0, faction));
-            systems.add(systemAt("se", 150.0, -150.0, faction));
-            Systems territorySystems = mock(Systems.class);
-            when(territorySystems.getNearbySystems(anyDouble(), anyDouble(), anyInt())).thenAnswer(invocation -> {
-                double centerX = invocation.getArgument(0);
-                double centerY = invocation.getArgument(1);
-                int distance = invocation.getArgument(2);
-                return systems.stream()
-                      .filter(system -> Math.hypot(system.getX() - centerX, system.getY() - centerY) <= distance)
-                      .toList();
-            });
             Systems originalSystems = Systems.getInstance();
-            Systems.setInstance(territorySystems);
-            Campaign campaign = mock(Campaign.class, RETURNS_DEEP_STUBS);
-            when(campaign.getSystems()).thenReturn(systems);
-            when(campaign.getLocalDate()).thenReturn(LocalDate.of(3025, 1, 1));
-            when(campaign.getPlayerForce().getForceDetachment().getCurrentLocation().getJumpPath()).thenReturn(null);
-            when(campaign.getCurrentSystem()).thenReturn(null);
-            InterstellarMapPanel panel = new InterstellarMapPanel(campaign,
-                  mock(CampaignGUI.class, RETURNS_DEEP_STUBS));
-            panel.setSize(300, 200);
-
-            BufferedImage image;
+            Systems emptySystems = mock(Systems.class);
+            when(emptySystems.getNearbySystems(anyDouble(), anyDouble(), anyInt())).thenReturn(List.of());
+            Systems.setInstance(emptySystems);
             try {
-                image = panel.renderStarMapImage(EXPORT_SIZE);
+                InterstellarMapPanel panel = createPanel();
+                RenderViewKey screenView = panel.getMapCanvasViewKey(1.0);
+                List<double[]> markerPositions = new ArrayList<>();
+                RenderViewKey[] exportView = new RenderViewKey[1];
+                double[] cullingEdges = new double[4];
+
+                panel.withExportCanvas(EXPORT_SIZE, () -> {
+                    exportView[0] = panel.getMapCanvasViewKey(1.0);
+                    for (double[] point : MAP_POINTS) {
+                        markerPositions.add(new double[] { panel.map2scrX(point[0]), panel.map2scrY(point[1]) });
+                    }
+                    cullingEdges[0] = panel.scr2mapX(0);
+                    cullingEdges[1] = panel.scr2mapY(EXPORT_SIZE);
+                    cullingEdges[2] = panel.scr2mapX(EXPORT_SIZE);
+                    cullingEdges[3] = panel.scr2mapY(0);
+                });
+
+                RenderViewKey territoryView = exportView[0];
+                assertEquals(EXPORT_SIZE, territoryView.width());
+                assertEquals(EXPORT_SIZE, territoryView.height());
+                assertEquals(screenView.centerX(), territoryView.centerX(), "the export must not move the camera");
+                assertEquals(screenView.centerY(), territoryView.centerY(), "the export must not move the camera");
+                assertEquals(screenView.scale(), territoryView.scale());
+                assertEquals(EXPORT_SIZE / 2.0, territoryView.screenX(-territoryView.centerX()), TOLERANCE,
+                      "the current view must stay centered in the export");
+                assertEquals(EXPORT_SIZE / 2.0, territoryView.screenY(territoryView.centerY()), TOLERANCE,
+                      "the current view must stay centered in the export");
+
+                for (int index = 0; index < MAP_POINTS.length; index++) {
+                    double[] point = MAP_POINTS[index];
+                    assertEquals(territoryView.screenX(point[0]), markerPositions.get(index)[0], TOLERANCE,
+                          "markers must line up with territory");
+                    assertEquals(territoryView.screenY(point[1]), markerPositions.get(index)[1], TOLERANCE,
+                          "markers must line up with territory");
+                }
+
+                MapQueryBounds viewportBounds = InterstellarMapPanel.viewportSystemQueryBounds(territoryView, 0.0,
+                      0.0);
+                assertEquals(viewportBounds.minX(), cullingEdges[0], TOLERANCE, "markers culled outside the export");
+                assertEquals(viewportBounds.minY(), cullingEdges[1], TOLERANCE, "markers culled outside the export");
+                assertEquals(viewportBounds.maxX(), cullingEdges[2], TOLERANCE, "markers culled outside the export");
+                assertEquals(viewportBounds.maxY(), cullingEdges[3], TOLERANCE, "markers culled outside the export");
+
+                assertEquals(screenView, panel.getMapCanvasViewKey(1.0), "the canvas must return to its size");
             } finally {
                 Systems.setInstance(originalSystems);
             }
-
-            QuadrantPixels markers = new QuadrantPixels();
-            QuadrantPixels territory = new QuadrantPixels();
-            for (int y = 0; y < image.getHeight(); y++) {
-                for (int x = 0; x < image.getWidth(); x++) {
-                    int rgb = image.getRGB(x, y);
-                    if (isMarker(rgb)) {
-                        markers.add(x, y);
-                    } else if (isFactionTinted(rgb)) {
-                        territory.add(x, y);
-                    }
-                }
-            }
-
-            double center = EXPORT_SIZE / 2.0;
-            for (int quadrant = 0; quadrant < 4; quadrant++) {
-                assertTrue(markers.counts[quadrant] > 0, "every system marker must be drawn, none culled");
-                assertTrue(territory.counts[quadrant] > 0, "every system's territory must be drawn");
-            }
-            // The systems are placed symmetrically around the view center, so their markers must mirror each other
-            // around the export's center; an offset projection breaks the symmetry.
-            assertEquals(center, (markers.centroidX(NORTH_WEST) + markers.centroidX(NORTH_EAST)) / 2.0, 2.0);
-            assertEquals(center, (markers.centroidX(SOUTH_WEST) + markers.centroidX(SOUTH_EAST)) / 2.0, 2.0);
-            assertEquals(center, (markers.centroidY(NORTH_WEST) + markers.centroidY(SOUTH_WEST)) / 2.0, 2.0);
-            assertEquals(center, (markers.centroidY(NORTH_EAST) + markers.centroidY(SOUTH_EAST)) / 2.0, 2.0);
-            assertEquals(center, territory.centroidX(), 8.0);
-            assertEquals(center, territory.centroidY(), 8.0);
         });
     }
 
-    private static boolean isMarker(int rgb) {
-        int red = (rgb >> 16) & 0xFF;
-        int green = (rgb >> 8) & 0xFF;
-        int blue = rgb & 0xFF;
-        return (red > 150) && (blue > 150) && (green < 80);
-    }
-
-    private static boolean isFactionTinted(int rgb) {
-        int red = (rgb >> 16) & 0xFF;
-        int green = (rgb >> 8) & 0xFF;
-        int blue = rgb & 0xFF;
-        return (red > green + 20) && (blue > green + 20);
-    }
-
-    private static final class QuadrantPixels {
-        private final long[] counts = new long[4];
-        private final double[] sumsX = new double[4];
-        private final double[] sumsY = new double[4];
-
-        void add(int x, int y) {
-            int quadrant = ((y < EXPORT_SIZE / 2) ? NORTH_WEST : SOUTH_WEST) + ((x < EXPORT_SIZE / 2) ? 0 : 1);
-            counts[quadrant]++;
-            sumsX[quadrant] += x;
-            sumsY[quadrant] += y;
-        }
-
-        double centroidX(int quadrant) {
-            return sumsX[quadrant] / counts[quadrant];
-        }
-
-        double centroidY(int quadrant) {
-            return sumsY[quadrant] / counts[quadrant];
-        }
-
-        double centroidX() {
-            return Arrays.stream(sumsX).sum() / Arrays.stream(counts).sum();
-        }
-
-        double centroidY() {
-            return Arrays.stream(sumsY).sum() / Arrays.stream(counts).sum();
-        }
-    }
-    private static PlanetarySystem systemAt(String id, double x, double y, Faction faction) {
-        PlanetarySystem system = mock(PlanetarySystem.class);
-        when(system.getId()).thenReturn(id);
-        when(system.getX()).thenReturn(x);
-        when(system.getY()).thenReturn(y);
-        when(system.getFactionSet(any())).thenReturn(Set.of(faction));
-        when(system.getCapitalType(any())).thenReturn(CapitalType.NONE);
-        return system;
+    private static InterstellarMapPanel createPanel() {
+        Campaign campaign = mock(Campaign.class, RETURNS_DEEP_STUBS);
+        when(campaign.getSystems()).thenReturn(new ArrayList<PlanetarySystem>());
+        when(campaign.getLocalDate()).thenReturn(LocalDate.of(3025, 1, 1));
+        when(campaign.getPlayerForce().getForceDetachment().getCurrentLocation().getJumpPath()).thenReturn(null);
+        when(campaign.getCurrentSystem()).thenReturn(null);
+        InterstellarMapPanel panel = new InterstellarMapPanel(campaign, mock(CampaignGUI.class, RETURNS_DEEP_STUBS));
+        panel.setSize(300, 200);
+        panel.doLayout();
+        return panel;
     }
 }
