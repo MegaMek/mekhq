@@ -48,9 +48,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -1780,7 +1782,7 @@ public class TransportCostCalculationsTest {
     }
 
     @Test
-    public void journeyCostIsTheCostPerJumpForEachJump() {
+    public void journeyCostIsTheJourneyFeePlusTheCostPerJumpForEachJump() {
         TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(9_000)));
         CampaignOptions options = campaignOptions(false, false);
         JumpPath threeJumps = mock(JumpPath.class);
@@ -1789,8 +1791,43 @@ public class TransportCostCalculationsTest {
         when(inSystem.getJumps()).thenReturn(0);
 
         try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
-            assertEquals(Money.of(300), local.calculateJourneyCost(options, threeJumps));
+            assertEquals(Money.of(400), local.calculateJourneyCost(options, threeJumps));
             assertTrue(local.calculateJourneyCost(options, inSystem).isZero(), "Travel within a system is free");
+        }
+    }
+
+    @Test
+    public void oneJumpCostsOneHundredSupportPointsPerScaleWithNoTransport() {
+        CampaignOptions options = campaignOptions(false, true);
+        TransportCostCalculations scaleOne = uncalculated(List.of(dropShipWithBattleValue(0)));
+        TransportCostCalculations scaleTwo = uncalculated(List.of(dropShipWithBattleValue(9_000)));
+
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            assertEquals(Money.of(1_000_000), scaleOne.calculateJourneyCost(options, 1));
+            assertEquals(Money.of(2_000_000), scaleTwo.calculateJourneyCost(options, 1));
+            assertTrue(scaleOne.calculateJourneyCost(options, 0).isZero());
+        }
+    }
+
+    @Test
+    public void journeyFeeIsScaledByTheTransportNeed() {
+        TransportCostCalculations local = spy(uncalculated(List.of(dropShipWithBattleValue(9_000))));
+        doReturn(0.5).when(local).getTransportNeed();
+        CampaignOptions options = campaignOptions(false, false);
+
+        assertEquals(Money.of(100), local.getBaseJourneyFee(options));
+        assertEquals(Money.of(50), local.getJourneyFee(options));
+        assertEquals(Money.of(200), local.calculateJourneyCost(options, 3));
+    }
+
+    @Test
+    public void remainingJourneyCostLeavesOutTheJourneyFee() {
+        TransportCostCalculations local = uncalculated(List.of(dropShipWithBattleValue(9_000)));
+        CampaignOptions options = campaignOptions(false, false);
+
+        try (MockedStatic<CargoStatistics> ignored = mockStatic(CargoStatistics.class)) {
+            assertEquals(Money.of(200), local.calculateRemainingJourneyCost(options, 2));
+            assertTrue(local.calculateRemainingJourneyCost(options, 0).isZero());
         }
     }
 
