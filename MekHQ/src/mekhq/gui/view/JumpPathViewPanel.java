@@ -34,11 +34,8 @@ package mekhq.gui.view;
 
 import static java.lang.Math.ceil;
 import static megamek.client.ui.util.FontHandler.symbolIcon;
-<<<<<<< HEAD
 import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
-=======
 import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
->>>>>>> 4bf5e39 (Fix #11559: Use Windows text rendering and whole-point HUD font sizes)
 
 import java.awt.Color;
 import java.awt.Component;
