@@ -33,6 +33,7 @@
 package mekhq.gui.view;
 
 import static megamek.client.ui.util.FontHandler.symbolIcon;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.Color;
 import java.awt.Component;
@@ -279,7 +280,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
         JLabel eyebrow = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "dossier.eyebrow.text"));
         eyebrow.setForeground(routeColor);
-        eyebrow.setFont(eyebrow.getFont().deriveFont(Font.BOLD, eyebrow.getFont().getSize2D() * 0.85f));
+        eyebrow.setFont(wholePointFont(eyebrow.getFont(), Font.BOLD, 0.85f));
         GridBagConstraints constraints = createFullWidthConstraints(0);
         constraints.insets = new Insets(0, 0, UIUtil.scaleForGUI(3), 0);
         header.add(eyebrow, constraints);
@@ -428,7 +429,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
                                                          ? "course.circuit.whole.text"
                                                          : "course.circuit.none.text")));
                         facts.setForeground(DOSSIER_MUTED_TEXT);
-            facts.setFont(facts.getFont().deriveFont(Font.PLAIN, facts.getFont().getSize2D() * 0.78f));
+            facts.setFont(wholePointFont(facts.getFont(), Font.PLAIN, 0.78f));
             constraints = new GridBagConstraints();
             constraints.gridx = 0;
             constraints.gridy = 1;
@@ -527,7 +528,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         if (systems.size() <= 2) {
             JLabel none = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "circuit.noDepartures.text"));
             none.setForeground(DOSSIER_MUTED_TEXT);
-            none.setFont(none.getFont().deriveFont(Font.PLAIN, none.getFont().getSize2D() * 0.78f));
+            none.setFont(wholePointFont(none.getFont(), Font.PLAIN, 0.78f));
             circuitDepartures.add(none, createFullWidthConstraints(0));
         } else {
             for (int index = 1; index < systems.size() - 1; index++) {
@@ -650,7 +651,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         if (schedule.dwells().isEmpty()) {
             JLabel none = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "schedule.noDwells.text"));
             none.setForeground(DOSSIER_MUTED_TEXT);
-            none.setFont(none.getFont().deriveFont(Font.PLAIN, none.getFont().getSize2D() * 0.78f));
+            none.setFont(wholePointFont(none.getFont(), Font.PLAIN, 0.78f));
             GridBagConstraints constraints = createFullWidthConstraints(row++);
             constraints.insets = new Insets(UIUtil.scaleForGUI(3), 0, UIUtil.scaleForGUI(4), 0);
             planner.add(none, constraints);
@@ -890,7 +891,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         approach.setLayout(new GridBagLayout());
         JLabel heading = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, headingKey));
         heading.setForeground(column == 0 ? DOSSIER_TEXT : DOSSIER_ACTIVE);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, heading.getFont().getSize2D() * 0.8f));
+        heading.setFont(wholePointFont(heading.getFont(), Font.BOLD, 0.8f));
         GridBagConstraints constraints = createFullWidthConstraints(0);
         constraints.insets = new Insets(0, 0, UIUtil.scaleForGUI(3), 0);
         approach.add(heading, constraints);
@@ -926,7 +927,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
         JLabel value = new JLabel();
         value.setForeground(DOSSIER_TEXT);
-        value.setFont(value.getFont().deriveFont(Font.BOLD, value.getFont().getSize2D() * 0.78f));
+        value.setFont(wholePointFont(value.getFont(), Font.BOLD, 0.78f));
         value.setHorizontalAlignment(SwingConstants.TRAILING);
         constraints = new GridBagConstraints();
         constraints.gridx = 1;
@@ -1095,7 +1096,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         result.add(label, constraints);
 
         value.setForeground(DOSSIER_TEXT);
-        value.setFont(value.getFont().deriveFont(Font.BOLD, value.getFont().getSize2D() * 0.82f));
+        value.setFont(wholePointFont(value.getFont(), Font.BOLD, 0.82f));
         value.setHorizontalAlignment(SwingConstants.TRAILING);
         constraints = new GridBagConstraints();
         constraints.gridx = 1;
@@ -1157,7 +1158,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         input.setLayout(new GridBagLayout());
         JLabel label = new JLabel(labelText);
         label.setForeground(DOSSIER_MUTED_TEXT);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         label.setLabelFor(control);
         label.setToolTipText(tooltip);
 
@@ -1184,7 +1185,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
     private JLabel createPlannerLabel(String labelKey) {
         JLabel label = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, labelKey));
         label.setForeground(DOSSIER_MUTED_TEXT);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         return label;
     }
 
@@ -1284,8 +1285,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
                         case CAUTION -> DOSSIER_ACTIVE;
                         default -> DOSSIER_MUTED_TEXT;
                     });
-                    legFacts.setFont(legFacts.getFont().deriveFont(Font.PLAIN,
-                          legFacts.getFont().getSize2D() * 0.74f));
+                    legFacts.setFont(wholePointFont(legFacts.getFont(), Font.PLAIN, 0.74f));
                     legFacts.getAccessibleContext().setAccessibleName(legFacts.getText());
                     constraints = new GridBagConstraints();
                     constraints.gridx = 1;
@@ -1388,7 +1388,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
         private void addTimelineEvent(JPanel waypoint, int row, String eventText, String momentText) {
           JLabel event = new JLabel(eventText);
           event.setForeground(DOSSIER_MUTED_TEXT);
-          event.setFont(event.getFont().deriveFont(Font.BOLD, event.getFont().getSize2D() * 0.78f));
+          event.setFont(wholePointFont(event.getFont(), Font.BOLD, 0.78f));
           GridBagConstraints constraints = new GridBagConstraints();
           constraints.gridx = 1;
           constraints.gridy = row;
@@ -1401,7 +1401,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
           JLabel moment = new JLabel(momentText);
           moment.setForeground(DOSSIER_TEXT);
-          moment.setFont(moment.getFont().deriveFont(Font.PLAIN, moment.getFont().getSize2D() * 0.78f));
+          moment.setFont(wholePointFont(moment.getFont(), Font.PLAIN, 0.78f));
           moment.setHorizontalAlignment(SwingConstants.TRAILING);
           constraints = new GridBagConstraints();
           constraints.gridx = 2;
@@ -1423,7 +1423,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
         JLabel heading = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, headingKey));
         heading.setForeground(DOSSIER_ACCENT);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, heading.getFont().getSize2D() * 0.85f));
+        heading.setFont(wholePointFont(heading.getFont(), Font.BOLD, 0.85f));
         GridBagConstraints constraints = createFullWidthConstraints(0);
         constraints.insets = new Insets(0, 0, UIUtil.scaleForGUI(5), 0);
         section.add(heading, constraints);
@@ -1436,7 +1436,7 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
         JLabel label = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, labelKey));
         label.setForeground(DOSSIER_MUTED_TEXT);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         label.setAlignmentX(LEFT_ALIGNMENT);
         metric.add(label);
 

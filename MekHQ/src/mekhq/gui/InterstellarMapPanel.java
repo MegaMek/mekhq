@@ -37,6 +37,7 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveBioweapons;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveDiseases;
 import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.*;
 import java.awt.MultipleGradientPaint.CycleMethod;
@@ -3024,7 +3025,7 @@ public class InterstellarMapPanel extends JPanel {
           reachabilityControl.add(Box.createHorizontalGlue());
           JLabel hopLabel = new JLabel(hopLabelText);
           hopLabel.setForeground(LAYER_CONTROL_TEXT);
-          hopLabel.setFont(hopLabel.getFont().deriveFont(Font.PLAIN, hopLabel.getFont().getSize2D() * 0.78f));
+          hopLabel.setFont(wholePointFont(hopLabel.getFont(), Font.PLAIN, 0.78f));
           hopLabel.setLabelFor(reachabilityHops);
           reachabilityControl.add(hopLabel);
           reachabilityControl.add(Box.createRigidArea(new Dimension(UIUtil.scaleForGUI(4), 0)));
@@ -4469,7 +4470,7 @@ public class InterstellarMapPanel extends JPanel {
         JLabel label = new JLabel(text);
         label.setOpaque(false);
         label.setForeground(PLANNED_ROUTE_COLOR);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.85f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.85f));
         label.setBorder(BorderFactory.createEmptyBorder(0, UIUtil.scaleForGUI(2), UIUtil.scaleForGUI(3), 0));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         return (label);
