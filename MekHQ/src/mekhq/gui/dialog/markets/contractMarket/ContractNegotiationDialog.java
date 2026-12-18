@@ -955,7 +955,7 @@ public class ContractNegotiationDialog extends JDialog {
 
     private void raise(Clause clause) {
         int index = clause.ordinal();
-        if (currentStep[index] >= CHAOS_CONTRACT_MAXIMUM_STEP_VALUE) {
+        if (currentStep[index] >= NegotiationStepMath.topDistinctStep(clause.term)) {
             return;
         }
 
@@ -1079,7 +1079,7 @@ public class ContractNegotiationDialog extends JDialog {
                                                     : "negotiate.contractMarket.why.locked");
         }
         int index = clause.ordinal();
-        if (currentStep[index] >= CHAOS_CONTRACT_MAXIMUM_STEP_VALUE) {
+        if (currentStep[index] >= NegotiationStepMath.topDistinctStep(clause.term)) {
             return getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.why.top");
         }
         if (currentStep[index] < originalStep[index]) {
@@ -2003,6 +2003,8 @@ public class ContractNegotiationDialog extends JDialog {
                 int gap = scaleForGUI(2);
                 int cellHeight = scaleForGUI(18);
                 double cell = (getWidth() - gap * (steps - 1)) / (double) steps;
+                int raiseLimit = max(origin, Math.min(NegotiationStepMath.topDistinctStep(clause.term),
+                      origin + capPerTerm));
                 if (locked) {
                     canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f));
                 }
@@ -2026,7 +2028,7 @@ public class ContractNegotiationDialog extends JDialog {
                         canvas.setColor(TEXT);
                         canvas.fillRect(x, cellHeight + scaleForGUI(3), width, scaleForGUI(2));
                     }
-                    if (!locked && step == Math.min(steps, origin + capPerTerm)) {
+                    if (!locked && step == raiseLimit) {
                         canvas.setColor(BORDER_CYAN);
                         canvas.drawRect(x, 0, width - 1, cellHeight - 1);
                     }

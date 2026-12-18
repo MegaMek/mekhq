@@ -374,6 +374,19 @@ public class AdvancedMedicalAlternateHealing {
             // genuinely permanent under the active campaign options).
             boolean willResolveThisCycle = injury.getTime() <= 0;
 
+            // A delayed recovery was already decided by an earlier final check, so once the extra time runs out the
+            // injury heals without another one.
+            if (willResolveThisCycle && injury.getExtended()) {
+                HealingMarginOfSuccessEffects outcome = processHealingEffects(campaign, patient, injury,
+                      HealingMarginOfSuccessEffects.RECOVERY);
+                if (isUnderAcademyCare) {
+                    processAcademyCareLogUpdates(today, patient, injury, outcome);
+                } else {
+                    processTaskAwardsAndPersonnelLogUpdates(today, patient, doctor, injury, outcome);
+                }
+                return;
+            }
+
             boolean useEdge = campaign.getCampaignOptions().get(CampaignOption.USE_EDGE);
             useEdge = useEdge && healingSPAOptions.hasMedicalEdge() && willResolveThisCycle;
             int marginOfSuccess = isUnderAcademyCare
@@ -702,7 +715,26 @@ public class AdvancedMedicalAlternateHealing {
         boolean isUseKinderHealing = campaign.getCampaignOptions()
                                            .get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL_FEWER_PERMANENT_INJURIES);
         HealingMarginOfSuccessEffects healingEffect = getEffectFromHealingAttempt(marginOfSuccess, isUseKinderHealing);
+        return processHealingEffects(campaign, patient, injury, healingEffect);
+    }
 
+    /**
+     * Applies the concrete effects of a healing outcome to the patient and injury.
+     *
+     * <p>A delayed outcome marks the injury as extended, so it heals without another final check once the added
+     * recovery time runs out.</p>
+     *
+     * @param campaign      the {@link Campaign} context
+     * @param patient       the person undergoing healing
+     * @param injury        the injury being updated
+     * @param healingEffect the healing outcome to apply
+     *
+     * @return {@code healingEffect}
+     *
+     * @since 0.51.01
+     */
+    private static HealingMarginOfSuccessEffects processHealingEffects(Campaign campaign, Person patient,
+          Injury injury, HealingMarginOfSuccessEffects healingEffect) {
         // Some healing effects are mutually exclusive. These conditionals are constructed so we bypass illogical
         // values.
         LocalDate today = campaign.getLocalDate();
@@ -724,6 +756,7 @@ public class AdvancedMedicalAlternateHealing {
         } else {
             if (healingEffect.isDelayed()) {
                 injury.changeTime(healingEffect.getHealingDelay(injury.getOriginalTime()));
+                injury.setExtended(true);
             } else if (healingEffect.isPermanent()) {
                 injury.setPermanent(true);
             }

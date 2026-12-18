@@ -35,6 +35,7 @@ package mekhq.gui.view;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveBioweapons;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveDiseases;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllSystemSpecificDiseasesWithCures;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.*;
 import java.awt.event.MouseEvent;
@@ -211,14 +212,14 @@ public class PlanetViewPanel extends JScrollablePanel {
 
         JLabel eyebrow = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "dossier.eyebrow.text"));
         eyebrow.setForeground(DOSSIER_ACCENT);
-        eyebrow.setFont(eyebrow.getFont().deriveFont(Font.BOLD, eyebrow.getFont().getSize2D() * 0.85f));
+        eyebrow.setFont(wholePointFont(eyebrow.getFont(), Font.BOLD, 0.85f));
         GridBagConstraints constraints = createFullWidthConstraints(0);
         constraints.insets = new Insets(0, 0, UIUtil.scaleForGUI(3), 0);
         header.add(eyebrow, constraints);
 
         JLabel systemName = new JLabel(printableSystemName);
         systemName.setForeground(DOSSIER_TEXT);
-        systemName.setFont(systemName.getFont().deriveFont(Font.BOLD, systemName.getFont().getSize2D() * 1.35f));
+        systemName.setFont(wholePointFont(systemName.getFont(), Font.BOLD, 1.35f));
         constraints = createFullWidthConstraints(1);
         constraints.insets = new Insets(0, 0, UIUtil.scaleForGUI(4), 0);
         header.add(systemName, constraints);
@@ -289,7 +290,7 @@ public class PlanetViewPanel extends JScrollablePanel {
 
         JLabel label = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, labelKey));
         label.setForeground(warning ? DOSSIER_WARNING : DOSSIER_MUTED_TEXT);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         metric.add(label);
 
@@ -759,7 +760,7 @@ public class PlanetViewPanel extends JScrollablePanel {
     private JLabel createSectionHeading(String headingKey) {
         JLabel heading = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, headingKey));
         heading.setForeground(DOSSIER_ACCENT);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, heading.getFont().getSize2D() * 0.85f));
+        heading.setFont(wholePointFont(heading.getFont(), Font.BOLD, 0.85f));
         return heading;
     }
 
