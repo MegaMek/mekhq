@@ -488,6 +488,46 @@ class AdvancedMedicalAlternateHealingTest {
     }
 
     @Test
+    @DisplayName("processNewDay heals a delayed injury without another final check once its extra time runs out")
+    void processNewDay_delayedInjuryHealsWithoutAnotherFinalCheck() {
+        Campaign campaign = mock(Campaign.class);
+        CampaignOptions campaignOptions = mock(CampaignOptions.class);
+        Person doctor = mock(Person.class);
+        Person patient = mock(Person.class);
+        Injury injury = mock(Injury.class);
+        PersonnelOptions options = mock(PersonnelOptions.class);
+
+        when(campaign.getLocalDate()).thenReturn(TUESDAY);
+        when(campaign.getCampaignOptions()).thenReturn(campaignOptions);
+        when(campaignOptions.get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL_FEWER_PERMANENT_INJURIES))
+              .thenReturn(false);
+        when(campaignOptions.get(CampaignOption.USE_FATIGUE)).thenReturn(true);
+        when(campaignOptions.get(CampaignOption.FATIGUE_RATE)).thenReturn(2);
+        when(doctor.getOptions()).thenReturn(options);
+        when(patient.getOptions()).thenReturn(options);
+        when(patient.getPermanentInjuries()).thenReturn(List.of());
+        when(patient.getInjuries()).thenReturn(List.of(injury));
+        when(injury.getSubType()).thenReturn(NORMAL);
+        when(injury.getLocation()).thenReturn(GENERIC);
+        when(injury.getTime()).thenReturn(0);
+        when(injury.getExtended()).thenReturn(true);
+        when(injury.getName()).thenReturn("Broken arm");
+
+        try (MockedStatic<PatientLogger> patientLogger = mockStatic(PatientLogger.class);
+              MockedStatic<MedicalLogger> ignoredMedicalLogger = mockStatic(MedicalLogger.class)) {
+            AdvancedMedicalAlternateHealing.processNewDay(campaign, patient, doctor);
+
+            patientLogger.verify(() -> PatientLogger.successfullyTreatedAltAdvancedMedical(doctor, patient, TUESDAY,
+                  "Broken arm"));
+        }
+
+        verify(doctor, never()).checkSkill(anyString(), any());
+        verify(patient).removeInjury(injury, TUESDAY);
+        verify(patient).changeFatigue(0);
+        verify(doctor).changeNTasks(1);
+    }
+
+    @Test
     @DisplayName("processNewDayUnderAcademyCare heals at the assisted pace against the flat academy target number")
     void processNewDayUnderAcademyCare_healsAgainstFlatTargetNumber() {
         Campaign campaign = mock(Campaign.class);
@@ -676,6 +716,7 @@ class AdvancedMedicalAlternateHealingTest {
 
             assertSame(HealingMarginOfSuccessEffects.RECOVERY_DELAYED, effect);
             verify(injury).changeTime(5);
+            verify(injury).setExtended(true);
             verify(patient).changeFatigue(15);
             fatigue.verify(() -> Fatigue.processFatigueActions(campaign, patient));
             medicalLogger.verifyNoInteractions();

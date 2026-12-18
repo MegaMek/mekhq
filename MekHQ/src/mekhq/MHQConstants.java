@@ -50,6 +50,11 @@ public final class MHQConstants extends SuiteConstants {
     public static final int PREGNANCY_STANDARD_DURATION = 280; // standard duration of a pregnancy in days (40 weeks)
     public static final String EGO_OBJECTIVE_NAME = "Player";
     public static final String DISCORD_LINK = "https://discord.gg/megamek";
+    /**
+     * The #bug-reports channel, where players without a GitHub account report a bug by typing {@code /bug}. It
+     * opens only for members of the server; others join through {@link #DISCORD_LINK} first.
+     */
+    public static final String DISCORD_BUG_REPORT_LINK = "https://discord.com/channels/458705327911731231/1579666389302644836";
     // endregion General Constants
 
     // region Faction Generation Constants
