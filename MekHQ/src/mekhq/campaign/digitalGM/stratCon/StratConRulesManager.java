@@ -277,10 +277,10 @@ public class StratConRulesManager {
     /**
      * Generates the normal scenarios due today, one for each entry in {@code scenarioSectors}.
      *
-     * <p>Each lands in its sector - a random one for a {@code null} entry, or if its own is full - on a random free hex
-     * (see {@link StratConContractInitializer#getUnoccupiedCoords}). Any hex without a scenario, facility, or occupying
-     * point of interest will do; hexes where player formations are deployed are a little likelier, the more so the
-     * more formations are there. A scenario landing on deployed formations is an ambush, fought by them.
+     * <p>Each lands in its sector - a random one for a {@code null} entry, or if its own is full - on a random free
+     * hex (see {@link StratConContractInitializer#getUnoccupiedCoords}). Any hex without a scenario, facility, or
+     * occupying point of interest will do; hexes where player formations are deployed are a little likelier, the more
+     * so the more formations are there. A scenario landing on deployed formations is an ambush, fought by them.
      * Otherwise a random available force seeds it and the player chooses who fights it.</p>
      *
      * <p>After scenarios are generated, OpFors, events, etc. are finalized for each scenario.</p>
@@ -288,7 +288,8 @@ public class StratConRulesManager {
      * @param campaign        The current campaign.
      * @param campaignState   The relevant StratCon campaign state.
      * @param contract        The relevant contract.
-     * @param scenarioSectors the sector each scenario appears in, one entry per scenario; {@code null} for a random one
+     * @param scenarioSectors the sector each scenario appears in, one entry per scenario; {@code null} for a random
+     *                        one
      */
     public static void generateDailyScenariosForTrack(Campaign campaign, StratConCampaignState campaignState,
           AbstractContract contract, List<StratConTrackState> scenarioSectors) {
@@ -684,8 +685,9 @@ public class StratConRulesManager {
     }
 
     /**
-     * Finalizes the backing scenario as {@link #finalizeBackingScenario(Campaign, AbstractContract, StratConTrackState,
-     * boolean, StratConScenario)} does.
+     * Finalizes the backing scenario as
+     * {@link #finalizeBackingScenario(Campaign, AbstractContract, StratConTrackState, boolean, StratConScenario)}
+     * does.
      *
      * @param campaign                 The current campaign.
      * @param contract                 The contract associated with the scenario.
@@ -751,10 +753,10 @@ public class StratConRulesManager {
      * Determines if a given StratCon scenario should be marked as critical within the context of a contract.
      * <p>
      * Special scenarios, strategic objectives, combat challenges, and attacks on facilities of the player's side are
-     * never Turning Points. Any other scenario has a
-     * one-in-three chance of being one, whatever the contract's command rights: command rights are felt through
-     * Deployment Orders instead (see {@link StratConDeploymentOrders}). Under House command rights, a Turning Point also
-     * brings the House commander's attached units. Turning Point scenarios can cause CVP to be increased or decreased.
+     * never Turning Points. Any other scenario has a one-in-three chance of being one, whatever the contract's command
+     * rights: command rights are felt through Deployment Orders instead (see {@link StratConDeploymentOrders}). Under
+     * House command rights, a Turning Point also brings the House commander's attached units. Turning Point scenarios
+     * can cause CVP to be increased or decreased.
      * </p>
      *
      * @param contract          The {@link AbstractContract} representing the current contract.
@@ -1487,7 +1489,9 @@ public class StratConRulesManager {
         commitPrimaryForces(campaign, scenario, track);
         if (!backingScenario.isFinalized()) {
             StratConGMs.mapGeneration(campaignOptions)
-                  .setScenarioTerrain(track, scenario, campaign.getCampaignOptions().get(CampaignOption.USE_NO_TORNADOES));
+                  .setScenarioTerrain(track,
+                        scenario,
+                        campaign.getCampaignOptions().get(CampaignOption.USE_NO_TORNADOES));
             StratConGMs.opForGeneration(campaignOptions).generateOpFor(backingScenario, contract, campaign);
         } else {
             // The OpFor was already generated (typically against the primary auto-assigned at scenario generation), so
@@ -1685,8 +1689,8 @@ public class StratConRulesManager {
      * at all, but an ambush (see {@link #startFacilityOperationAmbush}).</p>
      *
      * <p>Without Facility Operations, a fight no order started has its objectives rolled as they always were: a defend
-     * or evacuate objective for a facility on the player's side, or one of the hostile facility objectives for an
-     * enemy one, which then also always gets the objectives to capture or destroy it.</p>
+     * or evacuate objective for a facility on the player's side, or one of the hostile facility objectives for an enemy
+     * one, which then also always gets the objectives to capture or destroy it.</p>
      *
      * @param campaign  the current campaign
      * @param scenario  the scenario, set up but not yet finalized
@@ -1731,8 +1735,8 @@ public class StratConRulesManager {
 
     /**
      * Sets a facility scenario up as Facility Operations fight it: its result decides the facility's fate, which its
-     * briefing states in one line. See {@link #setupFacilityScenario(Campaign, StratConScenario, StratConFacility,
-     * FacilityOperation)}.
+     * briefing states in one line. See
+     * {@link #setupFacilityScenario(Campaign, StratConScenario, StratConFacility, FacilityOperation)}.
      *
      * @param scenario  the scenario, set up but not yet finalized
      * @param facility  the facility it is fought on
@@ -1757,9 +1761,9 @@ public class StratConRulesManager {
     }
 
     /**
-     * Sizes a facility template's own turrets to the facility's garrison: {@value #TURRETS_PER_GARRISON_STEP} for
-     * each garrison step, so a full Base fields the template's usual eight. With no garrison left there are none, and
-     * any objective about them alone goes too, so it can't be failed for want of turrets. Must be called before the
+     * Sizes a facility template's own turrets to the facility's garrison: {@value #TURRETS_PER_GARRISON_STEP} for each
+     * garrison step, so a full Base fields the template's usual eight. With no garrison left there are none, and any
+     * objective about them alone goes too, so it can't be failed for want of turrets. Must be called before the
      * scenario's forces are generated.
      *
      * @param backingScenario the scenario fought on the facility
@@ -1795,8 +1799,8 @@ public class StratConRulesManager {
     }
 
     /**
-     * Adds a line to a scenario's briefing saying what the fight decides. It is added as a scenario modifier, so it
-     * is written into the briefing along with the other modifiers' text, and again if the briefing is rebuilt.
+     * Adds a line to a scenario's briefing saying what the fight decides. It is added as a scenario modifier, so it is
+     * written into the briefing along with the other modifiers' text, and again if the briefing is rebuilt.
      *
      * @param backingScenario the scenario
      * @param stakesText      the line
@@ -1869,8 +1873,8 @@ public class StratConRulesManager {
      * enemy forces as well.
      *
      * <p>The facility is left as it is whatever the result (see
-     * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), and the briefing
-     * says so.</p>
+     * {@link #processFacilityAftermath(StratConFacility, boolean, boolean, FacilityOperation)}), and the briefing says
+     * so.</p>
      *
      * @param campaign       the current campaign
      * @param contract       the contract whose map holds the sector
@@ -2203,9 +2207,9 @@ public class StratConRulesManager {
      *
      * <p>No random scenario is ever rolled under "Essential Scenarios Only", or on a hex already held - by a facility,
      * whose own rules decide there, or by a point of interest the formation could not follow up. Otherwise a point of
-     * interest on the hex may rule the roll out, or make it certain - but not while a garrison-type
-     * contract is peaceful, between raids, when there is no enemy to field a scenario at all. Without a point of
-     * interest's say, it is the usual roll against the sector's scenario odds.</p>
+     * interest on the hex may rule the roll out, or make it certain - but not while a garrison-type contract is
+     * peaceful, between raids, when there is no enemy to field a scenario at all. Without a point of interest's say, it
+     * is the usual roll against the sector's scenario odds.</p>
      *
      * @param pointOfInterestOutcome what the points of interest on the hex want done to the roll
      * @param essentialScenariosOnly whether the "Essential Scenarios Only" option is on
@@ -2372,7 +2376,8 @@ public class StratConRulesManager {
                     continue;
                 }
 
-                boolean isUseEdge = campaignOptions.get(CampaignOption.USE_EDGE) && scout.getOptions().booleanOption(EDGE_RECON_FAIL);
+                boolean isUseEdge = campaignOptions.get(CampaignOption.USE_EDGE) &&
+                                          scout.getOptions().booleanOption(EDGE_RECON_FAIL);
                 // Directions are shuffled so scouts don't sweep each ring in a fixed clockwise order. The BFS still
                 // finishes each ring before moving outward, so the closest hexes are always scouted first.
                 for (int direction : getShuffledDirections()) {
@@ -2924,14 +2929,26 @@ public class StratConRulesManager {
      */
     private static void showReinforcementResultsDialog(Campaign campaign, Formation formation,
           ReinforcementResultsType result, String report) {
-        UUID commanderId = formation.getFormationCommanderID();
-        Person speaker = (commanderId == null) ?
+        UUID formationCommanderID = formation.getFormationCommanderID();
+        UUID campaignCommanderID = Objects.requireNonNull(campaign.getPlayerForce().getHumanResources()
+                                                                .getCommander(campaign.getCampaignOptions(),
+                                                                      campaign.getPlayerForce().isClanForce(),
+                                                                      campaign.getLocalDate())).getId();
+
+        boolean selfAddress = (!(campaignCommanderID == null) && formationCommanderID == campaignCommanderID);
+
+        Person speaker = (formationCommanderID == null) ?
                                null :
-                               campaign.getPlayerForce().getHumanResources().getPerson(commanderId);
+                               campaign.getPlayerForce().getHumanResources().getPerson(formationCommanderID);
+
+        String dialogAddress = selfAddress ?
+                                     getFormattedTextAt(RESOURCE_BUNDLE,
+                                           "StratConRulesManager.reinforcements.inCharacter.selfAddress") :
+                                     campaign.getCommanderAddress();
 
         String inCharacter = getFormattedTextAt(RESOURCE_BUNDLE,
               "StratConRulesManager.reinforcements.inCharacter." + result.name(),
-              campaign.getCommanderAddress(),
+              dialogAddress,
               formation.getName());
 
         new ImmersiveDialogSimple(campaign, speaker, null, inCharacter, null, report, null, false,
@@ -3115,9 +3132,9 @@ public class StratConRulesManager {
     /**
      * Utility method to determine if the current scenario's force commander's force is on defence.
      *
-     * <p>The commander's unit may sit in a child formation (for example a lance inside a company) while the combat team
-     * tag is on a parent formation, so the governing combat team is resolved by walking up the hierarchy rather than by
-     * the commander's own formation alone.</p>
+     * <p>The commander's unit may sit in a child formation (for example a lance inside a company) while the combat
+     * team tag is on a parent formation, so the governing combat team is resolved by walking up the hierarchy rather
+     * than by the commander's own formation alone.</p>
      */
     public static boolean commanderLanceHasDefensiveAssignment(AtBDynamicScenario scenario, Campaign campaign) {
         Person lanceCommander = scenario.getLanceCommander(campaign);
@@ -3412,8 +3429,7 @@ public class StratConRulesManager {
      * @param track             the {@link StratConTrackState} where the scenario is placed
      * @param forceID           the ID of the force for which the scenario is generated
      * @param scenarioCoords    the {@link StratConCoords} specifying where the scenario will be generated
-     * @param daysTilDeployment the number of days until the scenario takes place, or {@code null} for
-     *                          today
+     * @param daysTilDeployment the number of days until the scenario takes place, or {@code null} for today
      *
      * @return the generated {@link StratConScenario}, or {@code null} if scenario generation fails
      */
@@ -3468,8 +3484,7 @@ public class StratConRulesManager {
      * @param coords            the {@link StratConCoords} specifying where the scenario will be placed
      * @param template          the {@link ScenarioTemplate} to use for scenario generation; if {@code null}, a random
      *                          one is selected
-     * @param daysTilDeployment the number of days until the scenario takes place, or {@code null} for
-     *                          today
+     * @param daysTilDeployment the number of days until the scenario takes place, or {@code null} for today
      *
      * @return the generated {@link StratConScenario}, or {@code null} if scenario generation failed
      */
@@ -3791,8 +3806,8 @@ public class StratConRulesManager {
      * <p>A chance value of {@code 0} always fails, a value of {@code 1} always succeeds, and any higher value gives a
      * {@code 1 / facilityModifierChance} chance of success. On success, one facility is selected at random from
      * {@code availableFacilities} and its shared modifiers are applied as remote facility effects. A facility your
-     * employer holds answers only 1 time in {@link #EMPLOYER_LEND_DIE_SIZE}; when it does not, the fight gets no support
-     * and the facility stays ready.</p>
+     * employer holds answers only 1 time in {@link #EMPLOYER_LEND_DIE_SIZE}; when it does not, the fight gets no
+     * support and the facility stays ready.</p>
      *
      * @param scenario                the scenario receiving the facility modifiers
      * @param track                   the scenario's sector
@@ -4422,9 +4437,9 @@ public class StratConRulesManager {
     }
 
     /**
-     * Checks whether any part of a formation is deployed to the AO: the formation itself, any formation above it, or any
-     * sub-formation below it is assigned to a StratCon track. A formation above takes this one with it; a sub-formation
-     * below means part of this formation is already away.
+     * Checks whether any part of a formation is deployed to the AO: the formation itself, any formation above it, or
+     * any sub-formation below it is assigned to a StratCon track. A formation above takes this one with it; a
+     * sub-formation below means part of this formation is already away.
      *
      * @param formation      the formation to check
      * @param forcesInTracks the IDs of every force assigned to a StratCon track
@@ -4667,10 +4682,9 @@ public class StratConRulesManager {
     }
 
     /**
-     * Retrieves a list of units that are eligible for leadership deployment, matching them against the supplied
-     * primary formations rather than the scenario's committed primary forces. The deployment wizard uses this before
-     * commit, when the staged primary has not yet been written to the scenario and its primary force list is still
-     * empty.
+     * Retrieves a list of units that are eligible for leadership deployment, matching them against the supplied primary
+     * formations rather than the scenario's committed primary forces. The deployment wizard uses this before commit,
+     * when the staged primary has not yet been written to the scenario and its primary force list is still empty.
      *
      * @param campaign        The campaign instance holding the units and forces involved.
      * @param currentScenario The current StratCon scenario being processed.
@@ -5274,8 +5288,8 @@ public class StratConRulesManager {
     }
 
     /**
-     * Credits the contract's combat bonus to the player for winning an Essential (strategic-objective) scenario, or
-     * for another achievement a contract's special mechanics reward the same way (such as recovering a data cache).
+     * Credits the contract's combat bonus to the player for winning an Essential (strategic-objective) scenario, or for
+     * another achievement a contract's special mechanics reward the same way (such as recovering a data cache).
      *
      * <p>Combat pay is the per-battle bonus agreed during contract negotiation; it is paid out here, once per secured
      * Essential objective, rather than as a lump sum. Does nothing when the contract carries no positive combat
@@ -5630,8 +5644,8 @@ public class StratConRulesManager {
 
     /**
      * The furthest, in hexes, a deployed patrol can scout from its hex under Advanced Scouting: the patrol's scan
-     * range, plus one for any scout in a unit of 35 tons or less. A patrol with no scouts, or sitting on a scenario
-     * or a hostile facility, can't scout past its own hex.
+     * range, plus one for any scout in a unit of 35 tons or less. A patrol with no scouts, or sitting on a scenario or
+     * a hostile facility, can't scout past its own hex.
      *
      * @param coords   the hex the patrol is deployed to
      * @param forceID  the deployed patrol's ID
@@ -5702,16 +5716,16 @@ public class StratConRulesManager {
     }
 
     /**
-     * Whether none of a formation's scouts can scout past its own hex under Advanced Scouting, for want of reach
-     * rather than because the track's jamming took it away: a formation not on Patrol, with no unit of 35 tons or less
-     * and nothing on the track extending its scan range.
+     * Whether none of a formation's scouts can scout past its own hex under Advanced Scouting, for want of reach rather
+     * than because the track's jamming took it away: a formation not on Patrol, with no unit of 35 tons or less and
+     * nothing on the track extending its scan range.
      *
      * @param scouts                 the formation's scouts
      * @param scanRangeIncrease      the formation's scan range, including the track's changes
      * @param trackScanRangeIncrease the track's own change to scan range, included in {@code scanRangeIncrease}
      *
-     * @return {@code true} if the formation has scouts and none of them can reach, or was jammed out of, a hex past
-     *       its own
+     * @return {@code true} if the formation has scouts and none of them can reach, or was jammed out of, a hex past its
+     *       own
      *
      * @author Illiani
      * @since 0.51.01.16
@@ -5971,9 +5985,9 @@ public class StratConRulesManager {
     }
 
     /**
-     * As {@link #processIgnoredStratConScenario(StratConScenario, StratConTrackState, StratConCampaignState)}, with
-     * the campaign to report to. Only the enemy's counterattacks (see {@code StratConFacilityAttacks}) cost a
-     * facility when left unplayed.
+     * As {@link #processIgnoredStratConScenario(StratConScenario, StratConTrackState, StratConCampaignState)}, with the
+     * campaign to report to. Only the enemy's counterattacks (see {@code StratConFacilityAttacks}) cost a facility when
+     * left unplayed.
      *
      * @param scenario      the ignored scenario
      * @param track         its sector
