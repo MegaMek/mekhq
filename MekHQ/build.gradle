@@ -402,6 +402,9 @@ spotless {
 def mmDataDir = suiteDataFromPin ? suiteDataRoot.absolutePath : "${rootDir}/../mm-data"
 def mmGeneratedDir = suiteGeneratedRoot.absolutePath
 def mhqDataDir = "${layout.projectDirectory.asFile}/data"
+// Non-suite builds can use a MegaMek checkout predating the shared placeholder rule.
+def defaultPortrait = suiteDataRules.MegaMek.defaultPortrait ?: 'portraits/default.gif'
+def storyPortraits = 'storyarcs/**/images/portraits'
 
 // Never stage macOS/Windows directory-metadata junk, regardless of what a developer's
 // file browser may have dropped into the source tree.
@@ -413,7 +416,12 @@ tasks.withType(Sync).configureEach {
 tasks.register('stageDataImages', Sync) {
     description = "Syncs image data from mm-data"
     group = 'build'
-    from "${mmDataDir}/data/images"
+    from("${mmDataDir}/data/images") {
+        exclude "portraits"
+    }
+    from("${mmDataDir}/data/images") {
+        include defaultPortrait
+    }
     // Mirror faction logos into images/force/Units so MekHQ's force-icon code can resolve
     // them under data/images/force/ without duplicating the files in the source tree.
     from("${mmDataDir}/data/images/universe/factions") {
@@ -481,6 +489,7 @@ tasks.register('stageData', Sync) {
         exclude "fonts"
         exclude "mekfiles"
         exclude "rat"
+        exclude storyPortraits
         exclude "universe/planetary_systems/canon_systems"
         exclude "universe/planetary_systems/connector_systems"
         suiteDataRules.MekHQ.loose.each { pattern -> include pattern }
@@ -774,6 +783,12 @@ distributions {
 
             from(fileStagingDir) {
                 exclude 'history.txt'
+                // Non-suite Copy staging can retain files from an older distribution.
+                exclude "data/${storyPortraits}"
+                exclude { entry ->
+                    entry.path.startsWith('data/images/portraits/') &&
+                            entry.path != "data/images/${defaultPortrait}"
+                }
             }
 
             from("${projectDir}/scripts") {
