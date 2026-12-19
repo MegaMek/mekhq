@@ -33,6 +33,7 @@
 package mekhq.gui.dialog;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
+import static mekhq.MHQConstants.DISCORD_BUG_REPORT_LINK;
 import static mekhq.MHQConstants.DISCORD_LINK;
 import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
@@ -150,6 +151,7 @@ public class EasyBugReportDialog extends ImmersiveDialogCore {
      * <p>Row 1 contains:</p>
      * <ul>
      *     <li>A Discord link button</li>
+     *     <li>A "Report on Discord" button, for players without a GitHub account</li>
      *     <li>A "Save Campaign for Bug Report" button</li>
      * </ul>
      *
@@ -176,6 +178,13 @@ public class EasyBugReportDialog extends ImmersiveDialogCore {
         btnDiscord.setName(lblDiscord);
         buildUrlButton(btnDiscord, DISCORD_LINK);
         row1.add(btnDiscord);
+
+        // Players without a GitHub account report through the bug bot in #bug-reports instead.
+        String discordReportLabel = getTextAt(RESOURCE_BUNDLE, "EasyBugReport.dialog.button.discordReport");
+        RoundedJButton discordReportButton = new RoundedJButton(discordReportLabel);
+        discordReportButton.setName(discordReportLabel);
+        buildUrlButton(discordReportButton, DISCORD_BUG_REPORT_LINK);
+        row1.add(discordReportButton);
 
         String lblPackageBundle = getTextAt(RESOURCE_BUNDLE, "EasyBugReport.dialog.button.build");
         // Sized and coloured as the main thing to press: every other button here only opens a link.
