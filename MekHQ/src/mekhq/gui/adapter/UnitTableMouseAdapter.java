@@ -102,7 +102,6 @@ import mekhq.campaign.events.RepairStatusChangedEvent;
 import mekhq.campaign.events.units.UnitChangedEvent;
 import mekhq.campaign.events.units.UnitLogEvent;
 import mekhq.campaign.finances.Money;
-import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.Refit;
@@ -600,17 +599,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
         } else if (command.equals(COMMAND_CANCEL_ORDER)) {
             for (Unit u : units) {
-                Money refundAmount = u.getPurchaseCost()
-                                           .multipliedBy(gui.getCampaign()
-                                                               .getCampaignOptions()
-                                                               .get(CampaignOption.CANCELLED_ORDER_REFUND_MULTIPLIER));
-                if (gui.getCampaign().removeUnit(u.getId())) {
-                    gui.getCampaign().getPlayerForce().getFinances()
-                          .credit(TransactionType.EQUIPMENT_PURCHASE,
-                                gui.getCampaign().getLocalDate(),
-                                refundAmount,
-                                "refund for cancelled equipment sale");
-                }
+                gui.getCampaign().getQuartermaster().cancelUnitOrder(u);
             }
         } else if (command.equals(COMMAND_ARRIVE)) {
             for (Unit u : units) {

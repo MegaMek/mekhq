@@ -209,6 +209,8 @@ public abstract class Part implements IPartWork, ITechnology, ILocatable {
 
     // for delivery
     protected int daysToArrival;
+    // What the force paid for this whole stack while it is on order, so a cancelled order refunds only real money
+    private Money amountPaid = Money.zero();
 
     // all parts need a reference to campaign
     protected Campaign campaign;
@@ -870,6 +872,9 @@ public abstract class Part implements IPartWork, ITechnology, ILocatable {
 
         if (daysToArrival > 0) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "daysToArrival", daysToArrival);
+            if (amountPaid.isPositive()) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "amountPaid", amountPaid);
+            }
         }
 
         MHQXMLUtility.writeSimpleXMLTag(pw, indent, "brandNew", brandNew);
@@ -1092,6 +1097,8 @@ public abstract class Part implements IPartWork, ITechnology, ILocatable {
                     retVal.orderedAheadForUnitId = UUID.fromString(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysToArrival")) {
                     retVal.daysToArrival = Integer.parseInt(wn2.getTextContent());
+                } else if (wn2.getNodeName().equalsIgnoreCase("amountPaid")) {
+                    retVal.amountPaid = Money.fromXmlString(wn2.getTextContent().trim());
                 } else if (wn2.getNodeName().equalsIgnoreCase("workingOvertime")) {
                     retVal.workingOvertime = wn2.getTextContent().equalsIgnoreCase("true");
                 } else if (wn2.getNodeName().equalsIgnoreCase("isTeamSalvaging")) {
@@ -1854,6 +1861,10 @@ public abstract class Part implements IPartWork, ITechnology, ILocatable {
      */
     public void setDaysToArrival(int days) {
         daysToArrival = Math.max(days, 0);
+        if (daysToArrival == 0) {
+            // an order that has arrived can no longer be cancelled, so there is nothing left to refund
+            amountPaid = Money.zero();
+        }
     }
 
     /**
@@ -1861,6 +1872,37 @@ public abstract class Part implements IPartWork, ITechnology, ILocatable {
      */
     public int getDaysToArrival() {
         return daysToArrival;
+    }
+
+    /**
+     * @return what the force paid for this whole stack while it is on order; zero once it has arrived, or when it cost
+     *       nothing (a free order, salvage, or a part that came with a refit kit)
+     */
+    public Money getAmountPaid() {
+        return amountPaid;
+    }
+
+    /**
+     * Records what the force paid for this whole stack while it is on order, so cancelling the order refunds only what
+     * was actually spent.
+     *
+     * @param amountPaid the total paid for the stack
+     */
+    public void setAmountPaid(Money amountPaid) {
+        this.amountPaid = Objects.requireNonNull(amountPaid);
+    }
+
+    /**
+     * Shrinks what was paid for this stack in proportion when some of it is taken away, so what is left only carries
+     * its own share.
+     *
+     * @param remaining how much of the stack is left (parts, armor points or shots)
+     * @param total     how much the stack held before
+     */
+    public void keepShareOfAmountPaid(int remaining, int total) {
+        if ((remaining >= 0) && (remaining < total)) {
+            amountPaid = amountPaid.multipliedBy((long) remaining).dividedBy(total);
+        }
     }
 
     /**

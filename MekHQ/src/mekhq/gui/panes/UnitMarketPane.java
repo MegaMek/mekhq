@@ -38,8 +38,10 @@ import static mekhq.campaign.enums.DailyReportType.FINANCES;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javax.swing.*;
 import javax.swing.GroupLayout.Alignment;
@@ -480,6 +482,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
             return;
         }
 
+        final Map<UnitMarketOffer, Money> pricesPaid = new HashMap<>();
         for (final Iterator<UnitMarketOffer> offersIterator = offers.iterator(); offersIterator.hasNext(); ) {
             final UnitMarketOffer offer = offersIterator.next();
 
@@ -529,10 +532,11 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
                         price,
                         String.format(resources.getString("UnitMarketPane.PurchasedUnit.finances"),
                               entity.getShortName()));
+            pricesPaid.put(offer, price);
         }
 
         boolean isInstantDelivery = getCampaign().getCampaignOptions().get(CampaignOption.INSTANT_UNIT_MARKET_DELIVERY);
-        finalizeEntityAcquisition(offers, isInstantDelivery);
+        finalizeEntityAcquisition(offers, isInstantDelivery, pricesPaid);
     }
 
     public void addSelectedOffers() {
@@ -541,7 +545,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
             return;
         }
 
-        finalizeEntityAcquisition(offers, true);
+        finalizeEntityAcquisition(offers, true, Map.of());
     }
 
     /**
@@ -549,8 +553,11 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
      *
      * @param offers          the list of UnitMarketOffers to be finalized
      * @param instantDelivery indicates if the delivery should be instantaneous
+     * @param pricesPaid      what was paid for each offer, so cancelling a delivery refunds only real money; offers
+     *                        missing from it cost nothing
      */
-    private void finalizeEntityAcquisition(final List<UnitMarketOffer> offers, final boolean instantDelivery) {
+    private void finalizeEntityAcquisition(final List<UnitMarketOffer> offers, final boolean instantDelivery,
+          final Map<UnitMarketOffer, Money> pricesPaid) {
         for (final UnitMarketOffer offer : offers) {
             final Entity entity = offer.getEntity();
             if (entity == null) {
@@ -564,11 +571,12 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
             boolean isEmployerMarket = offer.getMarketType().isEmployer();
             int transitDuration = instantDelivery || isEmployerMarket ? 0 : offer.getTransitDuration();
 
-            getCampaign().addNewUnit(entity,
+            Unit unit = getCampaign().addNewUnit(entity,
                   false,
                   transitDuration,
                   UnitMarketType.getQuality(campaign, offer.getMarketType()),
                   UnitAcquisitionType.PURCHASED);
+            unit.setAmountPaid(pricesPaid.getOrDefault(offer, Money.zero()));
 
             if (!instantDelivery) {
                 getCampaign().addReport(ACQUISITIONS, "<font color='" +
