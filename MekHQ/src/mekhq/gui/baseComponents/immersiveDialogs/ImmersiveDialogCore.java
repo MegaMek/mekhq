@@ -38,8 +38,6 @@ import static java.lang.Math.min;
 import static megamek.client.ui.WrapLayout.wordWrap;
 import static megamek.client.ui.util.FlatLafStyleBuilder.setFontScaling;
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
-import static megamek.common.icons.Portrait.DEFAULT_PORTRAIT_FILENAME;
-import static megamek.common.icons.Portrait.NO_PORTRAIT_NAME;
 import static megamek.utilities.ImageUtilities.scaleImageIcon;
 import static mekhq.campaign.force.Formation.FORMATION_NONE;
 import static mekhq.gui.dialog.glossary.GlossaryConsole.DOCUMENTATION_COMMAND_STRING;
@@ -66,7 +64,6 @@ import jakarta.annotation.Nullable;
 import megamek.client.ratgenerator.RATGenerator;
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.codeUtilities.MathUtility;
-import megamek.common.icons.Portrait;
 import megamek.common.ui.AppIcons;
 import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
@@ -1246,9 +1243,9 @@ public class ImmersiveDialogCore extends JDialog {
 
     /**
      * Retrieves the speaker's icon for dialogs. If no speaker is supplied, the faction icon for the campaign is
-     * returned instead. A speaker with a non-default portrait always shows that portrait, whether or not they belong
-     * to the campaign. A speaker with the default portrait shows the campaign faction icon if they belong to the
-     * campaign, or their origin faction's logo otherwise.
+     * returned instead. A speaker with an installed portrait of their own always shows that portrait, whether or not
+     * they belong to the campaign. A speaker with the default portrait, or one whose image isn't installed, shows the
+     * campaign faction icon if they belong to the campaign, or their origin faction's logo otherwise.
      *
      * @param campaign the {@link Campaign} instance containing the faction icon; can be {@code null} to use a default
      *                 image.
@@ -1265,22 +1262,20 @@ public class ImmersiveDialogCore extends JDialog {
             return campaign.getCampaignFactionIcon();
         }
 
-        Image baseImage;
-        Portrait portrait = speaker.getPortrait();
-        boolean hasDefaultPortrait = portrait == null ||
-                                           portrait.getFilename().equalsIgnoreCase(DEFAULT_PORTRAIT_FILENAME) ||
-                                           portrait.getFilename().equalsIgnoreCase(NO_PORTRAIT_NAME);
-        if (!hasDefaultPortrait) {
-            baseImage = portrait.getBaseImage();
+        Image baseImage = null;
+        if (speaker.hasPortraitImage()) {
+            baseImage = speaker.getPortrait().getBaseImage();
         } else if (campaign.getPlayerForce().getHumanResources().getPersonnel().contains(speaker)) {
             return campaign.getCampaignFactionIcon();
         } else {
             ImageIcon factionLogo = RATGenerator.getFactionLogo(campaign.getGameYear(),
                   speaker.getOriginFaction().getShortName(), Color.BLACK);
-            if (factionLogo == null) {
-                return campaign.getCampaignFactionIcon();
+            if (factionLogo != null) {
+                baseImage = factionLogo.getImage();
             }
-            baseImage = factionLogo.getImage();
+        }
+        if (baseImage == null) {
+            return campaign.getCampaignFactionIcon();
         }
 
         // The following sorcery is due to the compressed manner in which personnel portraits are stored.

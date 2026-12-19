@@ -78,7 +78,8 @@ public class RandomPortraitGenerator {
      *
      * <p>The first directory in this sequence containing available portraits is used. If a random portrait is
      * successfully selected, a corresponding {@link Portrait} object is returned. If no valid portraits can be
-     * located, a default empty {@link Portrait} is returned and a warning is logged.</p>
+     * located, a default empty {@link Portrait} is returned. A warning is logged unless no portraits are installed
+     * for the person's gender at all.</p>
      *
      * @param personnel               all personnel in the campaign; used to determine already-assigned portraits when
      *                                duplicates are not allowed
@@ -154,11 +155,18 @@ public class RandomPortraitGenerator {
                       person.getFullTitle(),
                       chosenPortrait);
             }
-        } else {
+        } else if (hasAnyPortraitFor(genderFile)) {
             LOGGER.warn("Failed to generate portrait for {}. No possible portraits found.", person.getFullTitle());
+        } else {
+            // Having no portraits installed at all is a valid setup, not a failure
+            LOGGER.debug("No portraits installed for {}.", person.getFullTitle());
         }
 
         return new Portrait();
+    }
+
+    private static boolean hasAnyPortraitFor(File genderFile) {
+        return !getPossibleRandomPortraits(Set.of(), genderFile).isEmpty();
     }
 
     private static String getCatRoleGroup(Person person) {
