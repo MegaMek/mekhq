@@ -303,6 +303,8 @@ public class Unit implements ITechnology, ILocatable {
 
     // for delivery
     protected int daysToArrival;
+    // What the force paid for this unit while it is on order, so a cancelled order refunds only real money
+    private Money amountPaid = Money.zero();
 
     private MothballInfo mothballInfo;
 
@@ -3887,6 +3889,9 @@ public class Unit implements ITechnology, ILocatable {
 
         if (daysToArrival > 0) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "daysToArrival", daysToArrival);
+            if (amountPaid.isPositive()) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "amountPaid", amountPaid);
+            }
         }
 
         if (daysSinceMaintenance > 0) {
@@ -4027,6 +4032,8 @@ public class Unit implements ITechnology, ILocatable {
                     retVal.site = Integer.parseInt(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysToArrival")) {
                     retVal.daysToArrival = Integer.parseInt(wn2.getTextContent());
+                } else if (wn2.getNodeName().equalsIgnoreCase("amountPaid")) {
+                    retVal.amountPaid = Money.fromXmlString(wn2.getTextContent().trim());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysActivelyMaintained")) {
                     retVal.daysActivelyMaintained = Double.parseDouble(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysSinceMaintenance")) {
@@ -8903,10 +8910,33 @@ public class Unit implements ITechnology, ILocatable {
 
     public void setDaysToArrival(int days) {
         daysToArrival = days;
+        if (daysToArrival <= 0) {
+            // an order that has arrived can no longer be cancelled, so there is nothing left to refund
+            amountPaid = Money.zero();
+        }
     }
 
     public int getDaysToArrival() {
         return daysToArrival;
+    }
+
+    /**
+     * @return what the force paid for this unit while it is on order; zero once it has arrived, or when it cost
+     *       nothing (a free order, salvage, or an auction won with support points)
+     */
+    public Money getAmountPaid() {
+        return amountPaid;
+    }
+
+    /**
+     * Records what the force paid for this unit while it is on order, so cancelling the order refunds only what was
+     * actually spent. A unit that is already here keeps nothing, as its order can no longer be cancelled.
+     *
+     * @param amountPaid what the force paid for the unit
+     */
+    public void setAmountPaid(Money amountPaid) {
+        Objects.requireNonNull(amountPaid);
+        this.amountPaid = isPresent() ? Money.zero() : amountPaid;
     }
 
     /**
@@ -8932,6 +8962,7 @@ public class Unit implements ITechnology, ILocatable {
                     daysToArrival = 1;
                     return false;
                 } else {
+                    amountPaid = Money.zero();
                     MekHQ.triggerEvent(new UnitArrivedEvent(this));
                     return true;
                 }

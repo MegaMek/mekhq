@@ -116,7 +116,9 @@ import megamek.common.options.OptionsConstants;
 import megamek.common.options.PilotOptions;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.*;
+import megamek.common.util.fileUtils.AbstractDirectory;
 import megamek.logging.MMLogger;
+import mekhq.MHQStaticDirectoryManager;
 import mekhq.MekHQ;
 import mekhq.Utilities;
 import mekhq.campaign.AbstractLocation;
@@ -188,6 +190,7 @@ import mekhq.campaign.randomEvents.personalities.PersonalityTraitType;
 import mekhq.campaign.randomEvents.personalities.Reasoning;
 import mekhq.campaign.randomEvents.personalities.Social;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
+import mekhq.campaign.storyArc.StoryPortrait;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.campaign.universe.Faction;
@@ -1171,15 +1174,16 @@ public class Person implements ILocatable {
     /**
      * Retrieves the portrait image for a given entity, with optional fallback behavior.
      *
-     * <p>If the portrait is absent or matches a default/placeholder filename, and {@code useOriginFactionBackup} is
-     * {@code true}, a fallback image derived from the origin faction's logo is returned instead. If the portrait is
-     * absent and no faction backup is requested, an empty {@link ImageIcon} is returned.</p>
+     * <p>If the portrait is absent, matches a default/placeholder filename or its image isn't installed, and
+     * {@code useOriginFactionBackup} is {@code true}, a fallback image derived from the origin faction's logo is
+     * returned instead. If the portrait is absent and no faction backup is requested, an empty {@link ImageIcon} is
+     * returned.</p>
      *
      * <p><b>Warning:</b> Do not attempt to manually scale the {@link ImageIcon} returned by this method, it will be
      * very blurry. Instead, use {@link #getPortraitImageIconWithFallback(boolean, Integer)}.</p>
      *
      * @param useOriginFactionBackup if {@code true}, returns the origin faction's logo as a fallback when the portrait
-     *                               is absent or set to a default/placeholder
+     *                               is absent, set to a default/placeholder or its image isn't installed
      *
      * @return the entity's portrait icon; a faction fallback icon if the portrait is default/absent and
      *       {@code useOriginFactionBackup} is {@code true}; or an empty {@link ImageIcon} if the portrait is absent and
@@ -1195,12 +1199,13 @@ public class Person implements ILocatable {
     /**
      * Retrieves the portrait image for a given entity, with optional scaling and fallback behavior.
      *
-     * <p>If the portrait is absent or matches a default/placeholder filename, and {@code useOriginFactionBackup} is
-     * {@code true}, a fallback image derived from the origin faction's logo is returned instead. If the portrait is
-     * absent and no faction backup is requested, an empty {@link ImageIcon} is returned.</p>
+     * <p>If the portrait is absent, matches a default/placeholder filename or its image isn't installed, and
+     * {@code useOriginFactionBackup} is {@code true}, a fallback image derived from the origin faction's logo is
+     * returned instead. If the portrait is absent and no faction backup is requested, an empty {@link ImageIcon} is
+     * returned.</p>
      *
      * @param useOriginFactionBackup if {@code true}, returns the origin faction's logo as a fallback when the portrait
-     *                               is absent or set to a default/placeholder
+     *                               is absent, set to a default/placeholder or its image isn't installed
      * @param targetPixelWidth       the desired width in pixels to scale the image to, or {@code null} to return the
      *                               image sized based on {@link Portrait#DEFAULT_IMAGE_WIDTH}.
      *
@@ -1213,7 +1218,7 @@ public class Person implements ILocatable {
      */
     public ImageIcon getPortraitImageIconWithFallback(boolean useOriginFactionBackup,
           @Nullable Integer targetPixelWidth) {
-        if (hasDefaultPortrait() && useOriginFactionBackup) {
+        if (useOriginFactionBackup && !hasPortraitImage()) {
             return targetPixelWidth == null ?
                          getFallbackPortrait(DEFAULT_IMAGE_WIDTH) :
                          getFallbackPortrait(targetPixelWidth);
@@ -1229,8 +1234,9 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @return {@code true} when this person has no portrait of their own (none, or a default/placeholder one), so
-     *       {@link #getPortraitImageIconWithFallback(boolean)} would show their origin faction's logo instead
+     * @return {@code true} when this person has no portrait of their own (none, or a default/placeholder one)
+     *
+     * @see #hasPortraitImage()
      */
     public boolean hasDefaultPortrait() {
         if (portrait == null) {
@@ -1240,6 +1246,38 @@ public class Person implements ILocatable {
         return portraitFileName == null
                      || portraitFileName.equalsIgnoreCase(DEFAULT_PORTRAIT_FILENAME)
                      || portraitFileName.equalsIgnoreCase(NO_PORTRAIT_NAME);
+    }
+
+    /**
+     * Whether this person has a portrait of their own whose image is installed. A portrait keeps its reference when
+     * its image is missing, for example from a portrait collection that isn't installed, so it shows again once the
+     * image is back.
+     *
+     * @return {@code true} when this person has a non-default portrait and its image can be found, so
+     *       {@link #getPortraitImageIconWithFallback(boolean)} shows it instead of their origin faction's logo
+     */
+    public boolean hasPortraitImage() {
+        if (hasDefaultPortrait()) {
+            return false;
+        }
+        AbstractDirectory portraits = MHQStaticDirectoryManager.getPortraits();
+        if (portraits == null) {
+            return false;
+        }
+        String category = portrait.hasDefaultCategory() ? "" : portrait.getCategory();
+        String filename = portrait.getFilename();
+        if (containsPortrait(portraits, category, filename)) {
+            return true;
+        }
+        // Like the loaders, only story portraits also look in the user's story arc portraits
+        return (portrait instanceof StoryPortrait)
+                     && containsPortrait(MHQStaticDirectoryManager.getUserStoryPortraits(), category, filename);
+    }
+
+    private static boolean containsPortrait(@Nullable AbstractDirectory directory, String category,
+          String filename) {
+        AbstractDirectory categoryDirectory = (directory == null) ? null : directory.getCategory(category);
+        return (categoryDirectory != null) && categoryDirectory.getItems().containsKey(filename);
     }
 
     private ImageIcon getFallbackPortrait(int targetPixelWidth) {
