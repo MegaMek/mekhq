@@ -1463,10 +1463,17 @@ public class Refit extends Part implements IAcquisitionWork {
         for (Part newPart : newUnitParts) {
             if (newPart.isSpare()) {
                 if (newPart.getQuantity() > 1) {
+                    // The part split off takes its share of what was paid for the stack, so cancelling either order
+                    // refunds only its own share
+                    int stackSize = newPart.getQuantity();
+                    Money paidForStack = newPart.getAmountPaid();
+                    newPart.keepShareOfAmountPaid(stackSize - 1, stackSize);
+                    Money paidForSplitPart = paidForStack.minus(newPart.getAmountPaid());
                     newPart.changeQuantity(-1);
                     // A part split off a stack still on its way arrives with the rest of it
                     int daysToArrival = newPart.getDaysToArrival();
                     newPart = newPart.clone();
+                    newPart.setAmountPaid(paidForSplitPart);
                     newPart.setRefitUnit(oldUnit);
                     getCampaign().getQuartermaster().addPart(newPart, daysToArrival, newPart.isBrandNew());
                     newNewUnitParts.add(newPart);
