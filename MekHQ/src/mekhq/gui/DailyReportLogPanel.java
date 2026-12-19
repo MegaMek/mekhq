@@ -34,24 +34,28 @@
 package mekhq.gui;
 
 import java.awt.BorderLayout;
-import java.io.Reader;
+import java.io.IOException;
 import java.io.StringReader;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.StringJoiner;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.text.BadLocationException;
 import javax.swing.text.DefaultCaret;
 import javax.swing.text.html.HTMLDocument;
 import javax.swing.text.html.HTMLEditorKit;
 
 import megamek.codeUtilities.StringUtility;
 import megamek.common.ui.FastJScrollPane;
+import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.Utilities;
+import mekhq.campaign.dailyReportLog.DailyReportLog;
 import mekhq.campaign.enums.DailyReportType;
 
 /**
@@ -61,11 +65,14 @@ import mekhq.campaign.enums.DailyReportType;
  * @author Jay Lawson
  */
 public class DailyReportLogPanel extends JPanel {
+    private static final MMLogger LOGGER = MMLogger.create(DailyReportLogPanel.class);
+
     //region Variable Declarations
     private final CampaignGUI gui;
     final JScrollPane logPanel = new FastJScrollPane();
     private JTextPane txtLog;
     private String logText = "";
+    private int displayedEntries;
     //endregion Variable Declarations
 
     public DailyReportLogPanel(final CampaignGUI gui) {
@@ -119,32 +126,89 @@ public class DailyReportLogPanel extends JPanel {
     //endregion Initialization
 
     public void clearLogPanel() {
+        displayedEntries = 0;
         setLogText("");
         getTxtLog().setText("");
         SwingUtilities.invokeLater(() -> logPanel.getVerticalScrollBar().setValue(0));
     }
 
     /**
-     * Re-renders the panel to show {@code text} in full. This is a redraw only: it deliberately does <em>not</em> raise
-     * a daily-report nag, because a full refresh (e.g. rebuilding the panel after a load, on a {@code NewDayEvent}, or
-     * when mirroring content into a preview dialog) is not new content arriving — it is the same reports being redrawn,
-     * and nagging here re-flashes tabs the player has already seen. Nags are raised only for genuinely new content, by
-     * {@link #appendLog(List, DailyReportType)} against its delta.
+     * Drains new reports for a Command Center tab. The model has already rolled over when the first refresh runs,
+     * whether that refresh comes from a report event, the parent GUI or the tab's own new-day listener.
      */
-    public void refreshLog(final String text) {
+    void updateLog(DailyReportLog log, DailyReportType type) {
+        List<String> delta = log.fetchAndClearNew(type);
+        String text = log.getHtml(type);
+        if (delta.isEmpty() && text.equals(logText)) {
+            return;
+        }
+
+        List<String> entries = log.getLines(type);
+        // The list is live. Reports posted during Swing layout belong to the next refresh.
+        int entryCount = entries.size();
+        // Only a continuation starts with a separator. A new day's first delta starts with the date instead.
+        if (!delta.isEmpty() && DailyReportLog.REPORT_LINEBREAK.equals(delta.getFirst())
+              && displayedEntries > 0 && entryCount > displayedEntries && text.startsWith(logText)) {
+            HTMLDocument document = (HTMLDocument) getTxtLog().getDocument();
+            try {
+                // Append siblings to the body, not children of the first report's paragraph.
+                document.insertBeforeEnd(document.getDefaultRootElement().getElement(1),
+                      renderEntries(entries, displayedEntries, entryCount));
+                setLogText(text);
+                getTxtLog().setCaretPosition(document.getLength());
+                SwingUtilities.invokeLater(() -> logPanel.getVerticalScrollBar().setValue(0));
+            } catch (BadLocationException | IOException ex) {
+                LOGGER.error(ex, "Could not append reports; rebuilding the daily log");
+                refreshLog(text, renderEntries(entries, 0, entryCount));
+            }
+        } else {
+            refreshLog(text, renderEntries(entries, 0, entryCount));
+        }
+        displayedEntries = entryCount;
+        if (!delta.isEmpty() && !isDateOnly(delta)) {
+            getGUI().checkDailyLogNag(type);
+        }
+    }
+
+    /** Mirrors one or more days in the advance dialog without draining the Command Center's updates or raising nags. */
+    public void refreshDays(List<List<String>> days) {
+        StringJoiner text = new StringJoiner("<hr>");
+        StringJoiner html = new StringJoiner("<hr>");
+        for (List<String> entries : days) {
+            text.add(String.join(DailyReportLog.REPORT_LINEBREAK, entries));
+            html.add(renderEntries(entries, 0, entries.size()));
+        }
+        refreshLog(text.toString(), html.toString());
+    }
+
+    private static String renderEntries(List<String> entries, int start, int end) {
+        // Swing scans the whole parent paragraph for each inline view when breaking text. Give each report its
+        // own block; the block boundary and one break preserve the blank line without touching breaks inside it.
+        StringBuilder html = new StringBuilder();
+        for (int i = start; i < end; i++) {
+            html.append("<div>");
+            if (i > 0) {
+                html.append("<br>");
+            }
+            html.append(entries.get(i)).append("</div>");
+        }
+        return html.toString();
+    }
+
+    private void refreshLog(String text, String html) {
         if (text.equals(getLogText())) {
             return;
         }
 
-        setLogText(text);
-        final Reader stringReader = new StringReader(getLogText());
         final HTMLEditorKit htmlKit = new HTMLEditorKit();
         final HTMLDocument blank = (HTMLDocument) htmlKit.createDefaultDocument();
         try {
-            htmlKit.read(stringReader, blank, 0);
-        } catch (Exception ignored) {
-
+            htmlKit.read(new StringReader(html), blank, 0);
+        } catch (BadLocationException | IOException ex) {
+            LOGGER.error(ex, "Could not display the daily log");
+            return;
         }
+        setLogText(text);
         getTxtLog().setDocument(blank);
         getTxtLog().setCaretPosition(blank.getLength());
 
@@ -158,7 +222,7 @@ public class DailyReportLogPanel extends JPanel {
         }
 
         if (getLogText().isBlank()) {
-            refreshLog(addedText);
+            refreshLog(addedText, addedText);
         } else {
             final HTMLDocument doc = (HTMLDocument) getTxtLog().getDocument();
             try {
