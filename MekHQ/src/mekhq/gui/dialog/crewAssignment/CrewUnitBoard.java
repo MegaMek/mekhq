@@ -434,7 +434,7 @@ final class CrewUnitBoard extends JPanel {
         String hintText;
         if (person != null) {
             titleText = person.getFullTitle();
-            hintText = person.getPrimaryRole().getLabel(false);
+            hintText = CrewRowRenderers.roleLabel(person);
         } else if (state.isGroupSelected()) {
             titleText = getFormattedTextAt(RESOURCE_BUNDLE, "board.selectedGroup", state.selectedCount());
             hintText = text(isTechsPage() ? "board.selectedGroup.hint.techs" : "board.selectedGroup.hint");
