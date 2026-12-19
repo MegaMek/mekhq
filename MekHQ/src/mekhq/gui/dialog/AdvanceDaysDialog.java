@@ -73,7 +73,9 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
 
     // region Variable Declarations
     private final CampaignGUI gui;
-    private boolean running;
+    // The EDT increments at both batch boundaries: even is idle, odd is running. Workers see both the
+    // generation and the running state in one volatile read.
+    private volatile long advancementGeneration;
 
     private JSpinner spnDays;
     private JButton btnStartAdvancement;
@@ -109,11 +111,17 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
     }
 
     public boolean isRunning() {
-        return running;
+        return isRunning(advancementGeneration);
+    }
+
+    private static boolean isRunning(long generation) {
+        return (generation & 1) != 0;
     }
 
     public void setRunning(final boolean running) {
-        this.running = running;
+        if (running != isRunning()) {
+            advancementGeneration++;
+        }
     }
 
     public JSpinner getSpnDays() {
@@ -473,12 +481,16 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
 
     @Subscribe(priority = 1)
     public void reportOverride(final ReportEvent evt) {
-        if (isRunning()) {
+        long generation = advancementGeneration;
+        if (isRunning(generation)) {
             evt.cancel();
         } else {
-            // A report can come from a worker, or be one of many posted during a single day advance. Read the
-            // completed day's entries on the EDT instead of rebuilding the preview for each individual roll.
-            SwingUtilities.invokeLater(this::refreshToday);
+            // A whole batch can finish before the EDT runs this callback. Keep its multi-day preview intact.
+            SwingUtilities.invokeLater(() -> {
+                if (generation == advancementGeneration) {
+                    refreshToday();
+                }
+            });
         }
     }
 
