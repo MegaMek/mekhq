@@ -114,7 +114,8 @@ public final class PirateLooting {
         boolean gotCaught = roll < targetNumber;
 
         int supportPointsLoot = determinePiracySP(scale, scenarios, campaignState, commander);
-        Money booty = ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(supportPointsLoot);
+        Money booty = ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(supportPointsLoot,
+              campaign.getCampaignOptions().get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION));
         creditFinancesForBooty(campaign, contractName, booty);
 
         int delta = (int) -ceil(supportPointsLoot / PIRACY_PENALTY_PROFIT_DIVIDER);
@@ -174,7 +175,7 @@ public final class PirateLooting {
         String inCharacterMessage = getFormattedTextAt(RESOURCE_BUNDLE,
               "ChaosReputation.piracy.dialog.ic",
               campaign.getCommanderAddress(),
-              booty.toAmountString(),
+              ChaosCampaignUtilities.formatSupportPointAmount(booty, campaign.getCampaignOptions()),
               addendum);
 
         new ImmersiveDialogSimple(campaign,
