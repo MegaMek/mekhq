@@ -2,7 +2,7 @@
 
 ## When Does MekHQ Assign a Random Portrait?
 
-MekHQ hands out a random portrait in these situations:
+If you have added portraits, MekHQ can assign them in these situations:
 
 | Situation                                      | Extra conditions                                                                                       |
 |------------------------------------------------|--------------------------------------------------------------------------------------------------------|
@@ -15,7 +15,7 @@ MekHQ hands out a random portrait in these situations:
 
 The automatic cases check the campaign options below first. Asking by hand (**Randomize Portrait** on the personnel
 right-click menu, or the random portrait button in the new recruit dialog) skips the role, child and officer checks:
-it always picks a new portrait, and only *Allow Duplicate Portraits* and *Portraits Ignore Roles* affect which one.
+only *Allow Duplicate Portraits* and *Portraits Ignore Roles* affect which pictures are eligible.
 
 If no eligible picture is found anywhere, the character keeps the portrait they had.
 
@@ -52,23 +52,17 @@ Combat picture once every MekWarrior picture is taken (and only if duplicates ar
 **Subfolders count.** Each step looks in that folder *and* everything nested inside it. This means:
 
 - You can organise a folder into subfolders however you like: `/Male/Admin` also covers `/Male/Admin/Veterans`.
-- The last step covers every portrait filed anywhere under that gender, so in practice a character nearly always ends
-  up with something rather than the default silhouette.
+- The last step covers every portrait filed anywhere under that gender.
 
-Pictures outside the two gender folders are never picked at random. That includes `default.gif` in the top-level
-portraits folder and the named unit folders that ship with MekHQ (such as `Black Widow Company`). They can still be
-chosen by hand.
+Pictures outside the two gender folders, including `default.gif` and any named unit folders you add, can be chosen
+by hand but are never picked at random.
 
 ## Where the Portraits Live
 
-These locations are read and merged:
+Put your portraits in `<your MegaMek user directory>/data/images/portraits` so they survive upgrades.
+MekHQ includes only the `default.gif` placeholder in its own `data/images/portraits` folder.
 
-- `<MekHQ install directory>/data/images/portraits`
-- `<your MegaMek user directory>/data/images/portraits`
-- `data/images/portraits` inside each story arc folder
-
-The user directory is set in MegaMek's client settings, and its contents survive upgrading MekHQ, so it is the best
-place for your own portraits. All paths below are relative to one of these portraits folders.
+Story arcs can also supply their own `data/images/portraits` folder. All paths below are relative to a portraits folder.
 
 Examples:
 
@@ -124,8 +118,8 @@ Battle Armor Pilot is the only role with a separate Clan name. Characters flagge
 
 All civilian roles share the single `/Civilian` folder. That covers Dependent, None and the whole list of civilian
 professions (Chef, Broker, Noble, and the rest). There is no folder for an individual civilian profession, and no
-separate `/Dependent` or `/None` folder. MekHQ does not ship a `/Civilian` folder, so out of the box civilians fall
-through to `/Support` and then to the gender folder.
+separate `/Dependent` or `/None` folder. If you have no `/Civilian` folder, MekHQ checks `/Support` and then the
+gender folder.
 
 ## Role Group Folders
 
@@ -145,10 +139,8 @@ Because subfolders count, `/<Gender>/Vehicle Crew` also contains the three Vehic
 crew member's own folder is used up, they can be given a picture from either of the other two vehicle roles, or from
 `/Vehicle Crew/Generic`.
 
-This step is kept so that collections sorted by role family keep working. Apart from that Vehicle Crew overlap, the
-stock portraits are all filed under their own role folder, so nothing shipped depends on it. The group folder you are
-most likely to have is `/<Gender>/Admin`, which is where administrator portraits shipped before 0.51.01; it still
-works and still feeds every administrator.
+This step keeps collections sorted by role family working. For example, `/<Gender>/Admin` still works for every
+administrator.
 
 ## General Grouping Folders
 
@@ -169,14 +161,10 @@ The four administrator roles were merged into a single Administrator role. Admin
 Admin/Transport and Admin/HR can no longer be assigned, and all administrators read from `/<Gender>/Administrator`,
 falling back to `/<Gender>/Admin`.
 
-The stock portraits moved to match. The four `/<Gender>/Admin/{Command,HR,Logistical,Transport}` folders are gone,
-and their portraits are now in `/<Gender>/Administrator`.
-
 Existing campaigns are migrated for you:
 
-- Characters keep the portrait they already had. When a campaign is loaded, any portrait pointing into one of the
-  four old folders is repointed at `/<Gender>/Administrator`, and the new path is saved the next time the campaign is
-  saved. The picture itself is unchanged.
+- Portrait references in `/<Gender>/Admin/{Command,HR,Logistical,Transport}` are repointed at
+  `/<Gender>/Administrator` on load. The new path is saved the next time the campaign is saved.
 - Characters with one of the old administrator roles are converted to Administrator when the save is opened.
 
 Your own portraits are not touched. If you built your own `/<Gender>/Admin` folder, it keeps its name and contents
