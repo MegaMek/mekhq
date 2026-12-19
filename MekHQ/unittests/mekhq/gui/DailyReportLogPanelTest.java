@@ -40,10 +40,12 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -53,7 +55,10 @@ import javax.swing.text.html.HTML;
 import javax.swing.text.html.HTMLDocument;
 
 import mekhq.MekHQ;
+import mekhq.campaign.Campaign;
 import mekhq.campaign.dailyReportLog.DailyReportLog;
+import mekhq.campaign.events.ReportEvent;
+import mekhq.gui.dialog.AdvanceDaysDialog;
 import org.junit.jupiter.api.Test;
 
 class DailyReportLogPanelTest {
@@ -184,6 +189,49 @@ class DailyReportLogPanelTest {
             assertTrue(document.getIterator(HTML.Tag.HR).isValid());
             verify(gui, never()).checkDailyLogNag(any());
         });
+    }
+
+    @Test
+    void queuedIdleReportCannotReplaceANewerBatchPreview() throws Exception {
+        CampaignGUI gui = mock(CampaignGUI.class);
+        Campaign campaign = mock(Campaign.class);
+        DailyReportLog log = new DailyReportLog();
+        when(gui.getCampaign()).thenReturn(campaign);
+        when(campaign.getDailyReportLog()).thenReturn(log);
+        // Run the dialog's event handler without constructing a top-level window in headless tests.
+        AdvanceDaysDialog dialog = mock(AdvanceDaysDialog.class, CALLS_REAL_METHODS);
+        when(dialog.getGUI()).thenReturn(gui);
+        SwingUtilities.invokeAndWait(() -> {
+            dialog.setSkillLogPanel(new DailyReportLogPanel(gui));
+            DailyReportLogPanel empty = new DailyReportLogPanel(gui);
+            dialog.setDailyLogPanel(empty);
+            dialog.setBattleLogPanel(empty);
+            dialog.setPoliticsLogPanel(empty);
+            dialog.setPersonnelLogPanel(empty);
+            dialog.setMedicalLogPanel(empty);
+            dialog.setFinancesLogPanel(empty);
+            dialog.setAcquisitionsLogPanel(empty);
+            dialog.setTechnicalLogPanel(empty);
+            dialog.setAggregateLogPanel(empty);
+
+            // The queued refresh cannot run until this EDT task has installed the new preview.
+            dialog.reportOverride(new ReportEvent(campaign, "Before"));
+            dialog.setRunning(true);
+            ReportEvent during = new ReportEvent(campaign, "During");
+            dialog.reportOverride(during);
+            assertTrue(during.isCancelled());
+            log.add(SKILL_CHECKS, "Tuesday");
+            dialog.setRunning(false);
+            dialog.getSkillLogPanel().refreshDays(List.of(List.of("Monday"), List.of("Tuesday")));
+        });
+        SwingUtilities.invokeAndWait(() -> assertEquals("Monday<hr>Tuesday", dialog.getSkillLogPanel().getLogText()));
+
+        log.add(SKILL_CHECKS, "New report");
+        ReportEvent after = new ReportEvent(campaign, "New report");
+        dialog.reportOverride(after);
+        assertFalse(after.isCancelled());
+        SwingUtilities.invokeAndWait(() -> assertEquals(log.getHtml(SKILL_CHECKS),
+              dialog.getSkillLogPanel().getLogText()));
     }
 
     private static String dateHeader(LocalDate date) {
