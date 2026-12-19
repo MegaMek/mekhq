@@ -301,7 +301,7 @@ final class SkillsPage {
                   () -> console.stage(getFormattedTextAt(RESOURCE_BUNDLE, "skills.step.raise", stats.name),
                         improve.purchases()));
             raise.setToolTipText(isAffordable ? null : getTextAt(RESOURCE_BUNDLE, "fees.cannotAfford"));
-            action = ConsoleWidgets.actionColumn(raise, improve.xpLine(), ConsoleWidgets.money(improve.fees()),
+            action = ConsoleWidgets.actionColumn(raise, improve.xpLine(), console.feeLine(improve.fees()),
                   improve.unavailableReason(isAffordable));
         } else {
             HudButton learn = ConsoleWidgets.button(ConsoleWidgets.countedLabel("skills.learn.plain", "skills.learn",
@@ -368,7 +368,8 @@ final class SkillsPage {
     }
 
     private static JComponent feeBreakdown(TrainingConsole console, SkillStats stats) {
-        if (!console.plan().context().isUseSkillTrainingCosts()) {
+        TrainingPlan plan = console.plan();
+        if (!plan.context().isUseSkillTrainingCosts()) {
             return ConsoleWidgets.label(getTextAt(RESOURCE_BUNDLE, "fees.off"), 0.82f, TEXT_FAINT);
         }
         Money fees = stats.improve.fees();
@@ -382,14 +383,14 @@ final class SkillsPage {
                   getFormattedTextAt(RESOURCE_BUNDLE, "skills.fees.reach", line.count,
                         SkillType.getExperienceLevelName(entry.getKey())),
                   getFormattedTextAt(RESOURCE_BUNDLE, "skills.fees.each",
-                        line.paid.multipliedBy(1.0 / line.count).toAmountAndSymbolString()) });
+                        plan.formatAmount(line.paid.multipliedBy(1.0 / line.count))) });
         }
-        Money left = console.plan().fundsLeft().minus(fees);
-        lines.add(new String[] { getTextAt(RESOURCE_BUNDLE, "fees.leftAfter"), left.toAmountAndSymbolString() });
+        Money left = plan.fundsLeft().minus(fees);
+        lines.add(new String[] { getTextAt(RESOURCE_BUNDLE, "fees.leftAfter"), plan.formatAmount(left) });
         String warning = left.isPositiveOrZero() ? null :
                                getFormattedTextAt(RESOURCE_BUNDLE, "fees.shortBy",
-                                     left.multipliedBy(-1).toAmountAndSymbolString());
-        return ConsoleWidgets.feeBox(getTextAt(RESOURCE_BUNDLE, "skills.fees.title"), fees.toAmountAndSymbolString(),
+                                     plan.formatAmount(left.multipliedBy(-1)));
+        return ConsoleWidgets.feeBox(getTextAt(RESOURCE_BUNDLE, "skills.fees.title"), plan.formatAmount(fees),
               lines, warning);
     }
 
@@ -441,7 +442,7 @@ final class SkillsPage {
               climb.people(), climb.steps(), climb.xp()), 0.95f, ACCENT_BRIGHT)));
         if (!climb.fees().isZero()) {
             box.add(leftAligned(ConsoleWidgets.label(getFormattedTextAt(RESOURCE_BUNDLE, "skills.trainTo.fees",
-                  climb.fees().toAmountAndSymbolString()), 0.84f, AMBER)));
+                  console.plan().formatAmount(climb.fees())), 0.84f, AMBER)));
         }
         if (climb.stopShort() > 0) {
             box.add(leftAligned(ConsoleWidgets.label(getFormattedTextAt(RESOURCE_BUNDLE, "skills.trainTo.short",

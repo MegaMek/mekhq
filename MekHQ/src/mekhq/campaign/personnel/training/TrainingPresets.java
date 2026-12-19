@@ -130,7 +130,7 @@ public final class TrainingPresets {
             if (!plan.stagePriced(label, auto.staged())) {
                 campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "report.monthlyPresetUnaffordable",
                       spanOpeningWithCustomColor(getWarningColor()), CLOSING_SPAN_TAG, preset.name(),
-                      auto.fees().minus(plan.fundsLeft()).toAmountAndSymbolString()));
+                      plan.formatAmount(auto.fees().minus(plan.fundsLeft()))));
                 continue;
             }
             TrainingService.commit(campaign, plan);

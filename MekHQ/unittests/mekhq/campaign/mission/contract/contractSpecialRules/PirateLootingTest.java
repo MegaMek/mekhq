@@ -34,6 +34,7 @@ package mekhq.campaign.mission.contract.contractSpecialRules;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -47,6 +48,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -70,6 +72,8 @@ import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogSimple;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
@@ -93,6 +97,7 @@ class PirateLootingTest {
         // CampaignOptions.get(...) auto-unboxes to a primitive boolean at the call site, so an unstubbed mock (which
         // would otherwise return null) must be given an explicit default here to avoid a NullPointerException.
         when(campaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(false);
+        when(campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).thenReturn(true);
         finances = mock(Finances.class);
         humanResources = mock(ForceHumanResources.class);
         // No commander by default: SLIPPERY/CONSPICUOUS/LOOT_GOBLIN tests override this explicitly.
@@ -144,17 +149,24 @@ class PirateLootingTest {
         }
     }
 
-    @Test
-    void gettingCaughtUnderCampaignLevelReputationAppliesTheDelta() {
+    @ParameterizedTest
+    @CsvSource({ "false, 1250", "true, 12500000" })
+    void conversionChangesTheCreditAndDialogButNotThePenalty(boolean convert, long expected) {
+        when(campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).thenReturn(convert);
+        List<String> messages = new ArrayList<>();
         try (MockedStatic<Compute> compute = mockStatic(Compute.class);
-              MockedConstruction<ImmersiveDialogSimple> ignored = mockConstruction(ImmersiveDialogSimple.class)) {
+              MockedConstruction<ImmersiveDialogSimple> ignored = mockConstruction(ImmersiveDialogSimple.class,
+                    (dialog, context) -> messages.add((String) context.arguments().get(2)))) {
             compute.when(() -> Compute.d6(2)).thenReturn(6); // < TN(7): caught
             compute.when(() -> Compute.d6(1)).thenReturn(3, 4); // 750 + 500 = 1250 SP
             when(campaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(true);
 
             PirateLooting.resolveActOfPiracy(campaign, List.of(), 1, List.of(), null, true, "Raid");
 
-            // delta = -ceil(1250 / 500) = -3
+            Money credit = Money.of(expected);
+            verify(finances).credit(eq(TransactionType.THEFT), eq(DATE), eq(credit), any());
+            String amount = convert ? credit.toAmountAndSymbolString() : credit.toAmountString() + " SP";
+            assertTrue(messages.getFirst().contains(amount + "!"));
             verify(playerForce).changeChaosCampaignReputation(-3);
         }
     }

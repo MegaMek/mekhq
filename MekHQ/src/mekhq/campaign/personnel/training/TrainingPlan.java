@@ -37,6 +37,7 @@ import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import jakarta.annotation.Nullable;
+import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.training.TrainingPricer.Quote;
@@ -429,6 +430,14 @@ public final class TrainingPlan {
     /** @return the funds left once the staged fees are paid */
     public Money fundsLeft() {
         return funds.minus(totalFees);
+    }
+
+    /** Shows fees and the funds available to pay them in the same units. */
+    public String formatAmount(Money amount) {
+        if (!context.isUseSkillTrainingCosts() && !context.isUseSpaTrainingCosts()) {
+            return amount.toAmountAndSymbolString();
+        }
+        return ChaosCampaignUtilities.formatSupportPointAmount(amount, context.options());
     }
 
     /** @return the staged fees, by what they pay for */

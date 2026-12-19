@@ -96,7 +96,7 @@ class RecruitmentCostsTest {
         skillTrainingCosts.when(() -> SkillTrainingCosts.getAccumulatedSkillTrainingCosts(any(), any()))
               .thenReturn(skillTrainingByCategory(PROFESSION_TRAINING, UTILITY_TRAINING, ROLEPLAY_TRAINING));
         spaUtilities = mockStatic(SpaUtilities.class);
-        spaUtilities.when(() -> SpaUtilities.getAccumulatedSpaTrainingCost(any())).thenReturn(SPA_TRAINING);
+        spaUtilities.when(() -> SpaUtilities.getAccumulatedSpaTrainingCost(person, true)).thenReturn(SPA_TRAINING);
     }
 
     @AfterEach
@@ -246,7 +246,7 @@ class RecruitmentCostsTest {
         campaignOptions.set(CampaignOption.USE_SPA_TRAINING_COSTS, true);
         skillTrainingCosts.when(() -> SkillTrainingCosts.getAccumulatedSkillTrainingCosts(any(), any()))
               .thenReturn(skillTrainingByCategory(Money.zero(), Money.zero(), Money.zero()));
-        spaUtilities.when(() -> SpaUtilities.getAccumulatedSpaTrainingCost(any())).thenReturn(Money.zero());
+        spaUtilities.when(() -> SpaUtilities.getAccumulatedSpaTrainingCost(person, true)).thenReturn(Money.zero());
 
         assertEquals(Money.zero(), RecruitmentCosts.getRecruitmentCost(campaign, person));
     }
