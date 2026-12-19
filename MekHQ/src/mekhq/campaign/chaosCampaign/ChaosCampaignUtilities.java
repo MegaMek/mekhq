@@ -32,8 +32,12 @@
  */
 package mekhq.campaign.chaosCampaign;
 
+import static mekhq.utilities.MHQInternationalization.getFormattedText;
+
 import java.math.BigDecimal;
 
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Money;
 
 public class ChaosCampaignUtilities {
@@ -54,11 +58,18 @@ public class ChaosCampaignUtilities {
      *
      * @return the resulting {@link Money}
      */
-    public static Money getMoneyFromChaosSupportPoints(int supportPoints, boolean convertToMoney) {
+    public static Money getMoneyFromChaosSupportPoints(long supportPoints, boolean convertToMoney) {
         if (!convertToMoney) {
             return Money.of(supportPoints);
         }
-        return Money.of(supportPoints * SUPPORT_POINTS_TO_MONEY_CONVERSION);
+        return Money.of(supportPoints).multipliedBy(SUPPORT_POINTS_TO_MONEY_CONVERSION);
+    }
+
+    /** Formats an already priced amount without converting it a second time. */
+    public static String formatSupportPointAmount(Money amount, CampaignOptions options) {
+        return options.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)
+                     ? amount.toAmountAndSymbolString()
+                     : getFormattedText("chaosCampaign.supportPoints", amount.toAmountString());
     }
 
     public static int getChaosSupportPointsFromMoney(Money money) {

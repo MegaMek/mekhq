@@ -560,7 +560,7 @@ public class TrainingConsole extends JDialog {
         centerCards.show(center, (state.page == TrainingConsolePage.REVIEW) ? TrainingConsolePage.REVIEW.name() :
                                        "work");
         subtitle.setText(getFormattedTextAt(RESOURCE_BUNDLE, "header.subtitle", formatCount(roster.entries().size()),
-              campaign.getLocalDate(), plan.funds().toAmountAndSymbolString()));
+              campaign.getLocalDate(), plan.formatAmount(plan.funds())));
         refreshShownPeople();
         refreshPanel();
     }
@@ -882,9 +882,9 @@ public class TrainingConsole extends JDialog {
             Money fees = plan.totalFees();
             double share = funds.isPositive() ?
                                  fees.getAmount().doubleValue() / funds.getAmount().doubleValue() : 1.0;
-            feesTile.setValue(fees.toAmountAndSymbolString(), (share > 0.8) ? DANGER : AMBER);
+            feesTile.setValue(plan.formatAmount(fees), (share > 0.8) ? DANGER : AMBER);
             feesTile.setSub(getFormattedTextAt(RESOURCE_BUNDLE, "tile.fees.sub",
-                  plan.fundsLeft().toAmountAndSymbolString()));
+                  plan.formatAmount(plan.fundsLeft())));
             feesTile.setMeter(share, (share > 0.8) ? DANGER : AMBER, null);
         }
     }
@@ -898,7 +898,7 @@ public class TrainingConsole extends JDialog {
         } else {
             dockSummary.setText(getFormattedTextAt(RESOURCE_BUNDLE, "dock.summary.fees", plan.purchaseCount(),
                   plan.changedPeopleCount(), formatCount(plan.totalXp()),
-                  plan.totalFees().toAmountAndSymbolString()));
+                  plan.formatAmount(plan.totalFees())));
         }
         dockMessage.setText(message);
         dockMessage.setForeground(isWarning ? AMBER : TEXT_FAINT);
@@ -1061,7 +1061,7 @@ public class TrainingConsole extends JDialog {
         if (result.step() == null) {
             if (!result.shortfall().isZero()) {
                 setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.cannotAfford", label,
-                      result.shortfall().toAmountAndSymbolString()), true);
+                      plan.formatAmount(result.shortfall())), true);
             } else {
                 setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.nothingStaged", refusalSummary(result)),
                       true);
@@ -1110,12 +1110,12 @@ public class TrainingConsole extends JDialog {
         CommitReport report = TrainingService.commit(campaign, plan);
         if (report.isRefused()) {
             setMessage(getFormattedTextAt(RESOURCE_BUNDLE, "message.commitRefused",
-                  plan.totalFees().toAmountAndSymbolString()), true);
+                  plan.formatAmount(plan.totalFees())), true);
             return;
         }
         String text = (report.skipped() == 0) ?
                             getFormattedTextAt(RESOURCE_BUNDLE, "message.committed", report.applied(),
-                                  formatCount(report.xpSpent()), report.feesPaid().toAmountAndSymbolString()) :
+                                  formatCount(report.xpSpent()), plan.formatAmount(report.feesPaid())) :
                             getFormattedTextAt(RESOURCE_BUNDLE, "message.committedSkipped", report.applied(),
                                   report.skipped());
         // Read everyone again: levels, abilities and funds have all changed
@@ -1200,6 +1200,10 @@ public class TrainingConsole extends JDialog {
 
     TrainingPlan plan() {
         return plan;
+    }
+
+    String feeLine(Money fee) {
+        return fee.isZero() ? "" : plan.formatAmount(fee);
     }
 
     TrainingConsoleState state() {

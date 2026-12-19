@@ -76,10 +76,12 @@ import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.market.personnelMarket.markets.NewPersonnelMarket;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.RecruitmentCosts;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.universe.Faction;
@@ -782,7 +784,7 @@ public class PersonnelMarketDialog extends JDialog {
             recruitButton.setText(text("button.personnelMarket.hire.normal").toUpperCase(Locale.ROOT));
         } else {
             selectionLabel.setText(getFormattedTextAt(RESOURCE_BUNDLE, "footer.personnelMarket.selected",
-                  selected.size(), total.toAmountAndSymbolString()));
+                  selected.size(), formatHiringAmount(total)));
             selectionLabel.setForeground(isUnaffordable ? DANGER : TEXT_MUTED);
             recruitButton.setText((selected.size() == 1
                                          ? getFormattedTextAt(RESOURCE_BUNDLE, "button.personnelMarket.hire.one",
@@ -794,8 +796,8 @@ public class PersonnelMarketDialog extends JDialog {
         recruitButton.setToolTipText(isUnaffordable
                                            ? Hud.wrapToolTip(getFormattedTextAt(RESOURCE_BUNDLE,
                                                  "button.personnelMarket.hire.unaffordable",
-                                                 total.toAmountAndSymbolString(),
-                                                 balance.toAmountAndSymbolString()))
+                                                 formatHiringAmount(total),
+                                                 formatHiringAmount(balance)))
                                            : null);
         gmRecruitButton.setArmed(campaign.isGM() && !selected.isEmpty());
     }
@@ -925,6 +927,12 @@ public class PersonnelMarketDialog extends JDialog {
         return campaign.getPlayerForce().getFinances().getBalance();
     }
 
+    String formatHiringAmount(Money amount) {
+        return RecruitmentCosts.isUsingTrainingBasedCost(campaignOptions)
+                     ? ChaosCampaignUtilities.formatSupportPointAmount(amount, campaignOptions)
+                     : amount.toAmountAndSymbolString();
+    }
+
     boolean isGM() {
         return campaign.isGM();
     }
@@ -1007,7 +1015,7 @@ public class PersonnelMarketDialog extends JDialog {
             if (balance.isLessThan(totalCost)) {
                 JOptionPane.showMessageDialog(this,
                       getFormattedTextAt(RESOURCE_BUNDLE, "hire.personnelMarket.insufficientFunds.text",
-                            totalCost.toAmountAndSymbolString(), balance.toAmountAndSymbolString()),
+                            formatHiringAmount(totalCost), formatHiringAmount(balance)),
                       text("hire.personnelMarket.insufficientFunds.title"),
                       JOptionPane.WARNING_MESSAGE);
                 return;
@@ -1028,7 +1036,7 @@ public class PersonnelMarketDialog extends JDialog {
                 // recruit someone whose hiring cost wasn't paid.
                 if (!isPaid) {
                     LOGGER.warn("Could not pay the hiring cost of {} for {}; stopping recruitment",
-                          cost.toAmountAndSymbolString(), applicant.getFullTitle());
+                          formatHiringAmount(cost), applicant.getFullTitle());
                     break;
                 }
             }

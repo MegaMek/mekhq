@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -62,7 +63,9 @@ import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.RecruitmentCosts;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.utilities.spaUtilities.SpaUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -233,12 +236,12 @@ class SkillTrainingCostsTest {
             assertEquals(Money.zero(), cost(personWithSkillAt(3), false));
         }
 
-        /** Costs are always charged in C-bills, even if contract pay is kept in raw support points. */
         @Test
-        void costsAreInCBillsWhateverTheSupportPointConversionOption() {
+        void rawSupportPointsStillUseTheTrainingMultiplier() {
             campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, false);
+            campaignOptions.set(CampaignOption.PROFESSION_SKILL_TRAINING_COST_MULTIPLIER, 0.5);
 
-            assertEquals(supportPoints(100), cost(personWithSkillAt(2), false));
+            assertEquals(Money.of(100), cost(personWithSkillAt(3), true));
         }
     }
 
@@ -453,6 +456,28 @@ class SkillTrainingCostsTest {
             assertEquals(supportPoints(100), accumulated());
         }
 
+        @ParameterizedTest
+        @CsvSource({ "false, 450, 360", "true, 4500000, 3600000" })
+        void recruitmentPricesAccumulatedSkillsAndAbilitiesInTheSameUnits(boolean convert, long skillsCost,
+              long spaCost) {
+            campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, convert);
+            campaignOptions.set(CampaignOption.PAY_FOR_RECRUITMENT, true);
+            campaignOptions.set(CampaignOption.USE_SPA_TRAINING_COSTS, true);
+            holdsSkills(SkillType.S_GUN_MEK, "4");
+
+            try (MockedStatic<SpaUtilities> spas = mockStatic(SpaUtilities.class, CALLS_REAL_METHODS)) {
+                spas.when(() -> SpaUtilities.countNonFlawSpas(person)).thenReturn(2);
+
+                // Veteran (100 + 200) and two SPAs (60 + 180), both at the default recruitment multiplier of 1.5.
+                RecruitmentCosts.RecruitmentCostBreakdown breakdown =
+                      RecruitmentCosts.getRecruitmentCostBreakdown(campaign, person);
+                RecruitmentCosts.TrainingCostBreakdown training = breakdown.trainingCost();
+                assertEquals(Money.of(skillsCost), training.skillCosts().get(SkillTrainingCategory.PROFESSION));
+                assertEquals(Money.of(spaCost), training.spaCost());
+                assertEquals(Money.of(skillsCost + spaCost), breakdown.total());
+            }
+        }
+
         /** A recruit with every skill Legendary must not overflow. */
         @Test
         void largeTotalsDoNotOverflow() {
@@ -553,12 +578,14 @@ class SkillTrainingCostsTest {
             verify(finances, never()).debit(any(), any(), any(), anyString());
         }
 
-        @Test
-        void pricedImprovementsAreChargedAsEducation() {
+        @ParameterizedTest
+        @CsvSource({ "false, 200", "true, 2000000" })
+        void pricedImprovementsAreChargedAsEducation(boolean convert, long expected) {
+            campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, convert);
             debitSucceeds(true);
 
             assertTrue(SkillTrainingCosts.payForSkillImprovement(campaign, person, SKILL_NAME));
-            verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(supportPoints(200)), anyString());
+            verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(Money.of(expected)), anyString());
         }
 
         @Test
