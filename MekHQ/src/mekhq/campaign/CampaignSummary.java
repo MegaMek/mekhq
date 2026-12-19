@@ -60,6 +60,7 @@ import megamek.common.units.UnitType;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.rentals.ContractRentalType;
@@ -177,7 +178,7 @@ public class CampaignSummary {
         baWeightCodeSum = 0;
         baWeightCount = 0;
         int squadCount = 0;
-        for (Unit unit : campaign.getPlayerForce().getHangar().getUnits()) {
+        for (Unit unit : campaign.getPlayerForce().allUnits()) {
             Entity entity = unit.getEntity();
             // Support carriers are an organisational wrapper; their occupants are ordinary support personnel
             if (unit.isCarrier() ||
@@ -263,7 +264,8 @@ public class CampaignSummary {
         }
 
         cargoCapacity = cargoCapacity * tetrisMasterMultiplier;
-        // Unit bays not needed for our units can carry cargo instead
+        // Unit bays not needed for our units can carry cargo instead. Cargo rides where the units are, so like the
+        // cargo statistics above this counts only the main force's units.
         cargoCapacity += calculateSpareBayCargoCapacity(campaign.getPlayerForce().getHangar().getUnits());
 
         cargoTons = cargoStats.getCargoTonnage(false);
@@ -559,6 +561,12 @@ public class CampaignSummary {
             }
 
             int injuredPersonnel = campaign.getPlayerForce().getHumanResources().getPatients().size();
+            int injuredWithMainForce = 0;
+            for (Person patient : campaign.getPlayerForce().getHumanResources().getPatients()) {
+                if (LocationUtils.isWithMainForce(patient, campaign)) {
+                    injuredWithMainForce++;
+                }
+            }
             boolean useMASHTheatres = campaignOptions.get(CampaignOption.USE_MASH_THEATRES);
             int mashTheatreCapacity;
             mashTheatreCapacity = useMASHTheatres ?
@@ -573,7 +581,8 @@ public class CampaignSummary {
             }
 
             exceedsDoctorCapacity = injuredPersonnel > doctorCapacity;
-            boolean exceedsMASHCapacity = injuredPersonnel > mashTheatreCapacity;
+            // The MASH theatres travel with the main force, so only its patients fill them
+            boolean exceedsMASHCapacity = injuredWithMainForce > mashTheatreCapacity;
 
             color = exceedsDoctorCapacity ? spanOpeningWithCustomColor(getNegativeColor()) : "";
             closingSpan = exceedsDoctorCapacity ? CLOSING_SPAN_TAG : "";

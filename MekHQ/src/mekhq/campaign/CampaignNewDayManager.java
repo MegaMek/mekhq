@@ -81,7 +81,6 @@ import static mekhq.campaign.randomEvents.other.GrayMonday.GRAY_MONDAY_EVENTS_BE
 import static mekhq.campaign.randomEvents.other.GrayMonday.GRAY_MONDAY_EVENTS_END;
 import static mekhq.campaign.randomEvents.prisoners.PrisonerStatus.BONDSMAN;
 import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
-import static mekhq.campaign.universe.Faction.PIRATE_FACTION_CODE;
 import static mekhq.campaign.universe.factionStanding.FactionStandingUtilities.PIRACY_SUCCESS_INDEX_FACTION_CODE;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
@@ -113,6 +112,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.digitalGM.stratCon.StratConCoords;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility;
+import mekhq.campaign.digitalGM.stratCon.gm.StratConGMs;
 import mekhq.campaign.enums.DailyReportType;
 import mekhq.campaign.events.DayEndingEvent;
 import mekhq.campaign.events.DeploymentChangedEvent;
@@ -125,14 +125,17 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationNewDayUtil;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.ForceShoppingList;
 import mekhq.campaign.market.PartsInUseManager;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
-import mekhq.campaign.mission.contract.contractData.EnemyData;
 import mekhq.campaign.mission.contract.contractGeneration.ChaosContractMarketAvailability;
+import mekhq.campaign.mission.contract.utilities.ContractBatchall;
 import mekhq.campaign.mission.contract.utilities.ContractRepairLocation;
 import mekhq.campaign.mission.contract.utilities.ContractScore;
 import mekhq.campaign.mission.contract.utilities.EmployerLostPlanet;
@@ -186,6 +189,7 @@ import mekhq.campaign.personnel.skills.QuickTrain;
 import mekhq.campaign.personnel.skills.enums.AgingMilestone;
 import mekhq.campaign.personnel.skills.enums.SkillAttribute;
 import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
+import mekhq.campaign.randomEvents.other.ContractRandomEvent;
 import mekhq.campaign.randomEvents.other.GrayMonday;
 import mekhq.campaign.randomEvents.other.VoiceOfKerensky;
 import mekhq.campaign.randomEvents.prisoners.PrisonerEventManager;
@@ -196,14 +200,13 @@ import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
 import mekhq.campaign.universe.PlanetarySystem;
+import mekhq.campaign.universe.commandGeneration.ratgen.FormationIconBuilder;
 import mekhq.campaign.universe.factionHints.WarAndPeaceProcessor;
 import mekhq.campaign.universe.factionStanding.FactionAccoladeEvent;
 import mekhq.campaign.universe.factionStanding.FactionAccoladeLevel;
 import mekhq.campaign.universe.factionStanding.FactionCensureEvent;
 import mekhq.campaign.universe.factionStanding.FactionCensureLevel;
 import mekhq.campaign.universe.factionStanding.FactionStandingUltimatum;
-import mekhq.campaign.universe.factionStanding.FactionStandingUtilities;
-import mekhq.campaign.universe.factionStanding.PerformBatchall;
 import mekhq.campaign.utilities.AutomatedPersonnelCleanUp;
 import mekhq.gui.CommandCenterTab;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogNotification;
@@ -508,7 +511,11 @@ public class CampaignNewDayManager {
             FacilityRentals.payForAllRentedBays(campaign);
         }
 
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign.getCampaignOptions());
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
+
+        // Formations whose StratCon deployment ends today come home before the hangar is processed. Salvage from their
+        // battle arrives today too, and New Day Mass Repair must see their damaged units alongside it.
+        StratConGMs.processForceReturns(campaign);
 
         processNewDayUnits();
 
@@ -586,6 +593,12 @@ public class CampaignNewDayManager {
         // clear above, as happened when this ran before the day was started).
         // When "no release" is also set, only hire to cover shortfalls (skip firing surplus).
         final MHQOptions mhqOptions = MekHQ.getMHQOptions();
+
+        // Return temp crew that units no longer have seats for (e.g. a temp who covered an injured crew member who has
+        // since recovered) to the pool first, so over-crewed units are fully crewed again and the fills below see the
+        // spare temp crew as available.
+        campaign.getPlayerForce().getHumanResources().returnSurplusTempCrewToPool(campaign);
+
         if (mhqOptions.getNewDayAsTechPoolFill()) {
             if (mhqOptions.getNewDayAsTechPoolNoRelease()) {
                 campaign.fillAsTechPool();
@@ -1016,7 +1029,9 @@ public class CampaignNewDayManager {
                 }
 
                 if (!person.getStatus().isMIA()) {
+                    // Away from the main force, a person is not in the field, so its kitchens don't decide their rest
                     boolean isWithinCapacity = !campaign.isOnContractAndPlanetside() ||
+                                                     !LocationUtils.isWithMainForce(person, campaign) ||
                                                      campaign.getPlayerForce().getFieldKitchenWithinCapacity();
                     processFatigueRecovery(campaign, person, isWithinCapacity);
                 }
@@ -1156,6 +1171,11 @@ public class CampaignNewDayManager {
                   quickTrainOptions,
                   true);
         }
+
+        // Auto-train presets the player marked to run at the start of each month, in the Training Console
+        if (today.getDayOfMonth() == 1) {
+            campaign.getTrainingPresets().runMonthly(campaign);
+        }
     }
 
     /**
@@ -1202,7 +1222,11 @@ public class CampaignNewDayManager {
                                                .toList();
         for (Person person : departedPersonnel) {
             if (isNewWeek) {
-                randomDeath.processNewWeek(campaign, today, person);
+                if (!randomDeath.processNewWeek(campaign, today, person)) {
+                    campaign.getPlayerForce()
+                          .getHumanResources()
+                          .processBackgroundCharacterPregnancy(campaign, today, person);
+                }
             }
         }
     }
@@ -1246,8 +1270,8 @@ public class CampaignNewDayManager {
      * <p>
      * It generates contract offers in the contract market, updates ship search expiration and results, processes ship
      * search on Mondays, awards training experience to eligible training lances on active contracts on Mondays, adds or
-     * removes dependents at the start of the year if the options are enabled, rolls for morale at the start of the
-     * month, and processes ATB scenarios.
+     * removes dependents at the start of the year if the options are enabled, rolls for morale and contract random
+     * events at the start of the month, and processes ATB scenarios.
      */
     private void processNewDayATB() {
         // Before anything else touches the contracts: an employer losing its planet today resolves the contract's
@@ -1266,14 +1290,24 @@ public class CampaignNewDayManager {
              * First of the month; roll Morale.
              */
             for (AbstractContract contract : campaign.getActiveContracts()) {
-                ContractMoraleLevel oldMorale = contract.getMoraleLevel();
+                // Shell contracts run no contract automation
+                if (contract instanceof ShellContract) {
+                    continue;
+                }
 
-                MHQMorale.checkMorale(campaign, contract, true);
+                ContractMoraleLevel oldMorale = contract.getMoraleLevel();
+                boolean wasPeaceful = contract.isPeaceful();
+
+                String setbackReport = MHQMorale.checkMorale(campaign, contract, true);
                 ContractMoraleLevel newMorale = contract.getMoraleLevel();
 
                 String report = "";
                 if (contract.isPeaceful()) {
-                    report = resources.getString("garrisonDutyRouted.text");
+                    report = resources.getString("garrisonPeaceful.text");
+                } else if (wasPeaceful) {
+                    report = String.format(resources.getString("garrisonRaid.text"),
+                          contract.getHyperlinkedName(),
+                          newMorale);
                 } else if (oldMorale != newMorale) {
                     report = String.format(resources.getString("contractMoraleReport.text"),
                           newMorale,
@@ -1284,6 +1318,13 @@ public class CampaignNewDayManager {
                 if (!report.isBlank()) {
                     campaign.addReport(GENERAL, report);
                 }
+
+                // Logged after the morale it follows from
+                if (setbackReport != null) {
+                    campaign.addReport(GENERAL, contract.getHyperlinkedName() + ": " + setbackReport);
+                }
+
+                ContractRandomEvent.processMonthlyEvent(campaign, contract);
             }
         }
 
@@ -1295,6 +1336,11 @@ public class CampaignNewDayManager {
             List<AbstractContract> activeContracts = campaign.getActiveContracts();
             AbstractContract firstNonSubcontract = null;
             for (AbstractContract contract : activeContracts) {
+                // Shell contracts run no contract automation, so they are never resupplied
+                if (contract instanceof ShellContract) {
+                    continue;
+                }
+
                 firstNonSubcontract = contract;
                 break;
             }
@@ -1323,41 +1369,15 @@ public class CampaignNewDayManager {
 
         // Daily events
         for (AbstractContract contract : campaign.getActiveContracts()) {
-            if (campaignOptions.get(CampaignOption.USE_GENERIC_BATTLE_VALUE) &&
-                      !contract.getObjectiveType().isGarrisonType() &&
-                      today.equals(contract.getStartDate())) {
-                // Batchalls
-                Faction enemyFaction = contract.getEnemyFaction();
-                String enemyFactionCode = contract.getEnemyFactionCode();
+            // Shell contracts run no contract automation
+            if (contract instanceof ShellContract) {
+                continue;
+            }
 
-                boolean allowBatchalls = true;
-                if (campaignOptions.isUseFactionStandingBatchallRestrictionsSafe()) {
-                    double regard = campaign.getPlayerForce()
-                                          .getFactionStandings()
-                                          .getRegardForFaction(enemyFactionCode, true);
-                    allowBatchalls = FactionStandingUtilities.isBatchallAllowed(regard);
-                }
-
-                if (enemyFaction.performsBatchalls() && allowBatchalls) {
-                    PerformBatchall batchallDialog = new PerformBatchall(campaign,
-                          contract.getEnemyData().opposingCommander(),
-                          contract.getEnemyFactionCode());
-
-                    boolean batchallAccepted = batchallDialog.isBatchallAccepted();
-                    contract.setEnemyData(new EnemyData(contract.getEnemyData(), batchallAccepted));
-
-                    if (!batchallAccepted && campaignOptions.get(CampaignOption.TRACK_FACTION_STANDING)) {
-                        List<String> reports = campaign.getPlayerForce().getFactionStandings()
-                                                     .processRefusedBatchall(faction.getShortName(),
-                                                           enemyFactionCode,
-                                                           today.getYear(),
-                                                           campaignOptions.get(CampaignOption.REGARD_MULTIPLIER));
-
-                        for (String report : reports) {
-                            campaign.addReport(POLITICS, report);
-                        }
-                    }
-                }
+            // Batchalls. Garrison-type contracts get none as they begin: the enemy issues one when it first raids
+            // instead (see MHQMorale#checkMorale)
+            if (!contract.getObjectiveType().isGarrisonType() && today.equals(contract.getStartDate())) {
+                ContractBatchall.offerBatchall(campaign, contract);
             }
 
             // Early Contract End (StratCon Only)
@@ -1369,8 +1389,10 @@ public class CampaignNewDayManager {
                 }
 
                 // today-first so an open-ended contract (null end date) is simply "not ending today" rather than a
-                // dereference of null.
-                if (!today.equals(contract.getEndingDate())) {
+                // dereference of null. A contract the employer has extended under the emergency clause runs to its
+                // new end date: its objectives were already met when the clause was invoked, so ending it early again
+                // would undo the extension and let the player re-roll it every day.
+                if (!today.equals(contract.getEndingDate()) && (contract.getEmergencyExtensionStartDate() == null)) {
                     boolean isUseMaplessMode = campaignOptions.isUseStratConMaplessMode();
                     int victoryPoints = ContractScore.getContractScore(isUseMaplessMode, contract);
                     int requiredVictoryPoints = contract.getRequiredVictoryPoints();
@@ -1514,6 +1536,13 @@ public class CampaignNewDayManager {
         Formation.populateFormationLevelsFromOrigin(campaign);
         recalculateCombatTeams(campaign);
 
+        // Draw and update the generated formation icons before the status indicator goes on top of them
+        if (MekHQ.getMHQOptions().getNewDayAutoFormationIcons()) {
+            PlayerForce playerForce = campaign.getPlayerForce();
+            FormationIconBuilder.refreshIcons(playerForce.getFormations(), playerForce.getFaction(),
+                  campaign::getUnit, playerForce.getSupportCommandFormation());
+        }
+
         // Update the formation icons based on the end-of-day unit status if desired
         if (MekHQ.getMHQOptions().getNewDayFormationIconOperationalStatus()) {
             campaign.getPlayerForce().getFormations().updateFormationIconOperationalStatus(campaign);
@@ -1621,7 +1650,7 @@ public class CampaignNewDayManager {
 
             // Accolade check
             FactionAccoladeLevel newAccoladeLevel = campaign.getPlayerForce().getFactionStandings().checkForAccolade(
-                  relevantFaction, today);
+                  relevantFaction, faction, today);
 
             if (newAccoladeLevel != null && newAccoladeLevel != FactionAccoladeLevel.NO_ACCOLADE) {
                 new FactionAccoladeEvent(campaign, relevantFaction, newAccoladeLevel,
@@ -1727,9 +1756,18 @@ public class CampaignNewDayManager {
 
         // Coming of Age Events
         if (isBirthday && (person.getAge(today) == 16)) {
-            if (campaignOptions.get(CampaignOption.REWARD_COMING_OF_AGE_ABILITIES)) {
+            if (campaignOptions.get(CampaignOption.REWARD_COMING_OF_AGE_ABILITIES) &&
+                      campaignOptions.get(CampaignOption.USE_ABILITIES)) {
                 SingleSpecialAbilityGenerator singleSpecialAbilityGenerator = new SingleSpecialAbilityGenerator();
-                singleSpecialAbilityGenerator.rollSPA(campaign, person, true, true, false, false);
+                String spaGained = singleSpecialAbilityGenerator.rollSPA(campaign, person, true, true, false, false);
+                if (spaGained != null) {
+                    // We use warning as the ability can be a positive or negative one
+                    campaign.addReport(PERSONNEL, String.format(resources.getString("comingOfAgeAbility.text"),
+                          person.getHyperlinkedFullTitle(),
+                          spanOpeningWithCustomColor(ReportingUtilities.getWarningColor()),
+                          spaGained,
+                          CLOSING_SPAN_TAG));
+                }
             }
 
             if (campaignOptions.get(CampaignOption.REWARD_COMING_OF_AGE_RP_SKILLS)) {
@@ -1741,7 +1779,8 @@ public class CampaignNewDayManager {
             boolean hasDefaultPortrait = person.getPortrait().isDefault();
             if (campaignOptions.get(CampaignOption.CHILD_PORTRAITS_WHEN_COMING_OF_AGE) &&
                       isUsePortraitForRole &&
-                      hasDefaultPortrait) {
+                      hasDefaultPortrait &&
+                      ForceHumanResources.isRankEligibleForRandomPortrait(campaignOptions, person)) {
                 campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(),
                       person);
             }
@@ -2065,7 +2104,7 @@ public class CampaignNewDayManager {
      */
     private void processResupply(AbstractContract contract) {
         boolean isGuerrilla = contract.getObjectiveType().isGuerrillaType()
-                                    || PIRATE_FACTION_CODE.equals(contract.getEmployerFactionCode());
+                                    || Faction.isPirateOrBanditCaste(contract.getEmployerFactionCode());
 
         if (!isGuerrilla || randomInt(4) == 0) {
             Resupply.ResupplyType resupplyType = isGuerrilla ?
@@ -2227,6 +2266,11 @@ public class CampaignNewDayManager {
 
         // Second, we process them and any already generated scenarios
         for (AbstractContract contract : contracts) {
+            // Shell contracts run no contract automation: the player owns their dates and their scenarios
+            if (contract instanceof ShellContract) {
+                continue;
+            }
+
             /*
              * Situations like a delayed start or running out of funds during transit can delay arrival until after
              * the contract start. In that case, shift the starting and ending dates before making any battle rolls.
@@ -2249,11 +2293,6 @@ public class CampaignNewDayManager {
                     campaign.addReport(GENERAL, "The start and end dates of " +
                                                       contract.getHyperlinkedName() +
                                                       " have been shifted to reflect the current ETA.");
-
-                    if (campaignOptions.isUseStratCon() && contract.getMoraleLevel().isRouted()) {
-                        LocalDate newRoutEndDate = contract.getStartDate().plusMonths(max(1, d6() - 3)).minusDays(1);
-                        contract.changeMorale(newRoutEndDate);
-                    }
                 }
 
                 continue;

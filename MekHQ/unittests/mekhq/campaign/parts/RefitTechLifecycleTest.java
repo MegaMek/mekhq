@@ -37,14 +37,18 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.util.Map;
 
 import megamek.common.rolls.TargetRoll;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.FixedLocation;
+import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.unit.Unit;
+import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import testUtilities.parts.PartsCensus;
@@ -117,6 +121,27 @@ class RefitTechLifecycleTest {
         TargetRoll target = campaign.getTargetFor(otherJob, tech);
 
         assertFalse(isBusyWithRefit(target), target.getDesc());
+    }
+
+    @Test
+    void aRefitAtABaseTiesUpItsTechAndTheirJobsThereEndWhenTheyLeave() {
+        PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+        campaign.getCampaignLocationManager().addPlayerBase(base);
+        campaign.getPlayerForce().getHangar().removeUnit(locust.getId());
+        base.getBaseHangar().addUnit(locust);
+        Part spare = otherRepairJob().clone();
+        scenario.withSpare(spare, 1);
+        campaign.getPlayerForce().getWarehouse().removePart(spare);
+        base.getBaseWarehouse().addPart(spare);
+        spare.setTech(tech);
+
+        TargetRoll target = campaign.getTargetFor(otherRepairJob(), tech);
+        assertTrue(isBusyWithRefit(target), target.getDesc());
+
+        tech.removeAllTechJobs(campaign);
+
+        assertNull(refit.getTech());
+        assertNull(spare.getTech());
     }
 
     @Test

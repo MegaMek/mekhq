@@ -33,11 +33,8 @@
  */
 package mekhq.campaign.parts.missing;
 
-import static mekhq.utilities.ReportingUtilities.CLOSING_SPAN_TAG;
 import static mekhq.utilities.ReportingUtilities.getNegativeColor;
-import static mekhq.utilities.ReportingUtilities.getWarningColor;
 import static mekhq.utilities.ReportingUtilities.messageSurroundedBySpanWithColor;
-import static mekhq.utilities.ReportingUtilities.spanOpeningWithCustomColor;
 
 import java.io.PrintWriter;
 import java.text.MessageFormat;
@@ -48,11 +45,13 @@ import megamek.common.enums.Faction;
 import megamek.common.enums.TechBase;
 import megamek.common.rolls.TargetRoll;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.parts.Availability;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PartInventory;
+import mekhq.campaign.parts.StockCount;
 import mekhq.campaign.parts.equipment.MissingAmmoBin;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.skills.SkillType;
@@ -90,7 +89,7 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
 
     @Override
     public Money getBuyCost() {
-        return getNewPart().getActualValue();
+        return getNewPart().getPurchaseCost();
     }
 
     @Override
@@ -238,13 +237,29 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
     public abstract boolean isAcceptableReplacement(Part part, boolean refit);
 
     public Part findReplacement(boolean refit) {
+        return findReplacement(refit, getWarehouse());
+    }
+
+    /**
+     * Looks for a spare to replace this part in the given warehouse. A refit uses this to look where the unit being
+     * refitted is, since the parts of the new design belong to no place of their own.
+     *
+     * @param refit     whether the replacement is for a refit
+     * @param warehouse the warehouse to look in
+     *
+     * @return the best spare found, or {@code null} if there is none
+     */
+    public @Nullable Part findReplacement(boolean refit, @Nullable LocalWarehouse warehouse) {
         //check to see if we already have a replacement assigned
         if (hasReplacementPart()) {
             return getReplacementPart();
         }
+        if (warehouse == null) {
+            return null;
+        }
 
         // don't just return with the first part if it is damaged
-        return getWarehouse()
+        return warehouse
                      .streamSpareParts()
                      .filter(MissingPart::isAvailableAsReplacement)
                      .filter(p -> !p.isUsedForRefitPlanning() || !refit)
@@ -271,7 +286,7 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
         return !(part.isReservedForRefit() ||
                        part.isBeingWorkedOn() ||
                        part.isReservedForReplacement() ||
-                       !part.isPresent() ||
+                       !part.isOnHand() ||
                        part.hasParentPart());
     }
 
@@ -286,7 +301,6 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
 
     @Override
     public String getDetails(boolean includeRepairDetails) {
-        PartInventory inventories = getReplacementInventory();
         StringBuilder toReturn = new StringBuilder();
 
         String superDetails = super.getDetails(includeRepairDetails);
@@ -297,22 +311,30 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
             if (!superDetails.isEmpty()) {
                 toReturn.append(", ");
             }
-            if (isReplacementAvailable()) {
-                toReturn.append(inventories.getSupply()).append(" in stock");
-            } else {
-                toReturn.append(messageSurroundedBySpanWithColor(getNegativeColor(), "None in stock"));
-            }
-
-            String orderTransitString = inventories.getTransitOrderedDetails();
-            if (!orderTransitString.isEmpty()) {
-                toReturn.append(spanOpeningWithCustomColor(getWarningColor()))
-                      .append(" (")
-                      .append(orderTransitString)
-                      .append(")")
-                      .append(CLOSING_SPAN_TAG);
-            }
+            toReturn.append(countStock().describe());
         }
         return toReturn.toString();
+    }
+
+    /**
+     * A replacement task always shows the stock of replacements.
+     */
+    @Override
+    public @Nullable StockCount getShownStock() {
+        return countStock();
+    }
+
+    /**
+     * Counts the replacements for this part. A spare already taken for another job, such as one being worked on, is
+     * not one this job can use, so it is not counted as in stock.
+     *
+     * @return the replacements here now, the one this job needs, and those on their way or on order
+     */
+    @Override
+    public StockCount countStock() {
+        PartInventory inventory = getReplacementInventory();
+        int replacementsInStock = isReplacementAvailable() ? inventory.getSupply() : 0;
+        return new StockCount(replacementsInStock, 1, inventory);
     }
 
     @Override
@@ -404,9 +426,12 @@ public abstract class MissingPart extends Part implements IAcquisitionWork, IFab
     }
 
     /**
+     * Counts the spares that can replace this part. The repair bay and the parts acquisition dialog both ask here, so
+     * they agree on how many replacements are on their way.
+     *
      * @return the spares on hand and on their way that can replace this part, and how many are on order
      */
-    protected PartInventory getReplacementInventory() {
+    public PartInventory getReplacementInventory() {
         return getPartInventory(getNewPart());
     }
 

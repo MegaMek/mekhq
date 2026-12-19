@@ -38,6 +38,7 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.enums.DailyReportType.PERSONNEL;
 import static mekhq.campaign.enums.DailyReportType.SKILL_CHECKS;
 import static mekhq.campaign.personnel.PersonnelOptions.EDGE_TRAINING;
+import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.campaign.personnel.skills.SkillType.S_TRAINING;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
@@ -59,12 +60,14 @@ import java.util.Vector;
 import jakarta.annotation.Nonnull;
 import megamek.codeUtilities.StringUtility;
 import megamek.logging.MMLogger;
+import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.PerformanceLogger;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
@@ -206,19 +209,21 @@ public class TrainingCombatTeams {
         // Then build a set of their skills
         Map<String, Integer> educatorSkills = createSkillsList(campaign, educators);
 
-        int formationSize = formation.getUnits().size();
+        // Units away from the commander's place are not in the class, so they don't count towards its size
+        List<Unit> trainingUnits = getUnitsTrainingWith(campaign, formation, commander);
+        int formationSize = trainingUnits.size();
         int standardLanceSize = campaign.getPlayerForce().getFaction().getFormationBaseSize();
-        int classSizeModifier = max(0, standardLanceSize - formationSize);
+        int classSizeModifier = getClassSizeModifier(formationSize, standardLanceSize);
 
         ActionCheckResult actionCheckResult = performTrainingSkillCheck(campaign, commander, classSizeModifier);
 
-        performTraining(campaign, formation, commander, educatorSkills, actionCheckResult);
+        performTraining(campaign, trainingUnits, commander, educatorSkills, actionCheckResult);
     }
 
     /**
      * Processes training for all eligible trainees within a force.
      *
-     * <p>This method iterates through every unit assigned to the specified {@link Formation} and, for each unit,
+     * <p>This method iterates through every unit training with the commander and, for each unit,
      * processes training for all of its active crew members (trainees). For each trainee, it determines which skills
      * are eligible for improvement by comparing the educator's skills against the trainee's skill and experience
      * levels. Only skills where the trainee's experience is less than one level below the educators are eligible.</p>
@@ -232,16 +237,16 @@ public class TrainingCombatTeams {
      * determine training time awarded and progress.</p>
      *
      * @param campaign          the current {@link Campaign} in which training is occurring
-     * @param formation         the {@link Formation} containing the units and trainees to train
+     * @param trainingUnits     the units of the {@link Formation} at the commander's place, whose crews are trained
      * @param commander         the {@link Person} acting as the educator/commander providing the training
      * @param educatorSkills    a map containing all skills and their experience levels available for teaching by the
      *                          educator(s)
      * @param actionCheckResult the result of the training check
      */
-    private static void performTraining(Campaign campaign, Formation formation, Person commander,
+    private static void performTraining(Campaign campaign, List<Unit> trainingUnits, Person commander,
           Map<String, Integer> educatorSkills, ActionCheckResult actionCheckResult) {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        boolean useReasoningXPChanges = campaignOptions.get(CampaignOption.USE_REASONING_XP_MULTIPLIER);
+        boolean useReasoningXPChanges = campaignOptions.isUseTalentXpCostMultiplier();
         boolean isUseFatigue = campaignOptions.get(CampaignOption.USE_FATIGUE);
         int fatigueRate = campaignOptions.get(CampaignOption.FATIGUE_RATE);
         double xpCostMultiplier = campaignOptions.get(CampaignOption.XP_COST_MULTIPLIER);
@@ -258,13 +263,7 @@ public class TrainingCombatTeams {
         }
 
         List<Person> educatorCrew = commander.getUnit().getActiveCrew();
-        for (UUID unitId : formation.getUnits()) {
-            Unit unit = campaign.getUnit(unitId);
-
-            if (unit == null) {
-                continue;
-            }
-
+        for (Unit unit : trainingUnits) {
             for (Person trainee : unit.getActiveCrew()) {
                 if (isUseFatigue) {
                     LOGGER.info("adding fatigue to {}", trainee.getFullTitle());
@@ -276,24 +275,7 @@ public class TrainingCombatTeams {
                     continue;
                 }
 
-                List<Skill> skillsBeingTrained = new ArrayList<>();
-                for (String commanderSkill : educatorSkills.keySet()) {
-                    Skill traineeSkill = trainee.getSkill(commanderSkill);
-
-                    if (traineeSkill != null) {
-                        SkillType skillType = traineeSkill.getType();
-                        int targetLevel = skillType.getRegularLevel();
-
-                        int traineeExperienceLevel = traineeSkill.getExperienceLevel(null);
-                        if (traineeExperienceLevel >= targetLevel) {
-                            continue;
-                        }
-
-                        if (traineeExperienceLevel < educatorSkills.get(commanderSkill)) {
-                            skillsBeingTrained.add(traineeSkill);
-                        }
-                    }
-                }
+                List<Skill> skillsBeingTrained = getSkillsBeingTrained(trainee, educatorSkills);
 
                 if (educatorSkills.isEmpty() || skillsBeingTrained.isEmpty()) {
                     campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "notLearningAnything.text",
@@ -316,6 +298,26 @@ public class TrainingCombatTeams {
                 }
             }
         }
+    }
+
+    /**
+     * Finds the formation's units that can train with its commander: only those at the commander's place.
+     *
+     * @param campaign  the current campaign
+     * @param formation the formation being trained
+     * @param commander the formation's commander, who does the teaching
+     *
+     * @return the formation's units at the commander's place
+     */
+    static List<Unit> getUnitsTrainingWith(Campaign campaign, Formation formation, Person commander) {
+        List<Unit> trainingUnits = new ArrayList<>();
+        for (UUID unitId : formation.getUnits()) {
+            Unit unit = campaign.getUnit(unitId);
+            if ((unit != null) && LocationUtils.areSameEffectiveLocation(commander, unit)) {
+                trainingUnits.add(unit);
+            }
+        }
+        return trainingUnits;
     }
 
     /**
@@ -565,6 +567,43 @@ public class TrainingCombatTeams {
     }
 
     /**
+     * Collects the trainee's skills that the training formation's curriculum can currently improve.
+     *
+     * <p>A skill qualifies when the trainee has it, its experience level is below Regular, and its experience level
+     * is below the matching value in {@code educatorSkills}. Those values already sit one level below the trainers'
+     * real experience levels, so a trainee must be more than one level behind the trainer.</p>
+     *
+     * @param trainee        the {@link Person} being trained
+     * @param educatorSkills the curriculum, mapping each skill name to the trainers' best experience level in it, after
+     *                       the one-level reduction
+     *
+     * @return the trainee's {@link Skill}s that can be trained this week; empty if none qualify
+     *
+     * @author Illiani
+     * @since 0.51.01.16
+     */
+    static List<Skill> getSkillsBeingTrained(Person trainee, Map<String, Integer> educatorSkills) {
+        List<Skill> skillsBeingTrained = new ArrayList<>();
+        for (Map.Entry<String, Integer> educatorSkill : educatorSkills.entrySet()) {
+            Skill traineeSkill = trainee.getSkill(educatorSkill.getKey());
+            if (traineeSkill == null) {
+                continue;
+            }
+
+            // Training Combat Teams can only train personnel up to Regular
+            int traineeExperienceLevel = traineeSkill.getExperienceLevel(null);
+            if (traineeExperienceLevel >= EXP_REGULAR) {
+                continue;
+            }
+
+            if (traineeExperienceLevel < educatorSkill.getValue()) {
+                skillsBeingTrained.add(traineeSkill);
+            }
+        }
+        return skillsBeingTrained;
+    }
+
+    /**
      * Sorts the provided list of skills in ascending order by skill level, so the lowest-level skill is processed first
      * during training.
      *
@@ -596,6 +635,25 @@ public class TrainingCombatTeams {
         return !actionCheckResult.isSuccess() || isNothingBeingTrained;
     }
 
+    /**
+     * Works out the penalty to the Training check for an oversized class.
+     *
+     * <p>A training formation as large as the faction's standard formation (a lance of four for most Inner Sphere
+     * factions, a Star of five for the Clans) trains without penalty. Each unit beyond that adds +1 to the target
+     * number. A smaller formation is never penalised.</p>
+     *
+     * @param formationSize     the number of units in the training formation, the educator's own unit included
+     * @param standardClassSize the faction's standard formation size
+     *
+     * @return the penalty to the Training check; never negative
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static int getClassSizeModifier(int formationSize, int standardClassSize) {
+        return max(0, formationSize - standardClassSize);
+    }
+
     private static ActionCheckResult performTrainingSkillCheck(Campaign campaign, Person educator,
           int classSizeModifier) {
         final CampaignOptions campaignOptions = campaign.getCampaignOptions();
@@ -608,10 +666,15 @@ public class TrainingCombatTeams {
                     .resolve(isUseEdge, getTextAt(RESOURCE_BUNDLE, "trainingCombatTeam.skillCheck"));
         campaign.addReport(SKILL_CHECKS, actionCheckResult.getReport());
 
+        // With the Unified Daily Report, the Skill Checks tab doesn't exist; the check's details are posted to the
+        // General tab immediately above this report, so pointing the player at the tab would only mislead them.
+        String skillChecksTabHint = MekHQ.getMHQOptions().getUnifiedDailyReport() ? "" :
+                                          getFormattedTextAt(RESOURCE_BUNDLE, "learnedProgress.skillChecksTabHint");
+
         MarginOfSuccess reportMargin = actionCheckResult.getReportMargin();
         String personnelReport = getFormattedTextAt(RESOURCE_BUNDLE, "learnedProgress.text",
               educator.getHyperlinkedFullTitle(), spanOpeningWithCustomColor(reportMargin.getColor()),
-              reportMargin.getLabel(), CLOSING_SPAN_TAG);
+              reportMargin.getLabel(), CLOSING_SPAN_TAG, skillChecksTabHint);
         campaign.addReport(PERSONNEL, personnelReport);
 
         return actionCheckResult;

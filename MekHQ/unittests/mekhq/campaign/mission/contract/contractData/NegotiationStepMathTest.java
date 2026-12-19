@@ -38,6 +38,7 @@ import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.next
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.rawValue;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.restoreStep;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.sacrificeAllowed;
+import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.topDistinctStep;
 import static mekhq.campaign.mission.contract.utilities.NegotiationStepMath.totalStepsSacrificed;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -49,7 +50,6 @@ import mekhq.campaign.mission.contract.utilities.NegotiationStepMath.Term;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Exercises {@link NegotiationStepMath}: the plateau-crossing lowering logic ({@code nextLowerDifferentStep}) and the
@@ -95,13 +95,6 @@ class NegotiationStepMathTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Term.class)
-    void nextLowerDifferentStepFromTheBottomStepIsAlwaysMinusOne(final Term term) {
-        assertEquals(-1, nextLowerDifferentStep(term, 1),
-              "no term has a lower distinct value than its step-1 value");
-    }
-
-    @ParameterizedTest
     @CsvSource({
           // Base Pay: every step distinct, so the next higher value is the next step (until the top).
           "BASE_PAY, 1, 2", "BASE_PAY, 16, 17", "BASE_PAY, 17, -1",
@@ -119,10 +112,14 @@ class NegotiationStepMathTest {
     }
 
     @ParameterizedTest
-    @EnumSource(Term.class)
-    void nextHigherDifferentStepFromTheTopStepIsAlwaysMinusOne(final Term term) {
-        assertEquals(-1, nextHigherDifferentStep(term, 17),
-              "no term has a higher distinct value than its step-17 value");
+    @CsvSource({
+          "BASE_PAY, 17",        // no plateau at the top
+          "COMMAND_RIGHTS, 11",  // INDEPENDENT spans 11-17
+          "TRANSPORT, 9",        // 1.0 spans 9-17
+          "SALVAGE, 13",         // 1.0 spans 13-17
+          "SUPPORT, 15" })       // (1.0,1.0) spans 15-17
+    void topDistinctStepIsTheStartOfTheTopPlateau(final Term term, final int expected) {
+        assertEquals(expected, topDistinctStep(term));
     }
 
     @ParameterizedTest
@@ -194,16 +191,5 @@ class NegotiationStepMathTest {
     void sacrificeAllowedRefusesCrossingTheTotalStepCap() {
         assertFalse(sacrificeAllowed(3, false, 1, 2, MAX_TERMS, MAX_STEPS), "2 spent + 3 more = 5 exceeds 4");
         assertTrue(sacrificeAllowed(2, false, 1, 2, MAX_TERMS, MAX_STEPS), "2 spent + 2 more = 4 is exactly the cap");
-    }
-
-    @Test
-    void commandRightsHighInIndependentCannotBeSacrificed() {
-        // A contract generated deep in the INDEPENDENT band: the nearest lower value (LIAISON at step 10) is 5 steps
-        // away, over the 4-step cap, so the term cannot be lowered at all.
-        int fromStep = 15;
-        int target = nextLowerDifferentStep(Term.COMMAND_RIGHTS, fromStep);
-        assertEquals(10, target);
-        assertFalse(sacrificeAllowed(fromStep - target, false, 0, 0, MAX_TERMS, MAX_STEPS),
-              "crossing 5 steps must be refused against a 4-step cap");
     }
 }

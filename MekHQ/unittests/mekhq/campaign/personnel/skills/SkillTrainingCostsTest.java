@@ -42,6 +42,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -62,7 +63,9 @@ import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.RecruitmentCosts;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.utilities.spaUtilities.SpaUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -87,7 +90,6 @@ class SkillTrainingCostsTest {
     private SkillType skillType;
     private Campaign campaign;
     private CampaignOptions campaignOptions;
-    private SkillModifierData skillModifierData;
 
     @BeforeEach
     void setUp() {
@@ -98,10 +100,10 @@ class SkillTrainingCostsTest {
         campaign = mockCampaign();
         campaignOptions = new CampaignOptions();
         campaignOptions.set(CampaignOption.SKILL_IMPROVEMENTS_COST_C_BILLS, true);
+        // Price Utility and Roleplay skills alike so their category-specific calculations are easy to compare.
+        campaignOptions.set(CampaignOption.ROLEPLAY_SKILL_TRAINING_COST_MULTIPLIER, 1.0);
         when(campaign.getCampaignOptions()).thenReturn(campaignOptions);
         when(campaign.getLocalDate()).thenReturn(TODAY);
-
-        skillModifierData = mock(SkillModifierData.class);
     }
 
     @AfterEach
@@ -119,9 +121,10 @@ class SkillTrainingCostsTest {
         return ladder;
     }
 
-    private Person personWithSkillAt(int totalLevel) {
+    /** @return a person with the skill trained to this level; improvement costs follow the trained level alone */
+    private Person personWithSkillAt(int trainedLevel) {
         Skill skill = mock(Skill.class);
-        when(skill.getTotalSkillLevel(any())).thenReturn(totalLevel);
+        when(skill.getLevel()).thenReturn(trainedLevel);
         Person person = mock(Person.class);
         when(person.getSkill(SKILL_NAME)).thenReturn(skill);
         when(person.getPrimaryRole()).thenReturn(PersonnelRole.NONE);
@@ -130,8 +133,7 @@ class SkillTrainingCostsTest {
     }
 
     private Money cost(Person person, boolean isRoleSkill) {
-        return SkillTrainingCosts.getSkillImprovementCost(campaign, person, SKILL_NAME, isRoleSkill,
-              skillModifierData);
+        return SkillTrainingCosts.getSkillImprovementCost(campaign, person, SKILL_NAME, isRoleSkill);
     }
 
     private static Money supportPoints(int supportPoints) {
@@ -148,8 +150,8 @@ class SkillTrainingCostsTest {
         }
 
         @ParameterizedTest
-        @CsvSource({ "2, 100", "3, 300", "4, 700", "5, 1200", "6, 2200" })
-        void otherSkillsUseTheNonProfessionTable(int currentLevel, int expectedSupportPoints) {
+        @CsvSource({ "2, 100", "3, 200", "4, 700", "5, 1200", "6, 1200" })
+        void skillsOutsideTheRoleUseTheProfessionTable(int currentLevel, int expectedSupportPoints) {
             assertEquals(supportPoints(expectedSupportPoints), cost(personWithSkillAt(currentLevel), false));
         }
 
@@ -157,25 +159,28 @@ class SkillTrainingCostsTest {
         void utilitySkillsUseTheProfessionTableOutsideTheRole() {
             when(skillType.isUtilitySkill()).thenReturn(true);
 
-            // Heroic to Legendary: 1200 on the profession table rather than 2200
+            // Heroic to Legendary: 1200 on the profession table
             assertEquals(supportPoints(1200), cost(personWithSkillAt(6), false));
         }
 
         @Test
         void roleplaySkillsUseTheProfessionTableOutsideTheRole() {
             when(skillType.isRoleplaySkill()).thenReturn(true);
-            // Roleplay skills are free by default
-            campaignOptions.set(CampaignOption.ROLEPLAY_SKILL_TRAINING_COST_MULTIPLIER, 1.0);
 
             assertEquals(supportPoints(200), cost(personWithSkillAt(3), false));
         }
 
+        /** A combat or support skill outside the person's roles is priced as a Utility skill. */
         @Test
-        void combatSkillsOutsideTheRoleUseTheNonProfessionTable() {
+        void combatSkillsOutsideTheRoleArePricedAsUtilitySkills() {
             when(skillType.isUtilitySkill()).thenReturn(false);
             when(skillType.isRoleplaySkill()).thenReturn(false);
+            campaignOptions.set(CampaignOption.PROFESSION_SKILL_TRAINING_COST_MULTIPLIER, 5.0);
+            campaignOptions.set(CampaignOption.UTILITY_SKILL_TRAINING_COST_MULTIPLIER, 0.5);
+            campaignOptions.set(CampaignOption.ROLEPLAY_SKILL_TRAINING_COST_MULTIPLIER, 0.25);
 
-            assertEquals(supportPoints(300), cost(personWithSkillAt(3), false));
+            // Regular to Veteran: 200 x 0.5
+            assertEquals(supportPoints(100), cost(personWithSkillAt(3), false));
         }
 
         /** The price is set by the level reached, not the level left. */
@@ -224,20 +229,19 @@ class SkillTrainingCostsTest {
         }
 
         @Test
-        void otherSkillsIgnoreTheMultipliers() {
-            campaignOptions.set(CampaignOption.PROFESSION_SKILL_TRAINING_COST_MULTIPLIER, 0.0);
-            campaignOptions.set(CampaignOption.UTILITY_SKILL_TRAINING_COST_MULTIPLIER, 0.0);
+        void roleplaySkillsOutsideTheRoleAreFreeWhenRoleplayCostsAreZero() {
+            when(skillType.isRoleplaySkill()).thenReturn(true);
             campaignOptions.set(CampaignOption.ROLEPLAY_SKILL_TRAINING_COST_MULTIPLIER, 0.0);
 
-            assertEquals(supportPoints(300), cost(personWithSkillAt(3), false));
+            assertEquals(Money.zero(), cost(personWithSkillAt(3), false));
         }
 
-        /** Costs are always charged in C-bills, even if contract pay is kept in raw support points. */
         @Test
-        void costsAreInCBillsWhateverTheSupportPointConversionOption() {
+        void rawSupportPointsStillUseTheTrainingMultiplier() {
             campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, false);
+            campaignOptions.set(CampaignOption.PROFESSION_SKILL_TRAINING_COST_MULTIPLIER, 0.5);
 
-            assertEquals(supportPoints(100), cost(personWithSkillAt(2), false));
+            assertEquals(Money.of(100), cost(personWithSkillAt(3), true));
         }
     }
 
@@ -302,18 +306,21 @@ class SkillTrainingCostsTest {
 
     @Nested
     class SkillModifiers {
-        /** The experience level shown to the player includes modifiers, so pricing must use the total level. */
+        /**
+         * Attributes, abilities, injuries and other modifiers change how well the person uses the skill, not what
+         * training it costs, so pricing follows the trained level alone.
+         */
         @Test
-        void totalSkillLevelIsPricedNotTheBaseLevel() {
+        void trainedLevelIsPricedNotTheTotalLevel() {
             Skill skill = mock(Skill.class);
-            when(skill.getLevel()).thenReturn(1);
-            when(skill.getTotalSkillLevel(skillModifierData)).thenReturn(3);
+            when(skill.getLevel()).thenReturn(3);
+            when(skill.getTotalSkillLevel(any())).thenReturn(1);
             Person person = mock(Person.class);
             when(person.getSkill(SKILL_NAME)).thenReturn(skill);
 
-            // Total 3 -> 4 is Regular to Veteran
-            assertEquals(supportPoints(300), cost(person, false));
-            verify(skill).getTotalSkillLevel(skillModifierData);
+            // Trained 3 -> 4 is Regular to Veteran; the total level would have been free
+            assertEquals(supportPoints(200), cost(person, false));
+            verify(skill, never()).getTotalSkillLevel(any());
         }
     }
 
@@ -369,11 +376,12 @@ class SkillTrainingCostsTest {
         }
 
         @ParameterizedTest
-        @CsvSource({ "0, 0", "2, 0", "3, 100", "4, 400", "5, 1100", "6, 2300", "7, 4500", "12, 4500" })
-        void nonProfessionSkillsAddUpEveryLevelReached(int level, int expectedSupportPoints) {
+        @CsvSource({ "0, 0", "2, 0", "3, 100", "4, 300", "5, 1000", "6, 2200", "7, 3400", "12, 3400" })
+        void skillsOutsideTheRoleAddUpEveryLevelReachedAsRoleplaySkills(int level, int expectedSupportPoints) {
+            when(skillType.isRoleplaySkill()).thenReturn(true);
             holdsSkills(SkillType.S_TACTICS, String.valueOf(level));
 
-            assertEquals(supportPoints(expectedSupportPoints), accumulated(SkillTrainingCategory.OTHER));
+            assertEquals(supportPoints(expectedSupportPoints), accumulated(SkillTrainingCategory.ROLEPLAY));
         }
 
         @ParameterizedTest
@@ -413,12 +421,13 @@ class SkillTrainingCostsTest {
 
         @Test
         void everySkillIsSummedIntoItsCategory() {
-            // Veteran role skill (300) + Elite other skill (1100) + Green skill (0)
+            // Veteran role skill (300) + Elite off-role skill (1000) + Green skill (0)
+            when(skillType.isRoleplaySkill()).thenReturn(true);
             holdsSkills(SkillType.S_GUN_MEK, "4", SkillType.S_TACTICS, "5", SkillType.S_LEADER, "2");
 
             assertEquals(supportPoints(300), accumulated(SkillTrainingCategory.PROFESSION));
-            assertEquals(supportPoints(1100), accumulated(SkillTrainingCategory.OTHER));
-            assertEquals(supportPoints(1400), accumulated());
+            assertEquals(supportPoints(1000), accumulated(SkillTrainingCategory.ROLEPLAY));
+            assertEquals(supportPoints(1300), accumulated());
         }
 
         /** Recruitment applies its own multipliers, so the improvement multipliers are left out. */
@@ -447,6 +456,28 @@ class SkillTrainingCostsTest {
             assertEquals(supportPoints(100), accumulated());
         }
 
+        @ParameterizedTest
+        @CsvSource({ "false, 450, 360", "true, 4500000, 3600000" })
+        void recruitmentPricesAccumulatedSkillsAndAbilitiesInTheSameUnits(boolean convert, long skillsCost,
+              long spaCost) {
+            campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, convert);
+            campaignOptions.set(CampaignOption.PAY_FOR_RECRUITMENT, true);
+            campaignOptions.set(CampaignOption.USE_SPA_TRAINING_COSTS, true);
+            holdsSkills(SkillType.S_GUN_MEK, "4");
+
+            try (MockedStatic<SpaUtilities> spas = mockStatic(SpaUtilities.class, CALLS_REAL_METHODS)) {
+                spas.when(() -> SpaUtilities.countNonFlawSpas(person)).thenReturn(2);
+
+                // Veteran (100 + 200) and two SPAs (60 + 180), both at the default recruitment multiplier of 1.5.
+                RecruitmentCosts.RecruitmentCostBreakdown breakdown =
+                      RecruitmentCosts.getRecruitmentCostBreakdown(campaign, person);
+                RecruitmentCosts.TrainingCostBreakdown training = breakdown.trainingCost();
+                assertEquals(Money.of(skillsCost), training.skillCosts().get(SkillTrainingCategory.PROFESSION));
+                assertEquals(Money.of(spaCost), training.spaCost());
+                assertEquals(Money.of(skillsCost + spaCost), breakdown.total());
+            }
+        }
+
         /** A recruit with every skill Legendary must not overflow. */
         @Test
         void largeTotalsDoNotOverflow() {
@@ -457,8 +488,8 @@ class SkillTrainingCostsTest {
             }
             holdsSkills(manySkills);
 
-            // 1,000 skills x 4,500 SP x 10,000 C-bills
-            assertEquals(Money.of(45_000_000_000.0), accumulated());
+            // 1,000 skills x 3,400 SP x 10,000 C-bills
+            assertEquals(Money.of(34_000_000_000.0), accumulated());
         }
     }
 
@@ -466,12 +497,19 @@ class SkillTrainingCostsTest {
     class RoleDetection {
         private Person mekWarrior(PersonnelRole primaryRole, PersonnelRole secondaryRole, String skillName) {
             Skill skill = mock(Skill.class);
-            when(skill.getTotalSkillLevel(any())).thenReturn(3);
+            when(skill.getLevel()).thenReturn(3);
             Person person = mock(Person.class);
             when(person.getSkill(skillName)).thenReturn(skill);
             when(person.getPrimaryRole()).thenReturn(primaryRole);
             when(person.getSecondaryRole()).thenReturn(secondaryRole);
             return person;
+        }
+
+        /** Price Utility and Roleplay skills below profession skills, so the categories can be told apart. */
+        @BeforeEach
+        void lowerNonProfessionCosts() {
+            campaignOptions.set(CampaignOption.UTILITY_SKILL_TRAINING_COST_MULTIPLIER, 0.5);
+            campaignOptions.set(CampaignOption.ROLEPLAY_SKILL_TRAINING_COST_MULTIPLIER, 0.25);
         }
 
         @Test
@@ -491,10 +529,10 @@ class SkillTrainingCostsTest {
         }
 
         @Test
-        void skillOutsideBothRolesIsNotAProfessionSkill() {
+        void skillOutsideBothRolesUsesUtilityPricing() {
             Person person = mekWarrior(PersonnelRole.MEKWARRIOR, PersonnelRole.NONE, SkillType.S_TACTICS);
 
-            assertEquals(supportPoints(300),
+            assertEquals(supportPoints(100),
                   SkillTrainingCosts.getSkillImprovementCost(campaign, person, SkillType.S_TACTICS));
         }
 
@@ -503,7 +541,7 @@ class SkillTrainingCostsTest {
             Person person = mekWarrior(PersonnelRole.MEKWARRIOR, PersonnelRole.NONE, SkillType.S_ARTILLERY);
 
             campaignOptions.set(CampaignOption.USE_ARTILLERY, false);
-            assertEquals(supportPoints(300),
+            assertEquals(supportPoints(100),
                   SkillTrainingCosts.getSkillImprovementCost(campaign, person, SkillType.S_ARTILLERY));
 
             campaignOptions.set(CampaignOption.USE_ARTILLERY, true);
@@ -522,7 +560,7 @@ class SkillTrainingCostsTest {
         void setUpFinances() {
             finances = mock(Finances.class);
             when(campaign.getPlayerForce().getFinances()).thenReturn(finances);
-            // Regular to Veteran in a skill outside the role: 300 SP
+            // Regular to Veteran in a skill outside the role: 200 SP
             person = personWithSkillAt(3);
             when(person.getFullTitle()).thenReturn("MekWarrior Test");
         }
@@ -540,12 +578,14 @@ class SkillTrainingCostsTest {
             verify(finances, never()).debit(any(), any(), any(), anyString());
         }
 
-        @Test
-        void pricedImprovementsAreChargedAsEducation() {
+        @ParameterizedTest
+        @CsvSource({ "false, 200", "true, 2000000" })
+        void pricedImprovementsAreChargedAsEducation(boolean convert, long expected) {
+            campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, convert);
             debitSucceeds(true);
 
             assertTrue(SkillTrainingCosts.payForSkillImprovement(campaign, person, SKILL_NAME));
-            verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(supportPoints(300)), anyString());
+            verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(Money.of(expected)), anyString());
         }
 
         @Test
@@ -561,6 +601,33 @@ class SkillTrainingCostsTest {
 
             assertTrue(SkillTrainingCosts.payForSkillImprovement(campaign, person, SKILL_NAME, Money.of(1_234)));
             verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(Money.of(1_234)), anyString());
+        }
+    }
+
+    /**
+     * The level-based overload, which the Training Console uses to price improvements that are staged but not yet
+     * applied, must price exactly as the person-based one does.
+     */
+    @Nested
+    class LevelBasedPricing {
+        @ParameterizedTest
+        @CsvSource({ "2, true", "3, true", "4, true", "5, false", "6, false" })
+        void matchesThePersonBasedPrice(int currentLevel, boolean isRoleSkill) {
+            assertEquals(cost(personWithSkillAt(currentLevel), isRoleSkill),
+                  SkillTrainingCosts.getSkillImprovementCost(campaignOptions, skillType, isRoleSkill, currentLevel));
+        }
+
+        @Test
+        void learningASkillIsFree() {
+            assertEquals(Money.zero(), SkillTrainingCosts.getSkillImprovementCost(campaignOptions, skillType, true,
+                  -1));
+        }
+
+        @Test
+        void freeWhenTheOptionIsOff() {
+            campaignOptions.set(CampaignOption.SKILL_IMPROVEMENTS_COST_C_BILLS, false);
+            assertEquals(Money.zero(), SkillTrainingCosts.getSkillImprovementCost(campaignOptions, skillType, true,
+                  3));
         }
     }
 }

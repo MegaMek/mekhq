@@ -89,12 +89,18 @@ public class MissingMekLifeSupport extends MissingPart {
         if (null == unit) {
             return null;
         }
-        for (int i = 0; i < unit.getEntity().locations(); i++) {
-            if (unit.getEntity().getNumberOfCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_LIFE_SUPPORT, i) > 0) {
-                if (unit.isLocationBreached(i)) {
-                    return unit.getEntity().getLocationName(i) + " is breached.";
-                } else if (unit.isLocationDestroyed(i)) {
-                    return unit.getEntity().getLocationName(i) + " is destroyed.";
+        final Entity entity = unit.getEntity();
+        if (entity == null) {
+            return null;
+        }
+        for (int location = 0; location < entity.locations(); location++) {
+            if (entity.getNumberOfCriticalSlots(CriticalSlot.TYPE_SYSTEM, Mek.SYSTEM_LIFE_SUPPORT, location) > 0) {
+                if (unit.isLocationBreached(location)) {
+                    return entity.getLocationName(location) + " is breached.";
+                } else if (unit.isLocationDestroyed(location)) {
+                    return entity.getLocationName(location) + " is destroyed.";
+                } else if (unit.isLocationBlownOff(location)) {
+                    return entity.getLocationName(location) + " is blown off.";
                 }
             }
         }

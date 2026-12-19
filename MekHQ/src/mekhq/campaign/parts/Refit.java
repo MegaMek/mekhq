@@ -173,6 +173,8 @@ public class Refit extends Part implements IAcquisitionWork {
     private boolean customJob;
     private boolean isRefurbishing;
     private boolean isSavingFile;
+    /** The file the player chose for the new design, or {@code null} to use the default customs folder. */
+    private @Nullable File designFile;
     private boolean kitFound;
     private boolean replacingLocations;
     private final StringJoiner errorStrings;
@@ -563,6 +565,7 @@ public class Refit extends Part implements IAcquisitionWork {
             classGrader.gradeFixedOmniChange();
         }
         boolean isOmniRefit = isOmniUnit && !isFixedEquipmentChanged;
+        gradeOmniConversion();
         time = 0;
         if (isWeightlessSlotChanged) {
             time += planWeightlessSlotMoves();
@@ -826,7 +829,7 @@ public class Refit extends Part implements IAcquisitionWork {
                     Part replacement = newMissingPart.getNewPart();
                     // set entity for variable cost items
                     replacement.setUnit(newUnit);
-                    cost = cost.plus(replacement.getActualValue());
+                    cost = cost.plus(replacement.getPurchaseCost());
                     shoppingList.add(newPart);
                 }
 
@@ -974,8 +977,10 @@ public class Refit extends Part implements IAcquisitionWork {
 
         // TODO : use ammo removed from the old unit in the case of changing between
         // full ton and half ton MG or OS/regular.
+        LocalWarehouse unitStock = campaign.getQuartermaster().getWarehouseOf(oldUnit);
         for (AmmoType type : ammoNeeded.keySet()) {
-            int shotsNeeded = Math.max(ammoNeeded.get(type) - campaign.getQuartermaster().getAmmoAvailable(type), 0);
+            int shotsNeeded = Math.max(ammoNeeded.get(type)
+                                             - campaign.getQuartermaster().getAmmoAvailable(unitStock, type), 0);
             int shotsInStock = ammoNeeded.get(type) - shotsNeeded;
             if (shotsInStock > 0) {
                 ammoShotsInStock.put(type, shotsInStock);
@@ -983,7 +988,7 @@ public class Refit extends Part implements IAcquisitionWork {
             if (shotsNeeded > 0) {
                 ammoShotsToBuy.put(type, shotsNeeded);
                 // Priced like any ammunition bought for the campaign, so the campaign price multipliers apply
-                cost = cost.plus(new AmmoStorage(0, type, shotsNeeded, campaign).getActualValue());
+                cost = cost.plus(new AmmoStorage(0, type, shotsNeeded, campaign).getPurchaseCost());
             }
         }
 
@@ -1054,7 +1059,7 @@ public class Refit extends Part implements IAcquisitionWork {
             if (!isFoundInTheWarehouse((MissingPart) newHeatSinkPart, partQuantity, plannedReplacementParts)) {
                 // Heat sinks built into the engine are parts of the kit like any other: a double heat sink costs the
                 // same inside the engine as outside it (TM p.277)
-                cost = cost.plus(((MissingPart) newHeatSinkPart).getNewPart().getActualValue());
+                cost = cost.plus(((MissingPart) newHeatSinkPart).getNewPart().getPurchaseCost());
                 shoppingList.add(newHeatSinkPart);
             }
         }
@@ -1209,13 +1214,14 @@ public class Refit extends Part implements IAcquisitionWork {
         }
 
         // If we need ammunition, put it into two buckets:
-        // 1. Shots from the warehouse
+        // 1. Shots from the warehouse at the unit's place
         // 2. Shots to buy
+        LocalWarehouse unitStock = campaign.getQuartermaster().getWarehouseOf(oldUnit);
         for (AmmoType ammoType : shotsNeeded.keySet()) {
             int shotsToBuy = shotsNeeded.get(ammoType);
 
             // Try pulling from our stock ...
-            int shotsRemoved = campaign.getQuartermaster().removeAmmo(ammoType, shotsToBuy);
+            int shotsRemoved = campaign.getQuartermaster().removeAmmo(unitStock, ammoType, shotsToBuy);
             if (shotsRemoved > 0) {
                 shotsToBuy -= shotsRemoved;
 
@@ -1384,13 +1390,15 @@ public class Refit extends Part implements IAcquisitionWork {
      */
     private boolean isFoundInTheWarehouse(MissingPart missingPart, Map<Part, Integer> partQuantity,
           List<Part> plannedReplacementParts) {
-        Part spare = takeSpare(missingPart.findReplacement(true), partQuantity, plannedReplacementParts);
+        LocalWarehouse unitStock = getCampaign().getQuartermaster().getWarehouseOf(oldUnit);
+        Part spare = takeSpare(missingPart.findReplacement(true, unitStock), partQuantity, plannedReplacementParts);
         if (spare != null) {
             newUnitParts.add(spare);
             partsTakenFromStock.add(spare.getName());
             return true;
         }
-        Part spareOnItsWay = takeSpare(findSpareOnItsWay(missingPart), partQuantity, plannedReplacementParts);
+        Part spareOnItsWay = takeSpare(findSpareOnItsWay(missingPart, unitStock), partQuantity,
+              plannedReplacementParts);
         if (spareOnItsWay != null) {
             newUnitParts.add(spareOnItsWay);
             partsOnTheirWay.add(spareOnItsWay.getName());
@@ -1425,10 +1433,12 @@ public class Refit extends Part implements IAcquisitionWork {
     }
 
     /**
+     * @param missingPart the part the new design needs
+     * @param warehouse   the warehouse where the unit being refitted is
+     *
      * @return a spare that fits the part and is still on its way to the warehouse, or {@code null} if there is none
      */
-    private static @Nullable Part findSpareOnItsWay(MissingPart missingPart) {
-        LocalWarehouse warehouse = missingPart.getWarehouse();
+    private static @Nullable Part findSpareOnItsWay(MissingPart missingPart, @Nullable LocalWarehouse warehouse) {
         if (warehouse == null) {
             return null;
         }
@@ -1453,10 +1463,17 @@ public class Refit extends Part implements IAcquisitionWork {
         for (Part newPart : newUnitParts) {
             if (newPart.isSpare()) {
                 if (newPart.getQuantity() > 1) {
+                    // The part split off takes its share of what was paid for the stack, so cancelling either order
+                    // refunds only its own share
+                    int stackSize = newPart.getQuantity();
+                    Money paidForStack = newPart.getAmountPaid();
+                    newPart.keepShareOfAmountPaid(stackSize - 1, stackSize);
+                    Money paidForSplitPart = paidForStack.minus(newPart.getAmountPaid());
                     newPart.changeQuantity(-1);
                     // A part split off a stack still on its way arrives with the rest of it
                     int daysToArrival = newPart.getDaysToArrival();
                     newPart = newPart.clone();
+                    newPart.setAmountPaid(paidForSplitPart);
                     newPart.setRefitUnit(oldUnit);
                     getCampaign().getQuartermaster().addPart(newPart, daysToArrival, newPart.isBrandNew());
                     newNewUnitParts.add(newPart);
@@ -1524,6 +1541,7 @@ public class Refit extends Part implements IAcquisitionWork {
         }
 
         ArrayList<Part> newShoppingList = new ArrayList<>();
+        LocalWarehouse unitStock = getCampaign().getQuartermaster().getWarehouseOf(oldUnit);
         for (Part part : shoppingList) {
             if (part instanceof AmmoStorage) {
                 continue;
@@ -1533,7 +1551,7 @@ public class Refit extends Part implements IAcquisitionWork {
                 // check to see if we found a replacement
                 Part replacement = part;
                 if (part instanceof MissingPart) {
-                    replacement = ((MissingPart) part).findReplacement(true);
+                    replacement = ((MissingPart) part).findReplacement(true, unitStock);
                 }
 
                 if (null != replacement) {
@@ -1541,7 +1559,7 @@ public class Refit extends Part implements IAcquisitionWork {
                         Part actualReplacement = replacement.clone();
                         actualReplacement.setRefitUnit(oldUnit);
                         getCampaign().getQuartermaster().addPart(actualReplacement, 0,
-                              actualReplacement.isBrandNew());
+                              actualReplacement.isBrandNew(), unitStock);
                         newUnitParts.add(actualReplacement);
                         replacement.changeQuantity(-1);
                     } else {
@@ -1605,7 +1623,7 @@ public class Refit extends Part implements IAcquisitionWork {
 
         return (Armor) getWarehouse().findSparePart(part -> isSameArmorSupply(part) &&
                                                                   !part.isReservedForRefit() &&
-                                                                  part.isPresent());
+                                                                  part.isOnHand());
     }
 
     /**
@@ -1809,7 +1827,9 @@ public class Refit extends Part implements IAcquisitionWork {
             type = ((AmmoBin) newPart).getType();
         }
         String partName = newPart.getName();
+        double weightOnNewDesign = newPart.getTonnage();
         newPart.setUnit(oldUnit);
+        keepWeightOnNewDesign(newPart, weightOnNewDesign);
 
         if (isOmniRefit && newPart.isOmniPoddable()) {
             classGrader.gradeOmniPodWork(partName, getLocationName(newEntity, location));
@@ -1826,6 +1846,25 @@ public class Refit extends Part implements IAcquisitionWork {
             classGrader.gradeAddedComponent(partName, locationName, isMarked(locationHadPartsRemoved, location),
                   RefitClassGrader.spansLocations(type, mounted));
         }
+    }
+
+    /**
+     * Keeps the weight the new design gives a part whose weight matters, once the part is back on the unit being
+     * refitted. Equipment such as a targeting computer takes its weight from the unit it is on, so the old design would
+     * give it another weight, and Order Parts and the refit would order and look for a part of the wrong weight.
+     *
+     * @param newPart           a part the new design adds
+     * @param weightOnNewDesign its weight on the new design
+     */
+    private void keepWeightOnNewDesign(Part newPart, double weightOnNewDesign) {
+        if (!(newPart instanceof MissingEquipmentPart missingEquipmentPart) || !missingEquipmentPart.isWeightMatters()) {
+            return;
+        }
+        if (missingEquipmentPart.getTonnage() != weightOnNewDesign) {
+            LOGGER.debug("[WeightMatters] {}: {} weighs {} tons on the new design, not the {} tons the old design gives",
+                  getDesc(), missingEquipmentPart.getName(), weightOnNewDesign, missingEquipmentPart.getTonnage());
+        }
+        missingEquipmentPart.setEquipTonnage(weightOnNewDesign);
     }
 
     /**
@@ -1974,6 +2013,19 @@ public class Refit extends Part implements IAcquisitionWork {
     }
 
     /**
+     * Grades a refit between an Omni unit and a standard one, such as an Eisensturm EST-O refitted to the EST-R3, its
+     * standard pre-production version. Every component changes from pod-mounted to fixed or back, so it is Class F.
+     */
+    private void gradeOmniConversion() {
+        boolean wasOmni = oldUnit.getEntity().isOmni();
+        if (wasOmni == newEntity.isOmni()) {
+            return;
+        }
+        LOGGER.debug("[Refit] {} converts {} an Omni unit: Class F", oldUnit.getName(), wasOmni ? "from" : "to");
+        classGrader.gradeOmniConversion();
+    }
+
+    /**
      * An Omni reconfiguration only swaps pod-mounted equipment: the refit neither removes nor adds the unit's fixed
      * parts (engine, gyro, structure, actuators, fixed weapons). Those parts must stay on the unit when its part list is
      * rebuilt from the refit.
@@ -2071,7 +2123,7 @@ public class Refit extends Part implements IAcquisitionWork {
         for (int sink = 0; sink < sinksToBuy; sink++) {
             shoppingList.add(new MissingAeroHeatSink(0, newSinkType, false, campaign));
         }
-        cost = cost.plus(new AeroHeatSink(0, newSinkType, false, campaign).getActualValue().multipliedBy(sinksToBuy));
+        cost = cost.plus(new AeroHeatSink(0, newSinkType, false, campaign).getPurchaseCost().multipliedBy(sinksToBuy));
         for (int sink = 0; sink < sinksToReturn; sink++) {
             oldIntegratedHeatSinks.add(new AeroHeatSink(0, oldSinkType, false, campaign));
         }
@@ -2359,7 +2411,9 @@ public class Refit extends Part implements IAcquisitionWork {
                 // Ammo set aside for the new bins goes back into stock, where the new bins load it from below. Ammo
                 // the refit still had to buy was never obtained, so there is nothing to put back.
                 if (isHeldByCampaign(ammoStorage)) {
-                    getCampaign().getQuartermaster().addAmmo(ammoStorage.getType(), ammoStorage.getShots());
+                    getCampaign().getQuartermaster()
+                          .addAmmo(getCampaign().getQuartermaster().getWarehouseOf(oldUnit), ammoStorage.getType(),
+                                ammoStorage.getShots());
                     getWarehouse().removePart(part);
                 } else {
                     LOGGER.debug("[Refit] {}: {} shots of {} were never bought and are not loaded", getDesc(),
@@ -2609,7 +2663,25 @@ public class Refit extends Part implements IAcquisitionWork {
     }
 
     /**
-     * Writes the configuration for the new side of the refit to a .mtf or .blk file in the customs directory.
+     * @return {@code true} if beginning this refit writes the new design to a unit file, so the player should be asked
+     *       where to put it
+     */
+    public boolean isSavingNewDesign() {
+        return customJob && isSavingFile;
+    }
+
+    /**
+     * Sets the file the new design is written to when the refit begins.
+     *
+     * @param designFile the file the player chose, or {@code null} to use the default customs folder
+     */
+    public void setDesignFile(@Nullable File designFile) {
+        this.designFile = designFile;
+    }
+
+    /**
+     * Writes the configuration for the new side of the refit to a .mtf or .blk file. The file is the one the player
+     * chose, or, when none was chosen, a file in the customs directory.
      *
      * @throws IOException            if the file cannot be written, such as when a file with that name already exists;
      *                                its message is shown to the player
@@ -2621,29 +2693,42 @@ public class Refit extends Part implements IAcquisitionWork {
         String unitName = newEntity.getShortNameRaw();
         // A refit can be given any name, but the file needs one that is legal on every platform
         String fileName = MegaMekLabFileSaver.sanitizeFilename(unitName);
-        String sCustomsDir = String.join(File.separator, "data", "mekfiles", "customs"); // TODO : Remove inline file
-        // path
-        String sCustomsDirCampaign = sCustomsDir + File.separator + getCampaign().getPlayerForce().getName();
-        File customsDir = new File(sCustomsDir);
-        if (!customsDir.exists() && !customsDir.mkdir()) {
-            throw new IOException("Failed to create the customs folder " + sCustomsDir +
-                                        ", and therefore cannot save the unit.");
-        }
-        File customsDirCampaign = new File(sCustomsDirCampaign);
-        if (!customsDirCampaign.exists() && !customsDirCampaign.mkdir()) {
-            throw new IOException("Failed to create the campaign customs folder " + sCustomsDirCampaign +
-                                        ", and therefore cannot save the unit.");
-        }
+        String fileNameCampaign;
+        if (designFile != null) {
+            // The new design is read back from the unit list below, so a folder the list never reads would leave the
+            // refit without its design (#11303). Refused before anything is written.
+            if (!MekSummaryCache.isInUnitListFolder(designFile)) {
+                LOGGER.warn("[Refit] {}: not saving the new design to {}, a folder the unit list does not read",
+                      unitName, designFile);
+                throw new IOException(RefitDesignFolder.describeRefitRefused(designFile));
+            }
+            // The player picked this file and was asked before an existing one was replaced
+            fileNameCampaign = designFile.getPath();
+        } else {
+            String sCustomsDir = String.join(File.separator, "data", "mekfiles", "customs"); // TODO : Remove inline
+            // file path
+            String sCustomsDirCampaign = sCustomsDir + File.separator + getCampaign().getPlayerForce().getName();
+            File customsDir = new File(sCustomsDir);
+            if (!customsDir.exists() && !customsDir.mkdir()) {
+                throw new IOException("Failed to create the customs folder " + sCustomsDir +
+                                            ", and therefore cannot save the unit.");
+            }
+            File customsDirCampaign = new File(sCustomsDirCampaign);
+            if (!customsDirCampaign.exists() && !customsDirCampaign.mkdir()) {
+                throw new IOException("Failed to create the campaign customs folder " + sCustomsDirCampaign +
+                                            ", and therefore cannot save the unit.");
+            }
 
-        String fileExtension = newEntity instanceof Mek ? ".mtf" : ".blk";
-        String fileOutName = sCustomsDir + File.separator + fileName + fileExtension;
-        String fileNameCampaign = sCustomsDirCampaign + File.separator + fileName + fileExtension;
+            String fileExtension = newEntity instanceof Mek ? ".mtf" : ".blk";
+            String fileOutName = sCustomsDir + File.separator + fileName + fileExtension;
+            fileNameCampaign = sCustomsDirCampaign + File.separator + fileName + fileExtension;
 
-        // if this file already exists then don't overwrite it, or we might break another unit
-        if ((new File(fileOutName)).exists() || (new File(fileNameCampaign)).exists()) {
-            throw new IOException("A file already exists with the custom name " +
-                                        fileNameCampaign +
-                                        ". Please choose a different name. (Unit name and/or model)");
+            // if this file already exists then don't overwrite it, or we might break another unit
+            if ((new File(fileOutName)).exists() || (new File(fileNameCampaign)).exists()) {
+                throw new IOException("A file already exists with the custom name " +
+                                            fileNameCampaign +
+                                            ". Please choose a different name. (Unit name and/or model)");
+            }
         }
 
         assignCustomUnitFileIdentity(newEntity);
@@ -3367,7 +3452,13 @@ public class Refit extends Part implements IAcquisitionWork {
 
             Part p = Part.generateInstanceFromXML(wn2, version);
             if (p != null) {
+                // The part goes back on the unit being refitted, whose old design would give it another weight. The
+                // new design may not be read yet, so the saved weight is kept.
+                double savedWeight = p.getTonnage();
                 p.setUnit(u);
+                if ((p instanceof MissingEquipmentPart missingEquipmentPart) && missingEquipmentPart.isWeightMatters()) {
+                    missingEquipmentPart.setEquipTonnage(savedWeight);
+                }
                 retVal.shoppingList.add(p);
             } else {
                 LOGGER.error((u != null) ?
@@ -3487,6 +3578,15 @@ public class Refit extends Part implements IAcquisitionWork {
      */
     @Override
     public Money getBuyCost() {
+        return getActualValue();
+    }
+
+    /**
+     * @return the refit kit's cost, which already sums each part's purchase cost, so no acquisition multiplier is
+     *       added on top
+     */
+    @Override
+    public Money getPurchaseCost() {
         return getActualValue();
     }
 

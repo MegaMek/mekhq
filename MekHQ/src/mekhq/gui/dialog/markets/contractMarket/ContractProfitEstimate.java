@@ -32,8 +32,6 @@
  */
 package mekhq.gui.dialog.markets.contractMarket;
 
-import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
 import mekhq.campaign.Campaign;
@@ -46,8 +44,11 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Detachment;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractGeneration.AbstractContractDeterminationPay;
+import mekhq.campaign.mission.contract.contractSpecialRules.ContractSupportPayments;
 import mekhq.campaign.mission.contract.utilities.ContractAutomation;
 import mekhq.campaign.mission.utilities.ContractUtilities;
+import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.factionStanding.FactionStandings;
 
@@ -59,45 +60,60 @@ import mekhq.campaign.universe.factionStanding.FactionStandings;
  * pays their monthly expenses while jumping to the target system but earns no monthly contract pay during that time, so
  * those months are pure cost.</p>
  *
- * <p>Expenses follow the way they are actually charged. Salaries, overhead, Hot Spots upkeep, and peacetime operating
- * costs are charged each month wherever the force is. Food is charged throughout, but housing only once the force is on
- * the target planet. Maintenance is projected per unit for each leg: off contract and travelling during the transit,
- * then on contract on the planet, where a combat contract maintains more often but at its own cost multiplier. Straight
- * support covers repairs, not maintenance (Hot Spots: Draconis Reach pg 27), so it is not counted.</p>
+ * <p>Expenses follow the way they are actually charged. Salaries, overhead, and Hot Spots upkeep are charged each month
+ * wherever the force is. Food is charged throughout, but housing only once the force is on the target planet.
+ * Peacetime operating costs are left out: they are only charged while the force is at peace (see
+ * {@link Accountant#isForceAtPeace()}), never while travelling or under contract. Maintenance is projected per unit
+ * for each leg: off contract and travelling during the transit, then on contract on the planet, where a combat
+ * contract maintains more often but at its own cost multiplier.</p>
+ *
+ * <p>When the campaign pays for transport, the jumps to the target are costed as the map charges them (see
+ * {@link TransportCostCalculations}), with the units mothballed for the journey carried as cargo.</p>
+ *
+ * <p>When the employer also pays for the trip back, its transport pay covers the return, so the trip back is costed
+ * too: its jumps, and the force's expenses while it travels, with the whole force active. It also counts as time
+ * away.</p>
+ *
+ * <p>Straight support pays back its share of overhead and food and housing, but only for the contract term: the
+ * contract is not active during the trip out. That share is capped at the whole charge. It does not cover maintenance
+ * (Hot Spots: Draconis Reach pg 27), and the repairs it does cover are excluded along with the rest of the fighting's
+ * cost.</p>
  *
  * <p>When the player has chosen to mothball units on departure, the units contract automation will mothball (see
  * {@link ContractAutomation#getAutomatedMothballCandidates}) cost nothing on the way out: they leave the TO&amp;E, so
- * add no Hot Spots upkeep or peacetime operating costs, and need no maintenance until they are activated on arrival.
- * Their crews are still paid and fed.</p>
+ * add no Hot Spots upkeep, and need no maintenance until they are activated on arrival. Their crews are still paid
+ * and fed.</p>
  *
- * <p>The estimated net is deliberately conservative: it counts only guaranteed pay, and excludes repairs and
- * battlefield losses (which depend on how the fighting goes). Combat pay is given separately, as the most the contract
- * can pay if every chance at the bonus is won (see {@link StratConCombatBonusProjection}).</p>
+ * <p>The estimated net is deliberately conservative: it counts only guaranteed pay and straight support, and excludes
+ * repairs and battlefield losses (which depend on how the fighting goes). Combat pay is given separately, as the most
+ * the contract can pay if every chance at the bonus is won (see {@link StratConCombatBonusProjection}).</p>
  *
  * @param transitDays        one-way travel time to the target system, in days, or {@link #NO_ROUTE} when no jump path
  *                           reaches it
+ * @param returnTransitDays  the travel time back that is costed, in days: the same as the trip out when the employer
+ *                           pays for the return, otherwise {@code 0}
  * @param contractMonths     the contract term, in months
  * @param guaranteedIncome   monthly pay across the contract term plus the transport payment
- * @param operatingCosts     the total expenses across the contract term and the transit out
- * @param estimatedNet       {@code guaranteedIncome} minus {@code operatingCosts}
+ * @param operatingCosts     the total expenses across the contract term and the transit
+ * @param estimatedNet       {@code guaranteedIncome} plus {@code straightSupport}, minus {@code operatingCosts}
  * @param salaries           the payroll part of {@code operatingCosts}
  * @param maintenance        the unit maintenance part of {@code operatingCosts}
  * @param overhead           the overhead part of {@code operatingCosts}
  * @param hotSpotsUpkeep     the Hot Spots upkeep part of {@code operatingCosts}
- * @param spareParts         the peacetime spare parts part of {@code operatingCosts}
- * @param trainingMunitions  the peacetime training munitions part of {@code operatingCosts}
- * @param fuel               the peacetime fuel part of {@code operatingCosts}
  * @param foodAndHousing     the food and housing part of {@code operatingCosts}
+ * @param transport          the jump cost part of {@code operatingCosts}
+ * @param straightSupport    the straight support paid back on overhead and food and housing over the contract term
  * @param combatBonus        how many times the combat bonus can be paid, and what pays it
  * @param potentialCombatPay the combat pay if every chance at the bonus is won
  *
  * @author Illiani
  * @since 0.51.01
  */
-public record ContractProfitEstimate(int transitDays, int contractMonths, Money guaranteedIncome, Money operatingCosts,
-      Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep, Money spareParts,
-      Money trainingMunitions, Money fuel, Money foodAndHousing, StratConCombatBonusProjection combatBonus,
-      Money potentialCombatPay) {
+public record ContractProfitEstimate(int transitDays, int returnTransitDays, int contractMonths,
+      Money guaranteedIncome, Money operatingCosts,
+      Money estimatedNet, Money salaries, Money maintenance, Money overhead, Money hotSpotsUpkeep,
+      Money foodAndHousing, Money transport, Money straightSupport,
+      StratConCombatBonusProjection combatBonus, Money potentialCombatPay) {
     /**
      * The {@link #transitDays} of an offer whose target no jump path reaches. Its trip out cannot be costed, so the
      * estimate covers the contract term alone, and the offer is never ranked as the nearest.
@@ -110,12 +126,14 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
      * @param campaign            the campaign
      * @param contract            the offer to estimate
      * @param mothballOnDeparture whether eligible units will be mothballed for the journey out
+     * @param isUsedStratCon      whether the contract will be played with StratCon; without it, the combat bonus is
+     *                            projected from the combat bonus scenarios the player declared
      *
      * @author Illiani
      * @since 0.51.01
      */
     public static ContractProfitEstimate estimate(Campaign campaign, AbstractContract contract,
-          boolean mothballOnDeparture) {
+          boolean mothballOnDeparture, boolean isUsedStratCon) {
         PlayerForce playerForce = campaign.getPlayerForce();
         Detachment detachment = playerForce.getForceDetachment();
         FactionStandings factionStandings = playerForce.getFactionStandings();
@@ -128,12 +146,20 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
               false,
               factionStandings);
         int costedTransitDays = Math.max(0, transitDays);
+        // The employer only pays for the trip back when it pays for transport at all, so only then is it costed
+        boolean isReturnPaid = (transitDays != NO_ROUTE) && (path.getJumps() > 0)
+                                     && campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)
+                                     && AbstractContractDeterminationPay.isTwoWayTransportPay(campaign,
+              campaign.getLocalDate(),
+              detachment.getCurrentLocation());
+        int returnTransitDays = isReturnPaid ? costedTransitDays : 0;
 
         int months = contract.getLengthInMonths();
         Money guaranteedIncome = contract.getTotalMonthlyPay().plus(contract.getTransportPayment());
 
         double transitMonths = costedTransitDays / ContractExpenseProjection.DAYS_PER_MONTH;
-        double engagementMonths = months + transitMonths;
+        double returnTransitMonths = returnTransitDays / ContractExpenseProjection.DAYS_PER_MONTH;
+        double engagementMonths = months + transitMonths + returnTransitMonths;
 
         // Contract automation only mothballs when there is a journey ahead. The units are activated on arrival, so the
         // contract term is costed with the whole force.
@@ -144,39 +170,32 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
 
         Accountant accountant = campaign.getAccountant();
         Money salaries = getMonthlySalaries(campaign, accountant).multipliedBy(engagementMonths);
-        Money overhead = accountant.getOverheadExpenses().multipliedBy(engagementMonths);
-        Money hotSpotsUpkeep = getHotSpotsUpkeep(accountant, months, transitMonths, mothballedForTransit);
-        Money foodAndHousing = getFoodAndHousing(campaign, contract, months, transitMonths);
-        Money maintenance = getMaintenance(campaign, contract, months, costedTransitDays, mothballedForTransit);
-        Money spareParts = Money.zero();
-        Money trainingMunitions = Money.zero();
-        Money fuel = Money.zero();
-        if (campaign.getCampaignOptions().isChargingPeacetimeCost()) {
-            Collection<Unit> units = accountant.getUnitsInFormations();
-            List<Unit> transitUnits = new ArrayList<>(units);
-            transitUnits.removeAll(mothballedForTransit);
-            spareParts = Accountant.getSparePartsTotal(units).multipliedBy(months)
-                               .plus(Accountant.getSparePartsTotal(transitUnits).multipliedBy(transitMonths));
-            trainingMunitions = Accountant.getAmmoTotal(units).multipliedBy(months)
-                                      .plus(Accountant.getAmmoTotal(transitUnits).multipliedBy(transitMonths));
-            fuel = Accountant.getFuelTotal(units).multipliedBy(months)
-                         .plus(Accountant.getFuelTotal(transitUnits).multipliedBy(transitMonths));
-        }
+        Money monthlyOverhead = accountant.getOverheadExpenses();
+        Money overhead = monthlyOverhead.multipliedBy(engagementMonths);
+        Money hotSpotsUpkeep = getHotSpotsUpkeep(accountant, months, transitMonths, mothballedForTransit)
+                                     .plus(accountant.getHotSpotsUpkeepCosts().multipliedBy(returnTransitMonths));
+        Money foodAndHousing = getFoodAndHousing(campaign, contract, months, transitMonths + returnTransitMonths);
+        Money maintenance = getMaintenance(campaign, contract, months, costedTransitDays, mothballedForTransit)
+                                  .plus(ContractExpenseProjection.getTransitMaintenance(campaign,
+                                        returnTransitDays,
+                                        List.of()));
+        Money transport = getTransport(campaign, path, mothballedForTransit, isReturnPaid);
 
         Money operatingCosts = salaries.plus(maintenance)
                                      .plus(overhead)
                                      .plus(hotSpotsUpkeep)
-                                     .plus(spareParts)
-                                     .plus(trainingMunitions)
-                                     .plus(fuel)
-                                     .plus(foodAndHousing);
-        Money estimatedNet = guaranteedIncome.minus(operatingCosts);
+                                     .plus(foodAndHousing)
+                                     .plus(transport);
+        Money straightSupport = getStraightSupport(campaign, contract, monthlyOverhead, months);
+        Money estimatedNet = guaranteedIncome.plus(straightSupport).minus(operatingCosts);
 
-        StratConCombatBonusProjection combatBonus = StratConCombatBonusProjection.project(campaign, contract);
+        StratConCombatBonusProjection combatBonus = StratConCombatBonusProjection.project(campaign, contract,
+              isUsedStratCon);
         Money potentialCombatPay = contract.getContractFinanceData().combatPay()
                                          .multipliedBy(combatBonus.bonusCount());
 
         return new ContractProfitEstimate(transitDays,
+              returnTransitDays,
               months,
               guaranteedIncome,
               operatingCosts,
@@ -185,12 +204,32 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
               maintenance,
               overhead,
               hotSpotsUpkeep,
-              spareParts,
-              trainingMunitions,
-              fuel,
               foodAndHousing,
+              transport,
+              straightSupport,
               combatBonus,
               potentialCombatPay);
+    }
+
+    /**
+     * The cost of the jumps to the target, as the map charges them, or nothing when the campaign doesn't pay for
+     * transport. The units mothballed for the journey out travel as cargo. When the employer pays for the trip back
+     * too, the trip back is costed as well, with the whole force active.
+     */
+    private static Money getTransport(Campaign campaign, JumpPath path, List<Unit> mothballedForTransit,
+          boolean isReturnPaid) {
+        if ((path == null) || !campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
+            return Money.zero();
+        }
+
+        Money transport = campaign.getTransportCostCalculation()
+                                .withUnitsMothballed(mothballedForTransit)
+                                .calculateJourneyCost(campaign.getCampaignOptions(), path);
+        if (isReturnPaid) {
+            transport = transport.plus(campaign.getTransportCostCalculation()
+                                             .calculateJourneyCost(campaign.getCampaignOptions(), path));
+        }
+        return transport;
     }
 
     /**
@@ -204,13 +243,22 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
     }
 
     /**
-     * @return how long the force is away earning nothing else: the contract term plus the unpaid trip out, in months
+     * @return how long the force is away earning nothing else: the contract term plus the unpaid trip out, and the
+     *       trip back when the employer pays for it, in months
      *
      * @author Illiani
      * @since 0.51.01
      */
     public double getEngagementMonths() {
-        return contractMonths + (Math.max(0, transitDays) / ContractExpenseProjection.DAYS_PER_MONTH);
+        return contractMonths + (getCostedTransitDays() / ContractExpenseProjection.DAYS_PER_MONTH);
+    }
+
+    /**
+     * @return the travel time the estimate costs, in days: the trip out, plus the trip back when the employer pays for
+     *       it
+     */
+    public int getCostedTransitDays() {
+        return Math.max(0, transitDays) + returnTransitDays;
     }
 
     /**
@@ -256,6 +304,58 @@ public record ContractProfitEstimate(int transitDays, int contractMonths, Money 
         Money contractFoodAndHousing = ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign, contract)
                                              .multipliedBy(months);
         return transitFood.plus(contractFoodAndHousing);
+    }
+
+    /**
+     * Straight support on the overhead and food and housing charged over the contract term. Nothing is paid back for
+     * the trip out, as the contract is not yet active. The offer is costed alone: once accepted, support is drawn from
+     * whichever active contract is most generous (see {@link ContractSupportPayments#getStraightSupportContract}).
+     *
+     * <p>One charge is counted per month of the term. The real refund is paid on each first of the month the contract
+     * is active, so depending on the start date it can be one charge more or fewer.</p>
+     *
+     * @return the straight support paid back across the contract term
+     */
+    private static Money getStraightSupport(Campaign campaign, AbstractContract contract, Money monthlyOverhead,
+          int months) {
+        if (ContractSupportPayments.getMonthlyStraightSupportShare(contract) <= 0) {
+            return Money.zero();
+        }
+        Money monthlyContractFoodAndHousing = ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign,
+              contract);
+        return getStraightSupport(contract, monthlyOverhead.plus(monthlyContractFoodAndHousing), months);
+    }
+
+    /**
+     * Straight support across the contract term, from monthly costs already worked out. This lets a caller that tries
+     * several support terms in a row, such as the negotiation screen, work the costs out once.
+     *
+     * @param contract              the contract, whose support term sets the share paid back
+     * @param monthlySupportedCosts the monthly overhead plus the monthly food and housing on the target planet
+     * @param months                the contract term, in months
+     *
+     * @return the straight support paid back across the contract term
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static Money getStraightSupport(AbstractContract contract, Money monthlySupportedCosts, int months) {
+        double supportShare = ContractSupportPayments.getMonthlyStraightSupportShare(contract);
+        if (supportShare <= 0) {
+            return Money.zero();
+        }
+        return monthlySupportedCosts.multipliedBy(months).multipliedBy(supportShare);
+    }
+
+    /**
+     * @return the monthly costs straight support pays a share of: overhead plus food and housing on the target planet
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static Money getMonthlySupportedCosts(Campaign campaign, AbstractContract contract) {
+        return campaign.getAccountant().getOverheadExpenses()
+                     .plus(ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign, contract));
     }
 
     /**

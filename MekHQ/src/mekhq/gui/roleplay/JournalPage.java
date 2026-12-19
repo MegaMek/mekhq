@@ -33,11 +33,11 @@
 package mekhq.gui.roleplay;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
+import static mekhq.gui.baseComponents.hud.Hud.column;
+import static mekhq.gui.baseComponents.hud.Hud.escape;
 import static mekhq.gui.baseComponents.hud.HudStyle.*;
-import static mekhq.gui.roleplay.AskPage.column;
 import static mekhq.gui.roleplay.AskPage.rightButtonRow;
 import static mekhq.gui.roleplay.OracleConsole.RESOURCE_BUNDLE;
-import static mekhq.gui.roleplay.OracleConsole.escape;
 import static mekhq.gui.roleplay.OracleConsole.formatDate;
 import static mekhq.gui.roleplay.ThreadsPage.onChange;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
@@ -99,8 +99,9 @@ import mekhq.gui.baseComponents.hud.HudSegmentedControl.Segment;
 
 /**
  * The console's Journal page: every note and Oracle record in one list, grouped by month, narrowed by the filter column
- * (search, type, thread, cast member and dates). The right side reads the selected entry; a note opens straight into
- * the rich-text editor. The filtered journal can be exported as Markdown or plain text.
+ * (search, type, thread, cast member and dates). The right side reads the selected entry and edits it in place: a note
+ * in the rich-text editor, an Oracle or campaign record as plain text. Any entry can be deleted. The filtered journal
+ * can be exported as Markdown or plain text.
  */
 class JournalPage implements ConsoleSection {
     private static final int SAVE_DELAY_MILLISECONDS = 400;
@@ -153,6 +154,7 @@ class JournalPage implements ConsoleSection {
     private final DefaultListModel<Object> listModel = new DefaultListModel<>();
     private final JList<Object> list = new JList<>(listModel);
     private final JLabel matches = Hud.hint("");
+    private boolean rebuildingList;
 
     // Reader
     private final JPanel reader = column();
@@ -165,6 +167,8 @@ class JournalPage implements ConsoleSection {
     private final JLabel empty = Hud.notice("");
     /** The entry in the reader, or {@code null} if none. */
     private JournalEntry shown;
+    /** The note most recently started in this console, until the player moves off it. */
+    private @Nullable JournalEntry newestNote;
     /** Saves a note shortly after typing pauses, rather than serialising the whole note on every keystroke. */
     private final Timer saveTimer = new Timer(SAVE_DELAY_MILLISECONDS, event -> saveEditor());
 
@@ -246,7 +250,7 @@ class JournalPage implements ConsoleSection {
         list.setBackground(SURFACE_DEEP);
         list.setCellRenderer(new EntryRenderer());
         list.addListSelectionListener(event -> {
-            if (!event.getValueIsAdjusting()) {
+            if (!event.getValueIsAdjusting() && !rebuildingList) {
                 if (list.getSelectedValue() instanceof String) {
                     list.clearSelection();
                 } else {
@@ -518,28 +522,33 @@ class JournalPage implements ConsoleSection {
         if (!oldestFirst) {
             Collections.reverse(entries);
         }
-        listModel.clear();
-        String month = null;
-        for (JournalEntry entry : entries) {
-            String entryMonth = entry.getDate().getMonth().getDisplayName(TextStyle.FULL,
-                  MekHQ.getMHQOptions().getLocale()) + " " + entry.getDate().getYear();
-            if (!entryMonth.equals(month)) {
-                listModel.addElement(entryMonth);
-                month = entryMonth;
+        JournalEntry selected = (toSelect != null && entries.contains(toSelect)) ? toSelect
+                                      : entries.isEmpty() ? null : entries.get(0);
+        rebuildingList = true;
+        try {
+            listModel.clear();
+            String month = null;
+            for (JournalEntry entry : entries) {
+                String entryMonth = entry.getDate().getMonth().getDisplayName(TextStyle.FULL,
+                      MekHQ.getMHQOptions().getLocale()) + " " + entry.getDate().getYear();
+                if (!entryMonth.equals(month)) {
+                    listModel.addElement(entryMonth);
+                    month = entryMonth;
+                }
+                listModel.addElement(entry);
             }
-            listModel.addElement(entry);
+            if (selected != null) {
+                list.setSelectedValue(selected, true);
+            } else {
+                list.clearSelection();
+            }
+        } finally {
+            rebuildingList = false;
         }
 
         int total = console.roleplay().getJournal().size() + console.roleplay().getOracleLog().size();
         matches.setText(getFormattedTextAt(RESOURCE_BUNDLE, "OracleConsole.journal.matches", entries.size(), total));
 
-        JournalEntry selected = (toSelect != null && entries.contains(toSelect)) ? toSelect
-                                      : entries.isEmpty() ? null : entries.get(0);
-        if (selected != null) {
-            list.setSelectedValue(selected, true);
-        } else {
-            list.clearSelection();
-        }
         showEntry(selected);
     }
 
@@ -617,7 +626,12 @@ class JournalPage implements ConsoleSection {
             return;
         }
         flushEditor();
+        JournalEntry left = shown;
         shown = entry;
+        if (discardIfUnwritten(left)) {
+            // The list is still drawn with the discarded note, so redraw it once this selection change is done.
+            SwingUtilities.invokeLater(console::changed);
+        }
         delete.reset();
         reader.setVisible(entry != null);
         empty.setVisible(entry == null);
@@ -634,9 +648,8 @@ class JournalPage implements ConsoleSection {
         readerTags.setText(tagLine(entry));
         editor.setHtml(entry.isNote() ? JournalText.sanitizeHtml(entry.getText())
                              : JournalText.plainToHtml(entry.getText()));
-        editor.setEditable(entry.isNote());
+        editor.setEditable(true);
         editor.setToolbarVisible(entry.isNote());
-        delete.setVisible(entry.isNote());
         reader.revalidate();
         reader.repaint();
     }
@@ -671,8 +684,8 @@ class JournalPage implements ConsoleSection {
     }
 
     private void saveEditor() {
-        if (shown != null && shown.isNote()) {
-            shown.setText(editor.getHtml());
+        if (shown != null) {
+            shown.setText(shown.isNote() ? editor.getHtml() : JournalText.htmlToPlain(editor.getHtml()));
             status.setText(getTextAt(RESOURCE_BUNDLE, "OracleConsole.journal.saved"));
             list.repaint();
         }
@@ -718,7 +731,9 @@ class JournalPage implements ConsoleSection {
         if (!currentFilter().matches(note)) {
             clearFilters();
         }
+        // Moving to the new note discards the previous newest note if it was left empty, so mark this one afterwards.
         refreshList(note);
+        newestNote = note;
         console.changed();
         editor.getEditorPane().requestFocusInWindow();
     }
@@ -834,10 +849,43 @@ class JournalPage implements ConsoleSection {
         return box;
     }
 
+    /**
+     * Removes the note the player started most recently if it was left without anything written in it, so a note
+     * started by mistake (for example, by pressing Journal Note after finishing a note, expecting it to save) does not
+     * linger as an empty entry. Notes that were not started in this console, such as ones loaded with the campaign,
+     * are never removed.
+     *
+     * @param entry the entry being left, or {@code null}
+     *
+     * @return {@code true} if the entry was removed
+     */
+    private boolean discardIfUnwritten(final @Nullable JournalEntry entry) {
+        if (entry == null || entry != newestNote) {
+            return false;
+        }
+        newestNote = null;
+        if (!entry.getPlainText().isBlank()) {
+            return false;
+        }
+        console.roleplay().deleteEntry(entry);
+        return true;
+    }
+
+    /**
+     * Saves any unsaved typing and removes the newest note if it was left empty. Called when the console closes.
+     */
+    void closing() {
+        flushEditor();
+        discardIfUnwritten(newestNote);
+    }
+
     private void deleteShown() {
         saveTimer.stop();
-        if (shown != null && shown.isNote()) {
-            console.roleplay().getJournal().remove(shown);
+        if (shown == newestNote) {
+            newestNote = null;
+        }
+        if (shown != null) {
+            console.roleplay().deleteEntry(shown);
             shown = null;
             refreshList(null);
             console.changed();

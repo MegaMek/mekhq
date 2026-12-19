@@ -62,6 +62,11 @@ import megamek.common.bays.Bay;
 import megamek.common.bays.SmallCraftBay;
 import megamek.common.equipment.Mounted;
 import megamek.common.icons.Camouflage;
+import megamek.common.loaders.BLKFile;
+import megamek.common.loaders.BLKInfantryFile;
+import megamek.common.loaders.EntityLoadingException;
+import megamek.common.loaders.EntitySavingException;
+import megamek.common.units.ConvInfantry;
 import megamek.common.units.Entity;
 import megamek.common.units.IAero;
 import megamek.common.units.Mek;
@@ -85,6 +90,8 @@ import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.contract.utilities.ContractRepairLocation;
 import mekhq.campaign.mission.scenarios.Scenario;
+import mekhq.campaign.parts.Part;
+import mekhq.campaign.parts.missing.MissingPart;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
@@ -120,6 +127,60 @@ public class CamOpsSalvageUtilities {
         }
 
         return entity instanceof Tank tank && !tank.isTrailer();
+    }
+
+    /**
+     * Calculates how much a wreck weighs for the purposes of carrying or dragging it during salvage operations.
+     *
+     * <p>Conventional infantry normally weigh only as much as their surviving troopers, so a wiped-out platoon would
+     * weigh nothing. A wreck is recovered as a whole unit, so infantry that have taken casualties use their
+     * full-strength weight instead.</p>
+     *
+     * @param entity the wreck's entity, or {@code null}
+     *
+     * @return the wreck's salvage weight, in tons; {@code 0.0} if there is no entity
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static double getSalvageWeight(@Nullable Entity entity) {
+        if (entity == null) {
+            return 0.0;
+        }
+
+        if (entity instanceof ConvInfantry infantry) {
+            boolean hasCasualties = infantry.getInternal(ConvInfantry.LOC_INFANTRY) <
+                                          infantry.getOInternal(ConvInfantry.LOC_INFANTRY);
+            if (hasCasualties) {
+                return getFullStrengthWeight(infantry);
+            }
+        }
+
+        return entity.getWeight();
+    }
+
+    /**
+     * Calculates the weight of conventional infantry at full strength, counting every original trooper and field
+     * weapon whether or not they survived.
+     *
+     * <p>Infantry weight is calculated from the surviving troopers, so this rebuilds a fresh, undamaged copy of the
+     * unit from its design and weighs that instead.</p>
+     *
+     * @param infantry the infantry to weigh
+     *
+     * @return the full-strength weight, in tons; the current weight if the unit can't be rebuilt
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static double getFullStrengthWeight(ConvInfantry infantry) {
+        try {
+            Entity undamagedInfantry = new BLKInfantryFile(BLKFile.getBlock(infantry)).getEntity();
+            return undamagedInfantry.getWeight();
+        } catch (EntitySavingException | EntityLoadingException exception) {
+            LOGGER.error("Could not rebuild {} to find its full-strength weight", infantry.getDisplayName(), exception);
+            return infantry.getWeight();
+        }
     }
 
     /**
@@ -167,7 +228,10 @@ public class CamOpsSalvageUtilities {
         for (Mounted<?> mounted : entity.getMisc()) {
             if (mounted.getType().hasFlag(F_NAVAL_TUG_ADAPTOR)) {
                 // isOperable doesn't check if the mounted location still exists, so we check for that first.
-                if (!mounted.getEntity().isLocationBad(mounted.getLocation()) && (mounted.isOperable())) {
+                // Equipment at LOC_NONE has no location to lose.
+                int location = mounted.getLocation();
+                boolean isLocationIntact = (location == Entity.LOC_NONE) || !entity.isLocationBad(location);
+                if (isLocationIntact && mounted.isOperable()) {
                     return true;
                 }
             }
@@ -273,6 +337,7 @@ public class CamOpsSalvageUtilities {
         Money keptSalvageValue = Money.zero();
         boolean isKeepEnemyCamouflage = campaign.getCampaignOptions()
                                               .get(CampaignOption.IS_KEEP_ENEMY_CAMOUFLAGE_ON_SALVAGE);
+        boolean isReduceSalvageQuality = campaign.getCampaignOptions().get(CampaignOption.IS_REDUCE_SALVAGE_QUALITY);
 
         // now let's take care of salvage
         for (TestUnit salvageUnit : keptSalvage) {
@@ -291,6 +356,9 @@ public class CamOpsSalvageUtilities {
             Unit salvagedUnit = campaign.addTestUnit(salvageUnit, deliveryTime);
             if (isKeepEnemyCamouflage && !fieldedCamouflage.hasDefaultCategory()) {
                 salvagedUnit.getEntity().setCamouflage(fieldedCamouflage);
+            }
+            if (isReduceSalvageQuality) {
+                reduceSalvageQuality(salvagedUnit);
             }
             // Units still in transit are given the best repair site when they arrive (see LocationNewDayUtil)
             if (salvagedUnit.isPresent()) {
@@ -346,9 +414,28 @@ public class CamOpsSalvageUtilities {
     }
 
     /**
+     * Drops every part of a salvaged unit by one quality level using {@link Part#reduceQuality()}, which leaves parts
+     * already at the worst quality where they are.
+     *
+     * <p>Missing parts have no quality and are left untouched.</p>
+     *
+     * @param salvagedUnit the {@link Unit} that was just salvaged
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static void reduceSalvageQuality(Unit salvagedUnit) {
+        for (Part part : salvagedUnit.getParts()) {
+            if (!(part instanceof MissingPart)) {
+                part.reduceQuality();
+            }
+        }
+    }
+
+    /**
      * Ends a contract the player has breached by stealing salvage.
      *
-     * <p>As with a routed OpFor, the contract ends the next day. It is to be recorded as a breach, and pays nothing
+     * <p>As with any contract ended early, the contract ends the next day. It is to be recorded as a breach, and pays nothing
      * more.</p>
      *
      * @param campaign the current campaign
@@ -427,6 +514,9 @@ public class CamOpsSalvageUtilities {
      * among the assigned technicians. For each salvaged unit, there is a small chance (snake eyes on 2d6) that an
      * injury event occurs. When an injury event occurs, a random technician from the assigned pool is injured.</p>
      *
+     * <p>Techs working carefully (see {@link SalvageRecoverySession#setCarefulSalvage(boolean)}) take ten times as
+     * long, but only have an accident on a 3 on 3d6.</p>
+     *
      * <p>The severity of injuries is determined by rolling 1d6 for hits, which may be modified by the victim's SPAs
      * (Special Pilot Abilities). The method respects the campaign's medical system settings, using either advanced
      * medical injury resolution or simple hit tracking.</p>
@@ -436,7 +526,8 @@ public class CamOpsSalvageUtilities {
      *
      * <p>Key features:</p>
      * <ul>
-     *   <li>Rolls 2d6 for each salvaged unit; snake eyes (2) triggers an injury event</li>
+     *   <li>Rolls 2d6 for each salvaged unit; snake eyes (2) triggers an injury event. Careful salvage rolls 3d6
+     *   instead, and only a 3 triggers one</li>
      *   <li>Random technician selection for each injury event</li>
      *   <li>Injury severity adjusted by victim's SPAs and campaign fatigue settings</li>
      *   <li>Compatible with both simple and advanced medical systems</li>
@@ -446,11 +537,13 @@ public class CamOpsSalvageUtilities {
      * @param campaign              the current campaign
      * @param techUUIDs             list of technicians assigned to salvage operations (may be modified if techs die)
      * @param numberOfSalvagedUnits the number of units being salvaged
+     * @param isCarefulSalvage      {@code true} if the techs worked carefully, making accidents rarer
      *
      * @author Illiani
      * @since 0.50.10
      */
-    public static void performRiskySalvageChecks(Campaign campaign, List<UUID> techUUIDs, int numberOfSalvagedUnits) {
+    public static void performRiskySalvageChecks(Campaign campaign, List<UUID> techUUIDs, int numberOfSalvagedUnits,
+          boolean isCarefulSalvage) {
         if (techUUIDs.isEmpty()) {
             return;
         }
@@ -460,7 +553,7 @@ public class CamOpsSalvageUtilities {
         final int fatigueRate = campaignOptions.get(CampaignOption.FATIGUE_RATE);
         final boolean useInjuryFatigue = InjurySPAUtility.isUseInjuryFatigue(campaignOptions);
 
-        int injuryEvents = getInjuryEventsCount(numberOfSalvagedUnits);
+        int injuryEvents = getInjuryEventsCount(numberOfSalvagedUnits, isCarefulSalvage);
 
         List<Person> techs = getValidTechs(campaign, techUUIDs);
 
@@ -473,7 +566,7 @@ public class CamOpsSalvageUtilities {
             Person victim = ObjectUtility.getRandomItem(techs);
 
             if (campaignOptions.get(CampaignOption.USE_EDGE) && victim.getCurrentEdge() > 0) {
-                if (performEdgeReroll(campaign, victim)) {
+                if (performEdgeReroll(campaign, victim, isCarefulSalvage)) {
                     continue;
                 }
             }
@@ -560,15 +653,14 @@ public class CamOpsSalvageUtilities {
         return newHits;
     }
 
-    private static boolean performEdgeReroll(Campaign campaign, Person victim) {
+    private static boolean performEdgeReroll(Campaign campaign, Person victim, boolean isCarefulSalvage) {
         if (victim.getOptions().booleanOption(PersonnelOptions.EDGE_SALVAGE_ACCIDENTS)) {
             campaign.addReport(PERSONNEL,
                   getFormattedTextAt(RESOURCE_BUNDLE, "CamOpsSalvageUtilities.reroll",
                         victim.getHyperlinkedName()));
             victim.spendEdge();
 
-            int roll = d6(2);
-            return roll != 2;
+            return !isAccidentRoll(isCarefulSalvage);
         }
 
         return false;
@@ -588,15 +680,31 @@ public class CamOpsSalvageUtilities {
         return techs;
     }
 
-    private static int getInjuryEventsCount(int numberOfSalvagedUnits) {
+    private static int getInjuryEventsCount(int numberOfSalvagedUnits, boolean isCarefulSalvage) {
         int injuryEvents = 0;
         for (int i = 0; i < numberOfSalvagedUnits; i++) {
-            int roll = d6(2);
-            if (roll == 2) {
+            if (isAccidentRoll(isCarefulSalvage)) {
                 injuryEvents++;
             }
         }
         return injuryEvents;
+    }
+
+    /**
+     * Rolls for a salvage accident: snake eyes on 2d6, or a 3 on 3d6 if the techs are working carefully.
+     *
+     * @param isCarefulSalvage {@code true} if the techs are working carefully
+     *
+     * @return {@code true} if there is an accident
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static boolean isAccidentRoll(boolean isCarefulSalvage) {
+        if (isCarefulSalvage) {
+            return d6(3) == 3;
+        }
+        return d6(2) == 2;
     }
 
     /**

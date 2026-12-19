@@ -34,7 +34,9 @@ package mekhq.campaign.mission.contract.contractGeneration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -49,13 +51,17 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.finances.ContractExpenseProjection;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules;
 import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.utilities.ContractUtilities;
+import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.universe.PlanetarySystem;
+import mekhq.campaign.universe.factionStanding.FactionStandings;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -75,6 +81,27 @@ class AbstractContractDeterminationPayTest {
         when(options.get(option)).thenReturn(value);
         Campaign campaign = mock(Campaign.class);
         when(campaign.getCampaignOptions()).thenReturn(options);
+        return campaign;
+    }
+
+    /** A campaign with every option mocked off, so Faction Standing leaves contract pay unchanged. */
+    private static Campaign campaignWithoutStandingPay() {
+        Campaign campaign = mock(Campaign.class);
+        when(campaign.getCampaignOptions()).thenReturn(mock(CampaignOptions.class));
+        return campaign;
+    }
+
+    /** A campaign that applies Faction Standing to contract pay, holding the given Regard with every faction. */
+    private static Campaign campaignWithStandingPay(double regard) {
+        CampaignOptions options = mock(CampaignOptions.class);
+        when(options.isUseFactionStandingContractPaySafe()).thenReturn(true);
+        FactionStandings standings = mock(FactionStandings.class);
+        when(standings.getRegardForFaction(any(), eq(true))).thenReturn(regard);
+        PlayerForce playerForce = mock(PlayerForce.class);
+        when(playerForce.getFactionStandings()).thenReturn(standings);
+        Campaign campaign = mock(Campaign.class);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getPlayerForce()).thenReturn(playerForce);
         return campaign;
     }
 
@@ -110,6 +137,11 @@ class AbstractContractDeterminationPayTest {
         }
 
         @Override
+        public @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract) {
+            return MONTHLY;
+        }
+
+        @Override
         public @Nonnull Money getCombatPay(Campaign campaign, AbstractContract contract) {
             return COMBAT;
         }
@@ -119,23 +151,6 @@ class AbstractContractDeterminationPayTest {
               AbstractLocation currentLocation) {
             return TRANSPORT;
         }
-    }
-
-    @Test
-    void determineContractPayComposesTheThreeComponentsIntoTheContract() {
-        AbstractContract contract = mock(AbstractContract.class);
-
-        // A non-pirate objective keeps the scheme's combat pay (the pirate-raid rule would zero it).
-        when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.GARRISON_DUTY);
-
-        new FixedPay().determineContractPay(mock(Campaign.class), DATE, contract, mock(AbstractLocation.class));
-
-        ArgumentCaptor<ContractFinanceData> captor = ArgumentCaptor.forClass(ContractFinanceData.class);
-        verify(contract).setContractFinanceData(captor.capture());
-        ContractFinanceData financeData = captor.getValue();
-        assertEquals(FixedPay.MONTHLY, financeData.monthlyPay());
-        assertEquals(FixedPay.COMBAT, financeData.combatPay());
-        assertEquals(FixedPay.TRANSPORT, financeData.transport());
     }
 
     // endregion determineContractPay template
@@ -162,25 +177,6 @@ class AbstractContractDeterminationPayTest {
         assertEquals(FixedPay.COMBAT, new FixedPay().getContractCombatPay(mock(Campaign.class), contract));
     }
 
-    @Test
-    void getContractCombatPayIsPaidForANonPirateContract() {
-        AbstractContract contract = contractWith(ContractObjectiveType.OBJECTIVE_RAID, false);
-        assertEquals(FixedPay.COMBAT, new FixedPay().getContractCombatPay(mock(Campaign.class), contract));
-    }
-
-    @Test
-    void determineContractPayZeroesCombatForANonCovertPirateRaid() {
-        AbstractContract contract = contractWith(ContractObjectiveType.PIRATE_RAID, false);
-
-        new FixedPay().determineContractPay(mock(Campaign.class), DATE, contract, mock(AbstractLocation.class));
-
-        ArgumentCaptor<ContractFinanceData> captor = ArgumentCaptor.forClass(ContractFinanceData.class);
-        verify(contract).setContractFinanceData(captor.capture());
-        assertEquals(Money.zero(), captor.getValue().combatPay());
-        // The retainer is untouched by the combat-pay rule.
-        assertEquals(FixedPay.MONTHLY, captor.getValue().monthlyPay());
-    }
-
     // endregion combat pay (pirate raids)
 
     // region combat pay (reduced combat pay)
@@ -198,22 +194,6 @@ class AbstractContractDeterminationPayTest {
 
         // FixedPay.COMBAT (250) * 0.25 = 62.5
         assertEquals(Money.of(62.5), new FixedPay().getContractCombatPay(mock(Campaign.class), contract));
-    }
-
-    @Test
-    void getContractCombatPayIsUnaffectedWithoutReducedCombatPay() {
-        AbstractContract contract = contractWith(ContractObjectiveType.OBJECTIVE_RAID, false, false);
-
-        assertEquals(FixedPay.COMBAT, new FixedPay().getContractCombatPay(mock(Campaign.class), contract));
-    }
-
-    @Test
-    void getContractCombatPayStaysZeroForANonCovertPirateRaidEvenUnderReducedCombatPay() {
-        // A non-covert pirate raid is already zeroed by the pirate-raid rule; REDUCED_COMBAT_PAY has nothing left to
-        // quarter.
-        AbstractContract contract = contractWith(ContractObjectiveType.PIRATE_RAID, false, true);
-
-        assertEquals(Money.zero(), new FixedPay().getContractCombatPay(mock(Campaign.class), contract));
     }
 
     @Test
@@ -235,29 +215,26 @@ class AbstractContractDeterminationPayTest {
     }
 
     @Test
-    void getContractMonthlyPayAddsTheFalseFlagPremium() {
-        // FixedPay.MONTHLY (500) * 1.25 = 625
-        assertEquals(Money.of(625), new FixedPay().getContractMonthlyPay(mock(Campaign.class), falseFlagContract()));
-    }
-
-    @Test
-    void getContractCombatPayAddsTheFalseFlagPremium() {
-        // FixedPay.COMBAT (250) * 1.25 = 312.5
-        assertEquals(Money.of(312.5), new FixedPay().getContractCombatPay(mock(Campaign.class), falseFlagContract()));
-    }
-
-    @Test
-    void getContractMonthlyPayHasNoPremiumWithoutAFalseFlag() {
+    void getContractMonthlyPayAppliesAHighStandingMultiplier() {
         AbstractContract contract = contractWith(ContractObjectiveType.OBJECTIVE_RAID, false);
 
-        assertEquals(FixedPay.MONTHLY, new FixedPay().getContractMonthlyPay(mock(Campaign.class), contract));
+        // Regard 55 is Standing Level 8, which pays x1.2: 500 * 1.2 = 600
+        assertEquals(Money.of(600), new FixedPay().getContractMonthlyPay(campaignWithStandingPay(55.0), contract));
+    }
+
+    @Test
+    void getContractMonthlyPayAppliesALowStandingMultiplier() {
+        AbstractContract contract = contractWith(ContractObjectiveType.OBJECTIVE_RAID, false);
+
+        // Regard -55 is Standing Level 0, which pays x0.6: 500 * 0.6 = 300
+        assertEquals(Money.of(300), new FixedPay().getContractMonthlyPay(campaignWithStandingPay(-55.0), contract));
     }
 
     @Test
     void determineContractPayAppliesTheFalseFlagPremiumOnce() {
         AbstractContract contract = falseFlagContract();
 
-        new FixedPay().determineContractPay(mock(Campaign.class), DATE, contract, mock(AbstractLocation.class));
+        new FixedPay().determineContractPay(campaignWithoutStandingPay(), DATE, contract, mock(AbstractLocation.class));
 
         ArgumentCaptor<ContractFinanceData> captor = ArgumentCaptor.forClass(ContractFinanceData.class);
         verify(contract).setContractFinanceData(captor.capture());
@@ -271,23 +248,38 @@ class AbstractContractDeterminationPayTest {
 
     // region transport pay
 
+    private static final Money JOURNEY_FEE = Money.of(1_000);
+    private static final Money COST_PER_JUMP = Money.of(1_000);
+    /** Full-rate Base Pay of 1,000 a day, so travel pay is 1,000 per day travelled. */
+    private static final Money FULL_RATE_MONTHLY_PAY = Money.of(1_000 * ContractExpenseProjection.DAYS_PER_MONTH);
+
     /**
-     * Sets up a campaign/contract/location for the transport calculation and runs it. The jump path is stubbed via a
-     * static mock; a {@code jumps} of {@code 0} stands in for "no route" (a {@code null} jump path).
+     * Sets up a campaign/contract/location for the transport calculation and runs it. A journey costs
+     * {@link #JOURNEY_FEE} plus {@link #COST_PER_JUMP} for each jump, or nothing when the force carries itself. The
+     * jump path is stubbed via a static mock; a {@code jumps} of {@code 0} stands in for "no route" (a {@code null}
+     * jump path). The journey takes no time.
      */
-    private static Money transportPay(int scale, int jumps, double transportMultiplier, boolean atHiringHall,
-          boolean twoWayPay, boolean convertSupportPoints) {
-        return transportPay(scale, false, jumps, transportMultiplier, atHiringHall, twoWayPay, convertSupportPoints);
+    private static Money transportPay(int jumps, double transportMultiplier, boolean atHiringHall, boolean twoWayPay,
+          boolean carriesItself) {
+        return transportPay(jumps, transportMultiplier, atHiringHall, twoWayPay, carriesItself, true, 0, 0);
     }
 
-    private static Money transportPay(double scale, boolean useFractionalScale, int jumps, double transportMultiplier,
-          boolean atHiringHall, boolean twoWayPay, boolean convertSupportPoints) {
+    /** As above, with a journey of {@code travelDays} to a contract lasting {@code contractMonths}. */
+    private static Money transportPay(int jumps, double transportMultiplier, boolean atHiringHall, boolean twoWayPay,
+          boolean carriesItself, boolean payForTransport, int travelDays, int contractMonths) {
         CampaignOptions options = mock(CampaignOptions.class);
-        when(options.get(CampaignOption.USE_FRACTIONAL_SCALE)).thenReturn(useFractionalScale);
+        when(options.get(CampaignOption.PAY_FOR_TRANSPORT)).thenReturn(payForTransport);
         when(options.get(CampaignOption.IS_USE_TWO_WAY_PAY)).thenReturn(twoWayPay);
-        when(options.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).thenReturn(convertSupportPoints);
+        when(options.get(CampaignOption.CAP_CONTRACT_SCALE_BY_HIRING_HALL)).thenReturn(false);
+        TransportCostCalculations transportCalculations = mock(TransportCostCalculations.class);
+        when(transportCalculations.calculateJourneyCost(eq(options), anyInt())).thenAnswer(invocation ->
+              carriesItself
+                    ? Money.zero()
+                    : JOURNEY_FEE.plus(COST_PER_JUMP.multipliedBy((int) invocation.getArgument(1))));
         Campaign campaign = mock(Campaign.class);
         when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getTransportCostCalculation()).thenReturn(transportCalculations);
+        when(campaign.getPlayerForce()).thenReturn(mock(PlayerForce.class));
 
         PlanetarySystem currentSystem = mock(PlanetarySystem.class);
         when(currentSystem.isHiringHall(DATE)).thenReturn(atHiringHall);
@@ -295,10 +287,8 @@ class AbstractContractDeterminationPayTest {
         when(currentLocation.getCurrentSystem()).thenReturn(currentSystem);
 
         AbstractContract contract = mock(AbstractContract.class);
-        when(contract.getScale()).thenReturn(ChaosContractDeterminationScale.roundUpScale(scale));
-        when(contract.getEconomicScale(anyBoolean())).thenAnswer(invocation ->
-              ChaosContractDeterminationScale.getEconomicScale(scale, invocation.getArgument(0)));
         when(contract.getTransportMultiplier()).thenReturn(transportMultiplier);
+        when(contract.getLengthInMonths()).thenReturn(contractMonths);
 
         JumpPath jumpPath = jumps == 0 ? null : mock(JumpPath.class);
         if (jumpPath != null) {
@@ -306,58 +296,83 @@ class AbstractContractDeterminationPayTest {
         }
 
         // Any concrete subclass inherits the shared transport calculation unchanged.
-        AbstractContractDeterminationPay payScheme = new ChaosContractDeterminationPay();
+        AbstractContractDeterminationPay payScheme = new ChaosContractDeterminationPay() {
+            @Override
+            public @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract) {
+                return FULL_RATE_MONTHLY_PAY;
+            }
+        };
         try (MockedStatic<ContractUtilities> contractUtilities = mockStatic(ContractUtilities.class)) {
             contractUtilities.when(() -> ContractUtilities.getJumpPath(eq(campaign), eq(contract), eq(currentLocation)))
                   .thenReturn(jumpPath);
+            contractUtilities.when(() -> ContractUtilities.getTravelDays(eq(campaign), eq(DATE), eq(contract),
+                  eq(currentLocation), anyBoolean(), anyBoolean(), any())).thenReturn(travelDays);
             return payScheme.getTransportPay(campaign, DATE, contract, currentLocation);
         }
     }
 
     @Test
     void transportPayIsZeroWhenThereIsNoJourney() {
-        assertEquals(Money.zero(), transportPay(4, 0, 1.0, false, false, false));
+        assertEquals(Money.zero(), transportPay(0, 1.0, false, false, false));
     }
 
     @Test
-    void transportPayScalesWithScaleAndJumpCount() {
-        // 50 * scale(3) * jumps(2) = 300 support points, unconverted.
-        assertEquals(Money.of(300), transportPay(3, 2, 1.0, false, false, false));
+    void transportPayIsTheCostOfTheJourney() {
+        assertEquals(Money.of(3_000), transportPay(2, 1.0, false, false, false));
     }
 
     @Test
-    void transportPayRoundsScaleUpWithoutFractionalScale() {
-        // 50 * scale(2.4 -> 3) * jumps(2) = 300 support points
-        assertEquals(Money.of(300), transportPay(2.4, false, 2, 1.0, false, false, false));
+    void transportPayIsZeroWhenTheCampaignDoesNotPayForTransport() {
+        assertEquals(Money.zero(), transportPay(2, 1.0, true, true, false, false, 20, 12));
     }
 
     @Test
-    void transportPayFollowsTheExactScaleWithFractionalScale() {
-        // 50 * scale(2.4) * jumps(2) = 240 support points
-        assertEquals(Money.of(240), transportPay(2.4, true, 2, 1.0, false, false, false));
+    void transportPayIsZeroWhenTheForceCarriesItself() {
+        assertEquals(Money.zero(), transportPay(2, 1.0, true, true, true));
+    }
+
+    @Test
+    void transportPayCoversPayWhileTravelling() {
+        // A 1,000 fee and 2 jumps at 1,000, plus 20 days of travel at 1,000 a day
+        assertEquals(Money.of(23_000), transportPay(2, 1.0, false, false, false, true, 20, 12));
+    }
+
+    @Test
+    void transportPayCoversPayWhileTravellingForAForceThatCarriesItself() {
+        assertEquals(Money.of(20_000), transportPay(2, 1.0, false, false, true, true, 20, 12));
+    }
+
+    @Test
+    void transportPayCoversTravelForAtMostOneThirdOfTheContract() {
+        // A 6-month contract covers at most 2 months of travel, however long the journey: 3,000 + 60,875
+        assertEquals(Money.of(63_875), transportPay(2, 1.0, false, false, false, true, 200, 6));
+    }
+
+    @Test
+    void transportPayAppliesTheTransportTermToPayWhileTravelling() {
+        // (3,000 + 20,000) * 0.5
+        assertEquals(Money.of(11_500), transportPay(2, 0.5, false, false, false, true, 20, 12));
+    }
+
+    @Test
+    void transportPayDoublesPayWhileTravellingForTwoWayHiringHallPay() {
+        // The trip back is covered too: 2 * (2,000 + 20,000)
+        assertEquals(Money.of(44_000), transportPay(1, 1.0, true, true, false, true, 20, 12));
     }
 
     @Test
     void transportPayAppliesTheNegotiatedTransportMultiplier() {
-        // 50 * 2 * 1 = 100, rounded after the 1.5x multiplier -> 150 support points.
-        assertEquals(Money.of(150), transportPay(2, 1, 1.5, false, false, false));
+        assertEquals(Money.of(3_000), transportPay(1, 1.5, false, false, false));
     }
 
     @Test
     void transportPayDoublesForTwoWayHiringHallPay() {
-        // 50 * 2 * 1 = 100, doubled by the hiring-hall return leg -> 200 support points.
-        assertEquals(Money.of(200), transportPay(2, 1, 1.0, true, true, false));
+        assertEquals(Money.of(4_000), transportPay(1, 1.0, true, true, false));
     }
 
     @Test
     void transportPayIgnoresHiringHallReturnWhenTwoWayPayIsOff() {
-        assertEquals(Money.of(100), transportPay(2, 1, 1.0, true, false, false));
-    }
-
-    @Test
-    void transportPayConvertsSupportPointsToCBillsWhenEnabled() {
-        // 50 * 2 * 1 = 100 support points, converted at 10,000 C-bills each.
-        assertEquals(Money.of(1_000_000), transportPay(2, 1, 1.0, false, false, true));
+        assertEquals(Money.of(2_000), transportPay(1, 1.0, true, false, false));
     }
 
     // endregion transport pay

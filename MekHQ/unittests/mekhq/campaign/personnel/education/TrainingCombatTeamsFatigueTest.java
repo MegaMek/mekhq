@@ -43,14 +43,11 @@ import static testUtilities.MHQTestUtilities.mockCampaign;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
-import java.util.Vector;
 
 import megamek.common.options.PilotOptions;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
-import mekhq.campaign.force.Formation;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.familiarity.Familiarity;
 import mekhq.campaign.personnel.skills.ActionCheckResult;
@@ -68,7 +65,7 @@ import org.mockito.MockedStatic;
 class TrainingCombatTeamsFatigueTest {
     private Campaign campaign;
     private CampaignOptions campaignOptions;
-    private Formation formation;
+    private List<Unit> trainingUnits;
     private Person commander;
     private Person trainee;
 
@@ -94,21 +91,17 @@ class TrainingCombatTeamsFatigueTest {
         Unit traineeUnit = mock(Unit.class);
         when(traineeUnit.getActiveCrew()).thenReturn(List.of(trainee));
 
-        UUID traineeUnitId = UUID.randomUUID();
-        when(campaign.getUnit(traineeUnitId)).thenReturn(traineeUnit);
-
-        formation = mock(Formation.class);
-        when(formation.getUnits()).thenReturn(new Vector<>(List.of(traineeUnitId)));
+        trainingUnits = List.of(traineeUnit);
     }
 
     private void performTraining() throws Exception {
         Method method = TrainingCombatTeams.class.getDeclaredMethod("performTraining", Campaign.class,
-              Formation.class, Person.class, Map.class, ActionCheckResult.class);
+              List.class, Person.class, Map.class, ActionCheckResult.class);
         method.setAccessible(true);
 
         try (MockedStatic<Fatigue> fatigue = mockStatic(Fatigue.class)) {
             // No educator skills, so the trainee learns nothing and only the Fatigue is applied
-            method.invoke(null, campaign, formation, commander, Map.of(), null);
+            method.invoke(null, campaign, trainingUnits, commander, Map.of(), null);
 
             if (campaignOptions.get(CampaignOption.USE_FATIGUE)) {
                 fatigue.verify(() -> Fatigue.processFatigueActions(campaign, trainee));

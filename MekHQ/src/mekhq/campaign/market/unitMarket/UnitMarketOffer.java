@@ -36,6 +36,7 @@ import java.io.PrintWriter;
 
 import jakarta.annotation.Nullable;
 import megamek.Version;
+import megamek.common.enums.TechRating;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
@@ -45,9 +46,11 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
+import mekhq.campaign.finances.AcquisitionPriceMultipliers;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.market.enums.UnitMarketType;
 import mekhq.campaign.unit.Unit;
+import mekhq.campaign.universe.Faction;
 import mekhq.utilities.MHQXMLUtility;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -62,6 +65,11 @@ public class UnitMarketOffer {
     private MekSummary unit;
     private int percent;
     private int transitDuration;
+    /**
+     * The facts about the offered unit that its price needs. Loading the unit means parsing its file, and the market
+     * table prices every row it paints or sorts, so these are read from the file once rather than on every repaint.
+     */
+    private @Nullable PriceTraits priceTraits;
     // endregion Variable Declarations
 
     // region Constructors
@@ -103,6 +111,7 @@ public class UnitMarketOffer {
 
     public void setUnit(final MekSummary unit) {
         this.unit = unit;
+        priceTraits = null;
     }
 
     public int getPercent() {
@@ -137,32 +146,56 @@ public class UnitMarketOffer {
     }
 
     /**
+     * @param faction  the buying campaign's faction, or {@code null} to treat it as neither Clan nor ComStar
+     * @param gameYear the current year
+     *
      * @return the final price of this Offer
      */
-    public Money getPrice() {
+    public Money getPrice(@Nullable Faction faction, int gameYear) {
         Money cost = getBaseCost().multipliedBy(getPercent()).dividedBy(100);
 
-        final Entity entity = getEntity();
-        if (entity == null) {
-            // The unit failed to load; skip the tech-based price multiplier rather than crashing the market display.
+        final PriceTraits traits = getPriceTraits();
+        if (!traits.loaded()) {
+            // The unit failed to load; skip the unit price multiplier rather than crashing the market display.
             // We should be dropping it elsewhere, so this is just added security.
             return cost;
         }
 
-        if (entity.isMixedTech()) {
-            cost = cost.multipliedBy(campaignOptions.get(CampaignOption.MIXED_TECH_UNIT_PRICE_MULTIPLIER));
-        } else if (entity.isClan()) {
-            cost = cost.multipliedBy(campaignOptions.get(CampaignOption.CLAN_UNIT_PRICE_MULTIPLIER));
-        } else { // Inner Sphere Entity
-            cost = cost.multipliedBy(campaignOptions.get(CampaignOption.INNER_SPHERE_UNIT_PRICE_MULTIPLIER));
-        }
+        cost = cost.multipliedBy(Unit.getUnitPriceMultiplier(traits.mixedTech(), traits.clan(), campaignOptions))
+                     .multipliedBy(AcquisitionPriceMultipliers.getUnitMultiplier(campaignOptions, faction, gameYear,
+                           traits.clan(), traits.mixedTech(), traits.techRating()));
 
         // Battle Value ignores price quirks, which the construction cost already includes
         if (isBattleValueCost()) {
-            cost = cost.multipliedBy(Unit.getQuirkPriceMultiplier(entity));
+            cost = cost.multipliedBy(traits.quirkPriceMultiplier());
         }
 
         return cost;
+    }
+
+    private PriceTraits getPriceTraits() {
+        if (priceTraits == null) {
+            priceTraits = PriceTraits.of(getEntity());
+        }
+        return priceTraits;
+    }
+
+    /**
+     * @param loaded               {@code false} when the unit file could not be loaded
+     * @param mixedTech            whether the unit is mixed tech
+     * @param clan                 whether the unit is Clan tech
+     * @param techRating           the unit's tech rating, for the acquisition multipliers; {@code null} if unknown
+     * @param quirkPriceMultiplier the unit's price quirk multiplier, see {@link Unit#getQuirkPriceMultiplier(Entity)}
+     */
+    private record PriceTraits(boolean loaded, boolean mixedTech, boolean clan, @Nullable TechRating techRating,
+          double quirkPriceMultiplier) {
+        static PriceTraits of(@Nullable Entity entity) {
+            if (entity == null) {
+                return new PriceTraits(false, false, false, null, 1.0);
+            }
+            return new PriceTraits(true, entity.isMixedTech(), entity.isClan(), entity.getTechRating(),
+                  Unit.getQuirkPriceMultiplier(entity));
+        }
     }
 
     /**
@@ -176,7 +209,7 @@ public class UnitMarketOffer {
     }
 
     /**
-     * @return the offered unit's list price before the market percentage and tech base multipliers: its construction
+     * @return the offered unit's list price before the market percentage and unit price multipliers: its construction
      *       cost (equipment-only for infantry, see {@link Unit#getConstructionCost(MekSummary)}), or, when the
      *       {@link CampaignOption#UNIT_COST_MODEL} values it by Battle Value, one support point per point of Battle
      *       Value
@@ -245,11 +278,13 @@ public class UnitMarketOffer {
         // The MekSummary can be present in the cache index while the underlying file no longer parses
         // (stale/broken custom, moved or corrupt file). Such an offer is unpurchasable, so drop it here
         // rather than let it linger as a phantom row that crashes the market display and cannot be bought.
-        if (retVal.getEntity() == null) {
+        final Entity entity = retVal.getEntity();
+        if (entity == null) {
             LOGGER.error("Failed to load entity for unit {}, removing the offer from the market.",
                   retVal.getUnit().getName());
             return null;
         }
+        retVal.priceTraits = PriceTraits.of(entity);
 
         return retVal;
     }

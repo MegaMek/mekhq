@@ -38,8 +38,9 @@ import static mekhq.MHQConstants.CONFIRMATION_BEGIN_TRANSIT;
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.MEKHQ;
 import static mekhq.campaign.mission.contract.utilities.ContractAutomation.outOfContractMothballAutomation;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
+import static mekhq.campaign.mission.contract.utilities.ContractAutomation.performActivationAfterCancelledTrip;
 import static mekhq.campaign.randomEvents.prisoners.RecoverMIAPersonnel.abandonMissingPersonnel;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.*;
 import java.awt.event.ActionEvent;
@@ -144,6 +145,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private JScrollPane routeView;
     private JPanel contextWorkspace;
     private JPanel collapsedContextRail;
+    // No initializer: initTab() runs from the superclass constructor, before field initializers would reset it
+    private Runnable showRouteContextCard;
     private JSplitPane splitMap;
     private FramedCommandButton btnCalculateJumpPath;
     private FramedCommandButton btnQuickPlotCourse;
@@ -172,6 +175,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private DossierIdentity presentedDossierIdentity;
     private MapTabLayoutState layoutState;
     private transient RoutePlanningIntent routePlanningIntent;
+    /** The system the fleet was in when the planned route was last brought up to date. */
+    private transient PlanetarySystem lastFleetSystem;
     private int inspectorDividerSize;
     private int inspectorWidth = INSPECTOR_PREFERRED_WIDTH;
     private boolean applyingLayoutState;
@@ -205,16 +210,52 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
                 static boolean canBeginTransit(JumpPath proposedPath, PlanetarySystem campaignCurrentSystem,
                         JumpPath activePath, PathAssessment routeAssessment) {
-          return (proposedPath != null) && !proposedPath.isEmpty() && (proposedPath.getJumps() > 0)
+          // A route without jumps is only a journey when it heads for a specific world in the current system
+          return (proposedPath != null) && !proposedPath.isEmpty()
+              && ((proposedPath.getJumps() > 0) || (proposedPath.getTargetPlanet() != null))
               && Objects.equals(proposedPath.getFirstSystem(), campaignCurrentSystem)
                             && ((activePath == null) || activePath.isEmpty()) && (routeAssessment != null)
                             && (routeAssessment.severity() != Severity.BLOCKED);
         }
 
+    /**
+     * @return {@code true} if a planned route should move its start to follow the fleet: the fleet has moved to
+     *       another system, and the route started where the fleet was. A route plotted from somewhere else is a what-if
+     *       route and stays where it is.
+     */
+    static boolean shouldRouteFollowFleet(@Nullable PlanetarySystem routeOrigin,
+          @Nullable PlanetarySystem previousFleetSystem, @Nullable PlanetarySystem currentFleetSystem) {
+        return (currentFleetSystem != null) && !Objects.equals(previousFleetSystem, currentFleetSystem)
+              && Objects.equals(routeOrigin, previousFleetSystem);
+    }
+
                                         static boolean canQuickPlotRoute(PlanetarySystem selectedSystem, PlanetarySystem campaignCurrentSystem) {
                   return (selectedSystem != null) && (campaignCurrentSystem != null)
                           && !Objects.equals(selectedSystem, campaignCurrentSystem);
                 }
+
+    /**
+     * @return {@code true} if the fleet can plot a course to {@code destination}, another world of the system it is
+     *       already in. The fleet must not already be underway, and must not already be at that world.
+     */
+    static boolean canPlotInSystemRoute(@Nullable AbstractLocation currentLocation, @Nullable Planet destination) {
+        if ((currentLocation == null) || (destination == null) || (currentLocation.getCurrentSystem() == null)
+              || !Objects.equals(destination.getParentSystem(), currentLocation.getCurrentSystem())) {
+            return false;
+        }
+        JumpPath activePath = currentLocation.getJumpPath();
+        if ((activePath != null) && !activePath.isEmpty()) {
+            return false;
+        }
+        return !currentLocation.isOnPlanet() || !Objects.equals(destination, currentLocation.getPlanet());
+    }
+
+    /**
+     * @return the world an in-system course departs from, or {@code null} when the fleet is not at a world
+     */
+    static @Nullable Planet getInSystemDeparture(AbstractLocation currentLocation) {
+        return currentLocation.isOnPlanet() ? currentLocation.getPlanet() : null;
+    }
 
         static ChangeResult plotQuickRoute(RoutePlanningIntent intent, PlanetarySystem origin,
                     PlanetarySystem destination, @Nullable Planet destinationPlanet,
@@ -263,6 +304,9 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     public void initTab() {
         layoutState = initializeLayoutState(layoutState);
         routePlanningIntent = initializeRoutePlanningIntent(routePlanningIntent, getCampaign().getCurrentSystem());
+        if (lastFleetSystem == null) {
+            lastFleetSystem = getCampaign().getCurrentSystem();
+        }
 
         panMapView = new JPanel(new BorderLayout());
         panMapView.add(createNavigationHud(), BorderLayout.PAGE_START);
@@ -328,8 +372,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
         JLabel searchLabel = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "mapHud.systemSearch.text"));
         searchLabel.setForeground(ROUTE_MUTED_COLOR);
-        searchLabel.setFont(searchLabel.getFont().deriveFont(Font.BOLD,
-              searchLabel.getFont().getSize2D() * 0.8f));
+        searchLabel.setFont(wholePointFont(searchLabel.getFont(), Font.BOLD, 0.8f));
         GridBagConstraints constraints = new GridBagConstraints();
         constraints.gridx = 0;
         constraints.gridy = 0;
@@ -504,11 +547,13 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
             updateContextTabStyle(systemTab);
             updateContextTabStyle(routeTab);
         });
-        routeTab.addActionListener(event -> {
+        showRouteContextCard = () -> {
+            routeTab.setSelected(true);
             contextCardLayout.show(contextCards, "route");
             updateContextTabStyle(systemTab);
             updateContextTabStyle(routeTab);
-        });
+        };
+        routeTab.addActionListener(event -> showRouteContextCard.run());
 
         JPanel contextHeader = createContextHeader(systemTab, routeTab, collapseButton);
 
@@ -598,6 +643,17 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         applyLayoutState();
     }
 
+    /** Opens the route tab, expanding the inspector if needed, so a freshly planned route is visible. */
+    private void revealRouteContext() {
+        if (showRouteContextCard != null) {
+            showRouteContextCard.run();
+        }
+        if (!layoutState.isContextInspectorExpanded()) {
+            layoutState.revealContextInspector();
+            applyLayoutState();
+        }
+    }
+
     static JButton createInspectorToggleButton(boolean expanded, String toolTipText, String accessibleName) {
         return InterstellarMapPanel.createNavigationUtilityIconButton(expanded ? 0xE5CC : 0xE5CB,
               INSPECTOR_TOGGLE_SIZE, toolTipText, accessibleName, toolTipText);
@@ -677,7 +733,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private JLabel createRouteWorkspaceHeading(String text) {
         JLabel heading = new JLabel(text);
         heading.setForeground(PLANNED_ROUTE_COLOR);
-        heading.setFont(heading.getFont().deriveFont(Font.BOLD, heading.getFont().getSize2D() * 0.85f));
+        heading.setFont(wholePointFont(heading.getFont(), Font.BOLD, 0.85f));
         return heading;
     }
 
@@ -890,7 +946,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private JLabel createRouteFieldLabel(String textKey) {
         JLabel label = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, textKey));
         label.setForeground(ROUTE_MUTED_COLOR);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.8f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.8f));
         return label;
     }
 
@@ -964,11 +1020,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         field.setText((system == null) ? "" : system.getPrintableName(getCampaign().getLocalDate()));
     }
 
-    private void showJumpFeeSummary() {
-        TransportCostCalculations transportCostCalculations =
-              getCampaign().getTransportCostCalculation(EXP_REGULAR);
-        transportCostCalculations.calculateJumpCostForEachDay();
-        new JumpCostsSummary(getCampaign(), transportCostCalculations);
+    private void showJumpFeeSummary(JumpPath path) {
+        new JumpCostsSummary(getCampaign(), getCampaign().getTransportCostCalculation(), path);
     }
 
     private JLabel createRouteLabel(int fontStyle) {
@@ -999,14 +1052,18 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         String unavailable = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.unavailable.text");
         boolean isCostVisible = getCampaign().getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT);
         PlanetarySystem selectedSystem = panMap.getSelectedSystem();
+        Planet selectedPlanet = isPlanetViewShowing() ? panSystem.getSelectedPlanet() : null;
         boolean isQuickPlotVisible = true;
-        boolean isQuickPlotEnabled = canQuickPlotRoute(selectedSystem, getCampaign().getCurrentSystem());
+        boolean isQuickPlotEnabled = canQuickPlotRoute(selectedSystem, getCampaign().getCurrentSystem())
+              || canPlotInSystemRoute(currentLocation, selectedPlanet);
           String quickPlotText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, quickPlotResourceKey(hasProposedPath));
 
         if (displayedPath == null) {
-            String selectedSystemName = (selectedSystem == null)
-                ? unavailable
-                : selectedSystem.getPrintableName(getCampaign().getLocalDate());
+            String selectedSystemName = (selectedPlanet != null)
+                ? selectedPlanet.getPrintableName(getCampaign().getLocalDate())
+                : (selectedSystem == null)
+                    ? unavailable
+                    : selectedSystem.getPrintableName(getCampaign().getLocalDate());
             return new RouteStripSnapshot(RouteStripState.NO_ROUTE,
                                     MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.noRoute.text"),
                   ROUTE_MUTED_COLOR,
@@ -1062,8 +1119,12 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
         String costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  " + unavailable;
         if (isCostVisible) {
-            TransportCostCalculations calculations = getCampaign().getTransportCostCalculation(EXP_REGULAR);
-            Money journeyCost = calculations.calculateJumpCostForEntireJourney(duration, displayedPath.getJumps());
+            TransportCostCalculations calculations = getCampaign().getTransportCostCalculation();
+            // An active route's journey fee was paid when the force set out
+            Money journeyCost = isPlannedRoute
+                  ? calculations.calculateJourneyCost(getCampaign().getCampaignOptions(), displayedPath)
+                  : calculations.calculateRemainingJourneyCost(getCampaign().getCampaignOptions(),
+                        displayedPath.getJumps());
             costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  "
                 + journeyCost.toAmountAndSymbolString();
         }
@@ -1294,19 +1355,47 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     private void calculateJumpPath() {
         PlanetarySystem origin = resolveRouteField(suggestRouteOrigin);
         PlanetarySystem destination = resolveRouteField(suggestRouteDestination);
-        if ((origin != null) && (destination != null)) {
-            applyRoutePlanningChange(routePlanningIntent.plot(origin, destination, this::calculateRouteSegment),
-                  destination);
+        if ((origin == null) || (destination == null)) {
+            return;
         }
+        if (Objects.equals(origin, destination)) {
+            // A system-to-itself route goes nowhere; the only journey there is to another of its worlds
+            plotInSystemToSelectedWorld();
+            return;
+        }
+        applyRoutePlanningChange(routePlanningIntent.plot(origin, destination, this::calculateRouteSegment),
+              destination);
+    }
+
+    /**
+     * Plots a course to the world selected in the planetary system view, if it is another world of the fleet's
+     * current system.
+     *
+     * @return {@code true} if an in-system course was plotted
+     */
+    private boolean plotInSystemToSelectedWorld() {
+        Planet destinationPlanet = isPlanetViewShowing() ? panSystem.getSelectedPlanet() : null;
+        AbstractLocation currentLocation = getCampaign().getPlayerForce()
+                                                 .getForceDetachment()
+                                                 .getCurrentLocation();
+        if (!canPlotInSystemRoute(currentLocation, destinationPlanet)) {
+            return false;
+        }
+        applyRoutePlanningChange(routePlanningIntent.plotInSystem(getInSystemDeparture(currentLocation),
+              destinationPlanet), destinationPlanet.getParentSystem());
+        return true;
     }
 
     private void plotRouteToSelectedDestination() {
+        if (plotInSystemToSelectedWorld()) {
+            return;
+        }
         PlanetarySystem origin = getCampaign().getCurrentSystem();
         PlanetarySystem destination = panMap.getSelectedSystem();
+        Planet destinationPlanet = isPlanetViewShowing() ? panSystem.getSelectedPlanet() : null;
         if (!canQuickPlotRoute(destination, origin)) {
             return;
         }
-        Planet destinationPlanet = mapView.getView() == panSystem ? panSystem.getSelectedPlanet() : null;
         applyRoutePlanningChange(plotQuickRoute(routePlanningIntent, origin, destination, destinationPlanet,
               this::calculateRouteSegment), destination);
     }
@@ -1396,6 +1485,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         setRouteFieldSystem(suggestRouteDestination,
               requestedStops.isEmpty() ? selection : requestedStops.getLast());
         refreshPlanetView();
+        revealRouteContext();
     }
 
     private void adoptRouteAlternative(Course course) {
@@ -1419,7 +1509,8 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
             return;
         }
 
-        if (!JumpBlockers.areAllUnitsJumpCapable(getCampaign())) {
+        // An in-system course never jumps, so JumpShips unable to jump don't hold it up
+        if ((jumpPath.getJumps() > 0) && !JumpBlockers.areAllUnitsJumpCapable(getCampaign())) {
             return;
         }
 
@@ -1435,21 +1526,18 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         outOfContractMothballAutomation(getCampaign());
 
         // Everything else
-        boolean isUseCommandCircuits = getCampaign().isUseCommandCircuit();
-        int duration = (int) ceil(jumpPath.getTotalTime(getCampaign().getLocalDate(),
-              currentLocation.getTransitTime(),
-              isUseCommandCircuits,
-              getCampaign().getJumpDriveProfile()));
+        TransportCostCalculations transportCostCalculations = getCampaign().getTransportCostCalculation();
+        Money journeyCost = transportCostCalculations.calculateJourneyCost(getCampaign().getCampaignOptions(),
+              jumpPath);
 
-        TransportCostCalculations transportCostCalculations = getCampaign().getTransportCostCalculation(EXP_REGULAR);
-        Money journeyCost = transportCostCalculations.calculateJumpCostForEntireJourney(duration, jumpPath.getJumps());
-
+        boolean isPayForTransport = getCampaign().getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT);
         String jumpReport = TransportCostCalculations.performJumpTransaction(getCampaign().getPlayerForce()
                                                                                    .getFinances(), jumpPath,
-              getCampaign().getLocalDate(), journeyCost, getCampaign().getCurrentSystem());
+              getCampaign().getLocalDate(), journeyCost, getCampaign().getCurrentSystem(), isPayForTransport);
 
         if (!jumpReport.isBlank()) {
             getCampaign().addReport(GENERAL, jumpReport);
+            return;
         }
 
         currentLocation.setJumpPath(jumpPath);
@@ -1480,12 +1568,16 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     }
 
     private void refreshPlanetView() {
+        panSystem.setPlannedRoute(routePlanningIntent.getJumpPath());
+        panSystem.repaint();
         updateRouteStrip();
         refreshRouteView();
-        int pos = panSystem.getSelectedPlanetPosition();
         PlanetarySystem system = panMap.getSelectedSystem();
         if (null != system) {
-            showDossier(system, pos);
+            if (!Objects.equals(panSystem.getPlanetarySystem(), system)) {
+                panSystem.updatePlanetarySystem(system);
+            }
+            showDossier(system, panSystem.getSelectedPlanetPosition());
         }
     }
 
@@ -1499,7 +1591,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
                   requestedStops);
         }
           return new JumpPathViewPanel(path, getCampaign(), courses, requestedStops, this::adoptRouteAlternative,
-              this::showJumpFeeSummary, plannedRoute ? null : this::cancelCurrentTrip,
+              () -> showJumpFeeSummary(path), plannedRoute ? null : this::cancelCurrentTrip,
               advancedRoutePlanningExpanded,
               expanded -> advancedRoutePlanningExpanded = expanded);
     }
@@ -1558,6 +1650,10 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
             return;
         }
         currentLocation.setJumpPath(null);
+
+        // A trip cancelled before leaving the world will never arrive, so bring back any units mothballed for it now.
+        performActivationAfterCancelledTrip(getCampaign(), getCampaign().getPlayerForce().getForceDetachment());
+
         refreshPlanetView();
         panMap.repaint();
     }
@@ -1591,7 +1687,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
 
           JLabel status = new JLabel(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routePlanner.empty.text"));
         status.setForeground(ROUTE_TEXT_COLOR);
-        status.setFont(status.getFont().deriveFont(Font.BOLD, status.getFont().getSize2D() * 1.3f));
+        status.setFont(wholePointFont(status.getFont(), Font.BOLD, 1.3f));
         constraints = new GridBagConstraints();
         constraints.gridx = 0;
         constraints.gridy = 1;
@@ -1645,7 +1741,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         PlanetarySystem s = p.getParentSystem();
         selectMapSystem(s);
         panSystem.updatePlanetarySystem(p);
-        mapView.setView(panSystem);
+        showInMapView(panSystem);
         refreshPlanetView();
     }
 
@@ -1657,7 +1753,7 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     public void switchPlanetaryMap(PlanetarySystem s) {
         selectMapSystem(s);
         panSystem.updatePlanetarySystem(s);
-        mapView.setView(panSystem);
+        showInMapView(panSystem);
         refreshPlanetView();
     }
 
@@ -1673,12 +1769,33 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     }
 
     public void switchSystemsMap() {
-        boolean returningFromSystem = mapView.getView() == panSystem;
-        mapView.setView(panMapView);
+        boolean returningFromSystem = isPlanetViewShowing();
+        showInMapView(panMap);
         refreshSystemView();
         if (returningFromSystem) {
             panMap.startSystemReturn();
         }
+    }
+
+    /**
+     * Shows either the interstellar map or the planetary system view between the navigation HUD and the route strip,
+     * so course plotting and transit controls stay available in both views.
+     */
+    private void showInMapView(Component view) {
+        Component currentView = ((BorderLayout) panMapView.getLayout()).getLayoutComponent(BorderLayout.CENTER);
+        if (currentView == view) {
+            return;
+        }
+        if (currentView != null) {
+            panMapView.remove(currentView);
+        }
+        panMapView.add(view, BorderLayout.CENTER);
+        panMapView.revalidate();
+        panMapView.repaint();
+    }
+
+    private boolean isPlanetViewShowing() {
+        return (panSystem != null) && (panSystem.getParent() == panMapView);
     }
 
     @Override
@@ -1759,18 +1876,49 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
     }
 
     /**
-     * Redraws the map for the new date, resets an unplanned route to start from the current system, and refreshes the
+     * Redraws the map for the new date, moves the start of the planned route to follow the fleet, and refreshes the
      * route strip and the system names, which can change with the date.
      */
     private void updateForNewDay() {
         panMap.requestStaticCartographyPreparation();
         panMap.repaint();
-        if (!hasPlannedRoute()) {
-            routePlanningIntent.clear(getCampaign().getCurrentSystem());
-            setRouteFieldSystem(suggestRouteOrigin, routePlanningIntent.getOrigin());
-        }
-        updateRouteStrip();
         refreshSystemSearchFields();
+        if (updateRouteForFleetPosition()) {
+            refreshPlanetView();
+        } else {
+            updateRouteStrip();
+        }
+    }
+
+    /**
+     * Keeps the planned route starting from the fleet's current system. Without a planned route, the route origin is
+     * simply reset. With one that started where the fleet was, the route is moved along with the fleet: systems already
+     * reached are dropped, and a route the fleet has finished is cleared. What-if routes plotted from elsewhere are
+     * left alone.
+     *
+     * @return {@code true} if the planned route changed
+     */
+    private boolean updateRouteForFleetPosition() {
+        PlanetarySystem currentSystem = getCampaign().getCurrentSystem();
+        PlanetarySystem previousSystem = lastFleetSystem;
+        lastFleetSystem = currentSystem;
+
+        if (!hasPlannedRoute()) {
+            routePlanningIntent.clear(currentSystem);
+            setRouteFieldSystem(suggestRouteOrigin, routePlanningIntent.getOrigin());
+            return false;
+        }
+        if (!shouldRouteFollowFleet(routePlanningIntent.getOrigin(), previousSystem, currentSystem)
+              || !routePlanningIntent.moveOriginTo(currentSystem, this::calculateRouteSegment).changed()) {
+            return false;
+        }
+
+        panMap.setJumpPath(routePlanningIntent.getJumpPath());
+        setRouteFieldSystem(suggestRouteOrigin, routePlanningIntent.getOrigin());
+        List<PlanetarySystem> requestedStops = routePlanningIntent.getRequestedStops();
+        setRouteFieldSystem(suggestRouteDestination,
+              requestedStops.isEmpty() ? panMap.getSelectedSystem() : requestedStops.getLast());
+        return true;
     }
 
     /**

@@ -43,6 +43,7 @@ import megamek.common.units.UnitType;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.unit.Unit;
 import mekhq.utilities.MHQXMLUtility;
@@ -242,22 +243,27 @@ public class ScenarioDeploymentLimit {
     }
 
     /**
-     * The total quantity measured in the units of CountType that this force has.
+     * The total quantity measured in the units of CountType that this force has. Units away from the main force stay
+     * behind when the force deploys, so they don't count.
      *
-     * @param f - a Force to be evaluated
-     * @param c - a pointer to the Campaign
+     * @param formation - a Force to be evaluated
+     * @param campaign  - a pointer to the Campaign
      *
      * @return the integer giving the quantity that this force counts toward in the appropriate units of CountType
      */
-    public int getForceQuantity(Formation f, Campaign c) {
+    public int getForceQuantity(Formation formation, Campaign campaign) {
         int quantity = 0;
 
-        Vector<UUID> unitIds = f.getAllUnits(false);
+        Vector<UUID> unitIds = formation.getAllUnits(false);
         for (UUID id : unitIds) {
-            Unit u = c.getUnit(id);
-            if ((null != u) && (null != u.getEntity()) && isAllowedType(u.getEntity().getUnitType())) {
+            Unit unit = campaign.getUnit(id);
+            if ((unit == null) || (unit.getEntity() == null)) {
+                continue;
+            }
+            boolean isAwayFromMainForce = LocationUtils.isAwayFromMainForce(unit, campaign);
+            if (!isAwayFromMainForce && isAllowedType(unit.getEntity().getUnitType())) {
                 if (countType == CountType.BV) {
-                    quantity += u.getEntity().calculateBattleValue();
+                    quantity += unit.getEntity().calculateBattleValue();
                 } else if (countType == CountType.UNIT) {
                     quantity += 1;
                 }

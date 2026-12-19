@@ -50,6 +50,11 @@ public final class MHQConstants extends SuiteConstants {
     public static final int PREGNANCY_STANDARD_DURATION = 280; // standard duration of a pregnancy in days (40 weeks)
     public static final String EGO_OBJECTIVE_NAME = "Player";
     public static final String DISCORD_LINK = "https://discord.gg/megamek";
+    /**
+     * The #bug-reports channel, where players without a GitHub account report a bug by typing {@code /bug}. It
+     * opens only for members of the server; others join through {@link #DISCORD_LINK} first.
+     */
+    public static final String DISCORD_BUG_REPORT_LINK = "https://discord.com/channels/458705327911731231/1579666389302644836";
     // endregion General Constants
 
     // region Faction Generation Constants
@@ -80,6 +85,8 @@ public final class MHQConstants extends SuiteConstants {
     public static final String SHOW_COMMAND_GENERATOR = "showCompanyGenerator";
     public static final String SHOW_UNIT_PICTURES_ON_TOE = "showUnitPicturesOnTOE";
     public static final String SHOW_WARRIORS_ALMANAC = "showWarriorsAlmanac";
+    public static final String LOCK_MAIN_TAB_ORDER = "lockMainTabOrder";
+    public static final String LOCK_MAIN_TAB_DETACHING = "lockMainTabDetaching";
 
     // Personnel record logs - controls whether each personnel record section starts expanded
     public static final String DISPLAY_PERSONNEL_LOG = "displayPersonnelLog";
@@ -170,6 +177,8 @@ public final class MHQConstants extends SuiteConstants {
     public static final String AWAY_FROM_MAIN_FORCE_BACKGROUND = "awayFromMainForceBackground";
     public static final String STRAT_CON_HEX_COORD_FOREGROUND = "stratconHexCoordForeground";
     public static final String USE_ALTERNATE_STRAT_CON_FOG_OF_WAR = "useAlternateStratConFogOfWar";
+    public static final String SHOW_STRAT_CON_SECTOR_ENVIRONMENT = "showStratConSectorEnvironment";
+    public static final String SHOW_STRAT_CON_FACILITY_EFFECTS = "showStratConFacilityEffects";
     public static final String FONT_COLOR_NEGATIVE = "fontColorNegative";
     public static final String FONT_COLOR_AMAZING = "fontColorAmazing";
     public static final String FONT_COLOR_POSITIVE = "fontColorPositive";
@@ -194,6 +203,7 @@ public final class MHQConstants extends SuiteConstants {
     public static final String SAVE_MONTHLY_KEY = "saveMonthly";
     public static final String SAVE_YEARLY_KEY = "saveYearly";
     public static final String SAVE_BEFORE_SCENARIOS_KEY = "saveBeforeScenarios";
+    public static final String SAVE_AFTER_SCENARIOS_KEY = "saveAfterScenarios";
     public static final String SAVE_BEFORE_MISSION_END = "saveBeforeMissionEnd";
     public static final String MAXIMUM_NUMBER_SAVES_KEY = "maximumNumberAutoSaves";
     public static final int DEFAULT_NUMBER_SAVES = 5;
@@ -240,6 +250,7 @@ public final class MHQConstants extends SuiteConstants {
     public static final String DO_NOT_MOTHBALL_SALVAGE = "doNotMothballSalvage";
     public static final String NEW_DAY_FORCE_ICON_OPERATIONAL_STATUS = "newDayFormationIconOperationalStatus";
     public static final String NEW_DAY_FORCE_ICON_OPERATIONAL_STATUS_STYLE = "newDayFormationIconOperationalStatusStyle";
+    public static final String NEW_DAY_AUTO_FORMATION_ICONS = "newDayAutoFormationIcons";
     // endregion New Day
 
     // region Campaign XML Save Options
@@ -256,7 +267,6 @@ public final class MHQConstants extends SuiteConstants {
     public static final String INDIVIDUAL_RANK_SYSTEM_DIRECTORY_PATH = "individualRankSystemDirectoryPath";
     public static final String UNIT_SPRITE_EXPORT_DIRECTORY_PATH = "unitSpriteExportDirectoryPath";
     public static final String LAYERED_FORCE_ICON_DIRECTORY_PATH = "layeredFormationIconDirectoryPath";
-    public static final String LAUNCHER_NEW_PLAYER_QUICKSTART_PATH = "campaigns/The Learning Ropes.cpnx.gz";
     // endregion File Paths
 
     // region Nag Tab

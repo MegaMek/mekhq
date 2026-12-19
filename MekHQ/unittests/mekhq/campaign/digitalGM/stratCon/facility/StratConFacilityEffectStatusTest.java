@@ -126,6 +126,15 @@ class StratConFacilityEffectStatusTest {
     }
 
     @Test
+    void modifierNameWithApostropheComesFromResourceBundle() {
+        assertEquals("Armed 'n Armored", StratConFacilityEffectStatus.describeModifier("ArmednArmored.json"));
+        assertEquals("Already lent Armed 'n Armored to an enemy force this week. Ready again on Monday.",
+              getFormattedTextAt("mekhq.resources.StratConFacilityOperations",
+                    "effect.support.spent.enemy",
+                    StratConFacilityEffectStatus.describeModifier("ArmednArmored.json")));
+    }
+
+    @Test
     void aReadyAirBaseSaysHowOftenItLends() {
         StratConFacility airBase = placeAirBase(ForceAlignment.Allied);
         // A Sensor Post has nothing to lend, so it is not one of the facilities a fight might draw on.
@@ -247,7 +256,7 @@ class StratConFacilityEffectStatusTest {
               knownStation.getDisplayableName(),
               "-1")
                                + ", "
-                               + getFormattedTextAt(RESOURCE_BUNDLE, "sector.source.unknown", "-1");
+                               + getFormattedTextAt(RESOURCE_BUNDLE, "sector.source.unknown", "-1", 1);
         assertTrue(lines.contains(getFormattedTextAt(RESOURCE_BUNDLE, "sector.scanRange", "-2", sources)),
               lines.toString());
         assertTrue(lines.contains(getFormattedTextAt(RESOURCE_BUNDLE, "sector.scanRadius", 0, 0)));

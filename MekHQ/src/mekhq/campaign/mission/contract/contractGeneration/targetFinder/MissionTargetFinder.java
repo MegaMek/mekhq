@@ -32,7 +32,9 @@
  */
 package mekhq.campaign.mission.contract.contractGeneration.targetFinder;
 
+import static mekhq.campaign.universe.Faction.ABANDONED_FACTION_CODE;
 import static mekhq.campaign.universe.Faction.BANDIT_CASTE_FACTION_CODE;
+import static mekhq.campaign.universe.Faction.INDEPENDENT_FACTION_CODE;
 import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
 import static mekhq.campaign.universe.Faction.PIRATE_FACTION_CODE;
 import static mekhq.campaign.universe.Faction.REPUBLIC_OF_THE_SPHERE_FACTION_CODE;
@@ -226,12 +228,56 @@ public class MissionTargetFinder {
      * Finds the defender's systems in range that are <em>not</em> on the shared border with the attacker: training
      * cadres and standing retainers are stationed in the safe rear, not on a contested front-line world. Empty when
      * everything the defender holds in range is border (fall back to the default chain, i.e. accept the front).
+     *
+     * <p>When the attacker is the defender itself (a cadre duty, whose opposition is the employer's own trainees)
+     * there is no single front to stay away from, so the rear is taken to be away from every foreign border instead
+     * (see {@link #removeForeignBorderSystems}).</p>
      */
     public List<PlanetarySystem> findRearAreaTargets(Faction attacker, Faction defender, ILocation location,
           double radius, LocalDate date) {
         Set<PlanetarySystem> interior = new HashSet<>(findAllDefenderTargets(defender, location, radius, date));
-        borderTracker.getBorderSystems(attacker, defender, location, radius).forEach(interior::remove);
+        if (attacker.equals(defender)) {
+            removeForeignBorderSystems(interior, defender, location, radius, date);
+        } else {
+            borderTracker.getBorderSystems(attacker, defender, location, radius).forEach(interior::remove);
+        }
         return new ArrayList<>(interior);
+    }
+
+    /**
+     * Removes from {@code interior} every one of the defender's systems that lies on its border with a foreign power
+     * in range. Allies of the defender, and territory that belongs to no power (independent or abandoned worlds), pose
+     * no threat and so don't count as a front.
+     *
+     * @param interior the defender's candidate systems, pruned in place
+     * @param defender the faction whose rear area is wanted
+     * @param location the location to center the search on
+     * @param radius   the search radius in light years
+     * @param date     the date to check alliances against
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void removeForeignBorderSystems(Set<PlanetarySystem> interior, Faction defender, ILocation location,
+          double radius, LocalDate date) {
+        for (Faction neighbor : borderTracker.getFactionsInRegion(location, radius)) {
+            if (isNonThreateningNeighbor(neighbor, defender, date)) {
+                continue;
+            }
+            borderTracker.getBorderSystems(neighbor, defender, location, radius).forEach(interior::remove);
+        }
+    }
+
+    /**
+     * @return {@code true} if {@code neighbor} is no threat to {@code defender}'s rear: the defender itself, one of its
+     *       allies, or territory that belongs to no power (independent or abandoned worlds)
+     */
+    private boolean isNonThreateningNeighbor(Faction neighbor, Faction defender, LocalDate date) {
+        String neighborCode = neighbor.getShortName();
+        return neighbor.equals(defender)
+                     || INDEPENDENT_FACTION_CODE.equals(neighborCode)
+                     || ABANDONED_FACTION_CODE.equals(neighborCode)
+                     || factionHints.isAlliedWith(defender, neighbor, date);
     }
 
     /**

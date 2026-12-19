@@ -60,6 +60,7 @@ import mekhq.campaign.location.ILocatable;
 import mekhq.campaign.location.IPlace;
 import mekhq.campaign.parts.AmmoStorage;
 import mekhq.campaign.parts.Armor;
+import mekhq.campaign.parts.BattleArmorSuit;
 import mekhq.campaign.parts.EnginePart;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PartInUse;
@@ -162,11 +163,13 @@ public class PartsInUseManager {
      * location regardless of which warehouse map physically holds the part (installed parts follow their unit's base).
      */
     private void forEachPartAtPlace(Consumer<Part> consumer) {
-        campaign.getPlayerForce().getWarehouse().forEachPart(part -> {
-            if (placeOf(part) == place) {
-                consumer.accept(part);
-            }
-        });
+        for (LocalWarehouse forceWarehouse : campaign.getPlayerForce().allWarehouses()) {
+            forceWarehouse.forEachPart(part -> {
+                if (placeOf(part) == place) {
+                    consumer.accept(part);
+                }
+            });
+        }
         for (PlayerBase base : campaign.getCampaignLocationManager().getPlayerBases()) {
             base.getBaseWarehouse().forEachPart(part -> {
                 if (placeOf(part) == place) {
@@ -267,6 +270,9 @@ public class PartsInUseManager {
             return campaignOptions.get(CampaignOption.AUTO_LOGISTICS_MEK_LOCATION);
         } else if (part instanceof TankLocation) {
             return campaignOptions.get(CampaignOption.AUTO_LOGISTICS_NON_REPAIRABLE_LOCATION);
+        } else if (part instanceof BattleArmorSuit) {
+            // Not strictly a location, but a lost suit is to a Battle Armor squad what a lost limb is to a 'Mek
+            return campaignOptions.get(CampaignOption.AUTO_LOGISTICS_MEK_LOCATION);
         } else if (part instanceof AmmoBin || part instanceof AmmoStorage) {
             if (isBombPart(part)) {
                 return campaignOptions.get(CampaignOption.AUTO_LOGISTICS_BOMB);

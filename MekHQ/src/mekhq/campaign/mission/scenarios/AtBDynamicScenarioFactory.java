@@ -90,6 +90,7 @@ import megamek.common.compute.Compute;
 import megamek.common.containers.MunitionTree;
 import megamek.common.enums.Gender;
 import megamek.common.enums.SkillLevel;
+import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.equipment.Transporter;
 import megamek.common.equipment.WeaponMounted;
@@ -103,6 +104,7 @@ import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
+import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.planetaryConditions.Wind;
 import megamek.common.units.*;
 import megamek.common.universe.FactionTag;
@@ -463,7 +465,7 @@ public class AtBDynamicScenarioFactory {
             }
 
             if (campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_MODIFIERS)) {
-                updateArmorKits(scenario, escapee);
+                updateArmorKits(scenario, escapee, campaign.getCampaignOptions());
             }
 
             generatedEntities.add(escapee);
@@ -496,7 +498,7 @@ public class AtBDynamicScenarioFactory {
         }
 
         if (campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_MODIFIERS)) {
-            updateArmorKits(scenario, vip);
+            updateArmorKits(scenario, vip, campaign.getCampaignOptions());
         }
 
         Vector<Entity> generatedEntities = new Vector<>();
@@ -510,13 +512,94 @@ public class AtBDynamicScenarioFactory {
         return (int) floor(generatedEntities.size() / 4.0);
     }
 
-    private static void updateArmorKits(AtBDynamicScenario scenario, Entity entity) {
+    /**
+     * Dresses a conventional infantry platoon for the scenario's air, pressure and temperature. Other unit types are
+     * left untouched.
+     *
+     * <p>Package-private so the regression tests can check the result against MegaMek's own deployment rules.</p>
+     *
+     * @param scenario        the scenario the unit will fight in
+     * @param entity          the unit to dress
+     * @param campaignOptions the campaign options, to check whether weather conditions are in use
+     */
+    static void updateArmorKits(AtBScenario scenario, Entity entity, CampaignOptions campaignOptions) {
         if (entity instanceof ConvInfantry infantry) {
             boolean isLowPressure = scenario.getAtmosphere().isLighterThan(THIN);
             boolean isPoisonous = !scenario.getAtmosphericTaint().isBreathable();
-            int temperature = scenario.getTemperature();
+            int temperature = getBattleTemperature(scenario, campaignOptions);
             changeInfantryKit(infantry, isLowPressure, isPoisonous, temperature);
         }
+    }
+
+    /**
+     * Re-dresses the scenario's fixed conventional infantry after its weather has been re-rolled.
+     *
+     * <p>A platoon's environmental kit (snow suit, heat suit, environment suit) is chosen against the conditions that
+     * existed when it was generated. Re-rolling the weather can change the temperature, which would leave a platoon
+     * in a snow suit on a temperate battlefield, or in nothing on a freezing one. This strips the kits this class
+     * issues and issues the right ones for the new conditions, covering both enemy/allied bot forces and
+     * player-controlled allies. Kits that did not come from this class (for example a marine suit from a fixed MUL)
+     * are left alone, as are all other unit types. Platoons generated at deployment time are not touched here: they
+     * are dressed for whatever conditions are current when they are created.</p>
+     *
+     * @param scenario        the scenario whose weather was re-rolled
+     * @param campaignOptions the campaign options, to check whether weather and planetary modifiers are in use
+     */
+    public static void redressInfantryForWeather(AtBScenario scenario, CampaignOptions campaignOptions) {
+        List<Entity> entities = new ArrayList<>(scenario.getAlliesPlayer());
+        for (BotForce botForce : scenario.getBotForces()) {
+            entities.addAll(botForce.getFixedEntityList());
+        }
+
+        boolean usePlanetaryModifiers = campaignOptions.get(CampaignOption.USE_PLANETARY_MODIFIERS);
+        for (Entity entity : entities) {
+            if (!(entity instanceof ConvInfantry infantry) || !isIssuedEnvironmentalKit(infantry.getArmorKit())) {
+                continue;
+            }
+
+            infantry.setArmorKit(null);
+            infantry.setArmorEncumbering(false);
+            infantry.setSpaceSuit(false);
+
+            if (usePlanetaryModifiers) {
+                updateArmorKits(scenario, infantry, campaignOptions);
+            } else {
+                changeInfantryKit(infantry, false, false, getBattleTemperature(scenario, campaignOptions));
+            }
+        }
+    }
+
+    /**
+     * @param kit the armor kit a platoon is wearing, or null
+     *
+     * @return true if the kit is one {@link #changeInfantryKit} can issue (snow suit, heat suit, or a light or
+     *       hostile environment suit)
+     */
+    private static boolean isIssuedEnvironmentalKit(@Nullable EquipmentType kit) {
+        if (kit == null) {
+            return false;
+        }
+        String name = kit.getInternalName();
+        return name.equals(MiscType.createSnowSuitInfArmor().getInternalName()) ||
+                     name.equals(MiscType.createISHeatSuitInfArmor().getInternalName()) ||
+                     name.equals(MiscType.createISEnvironmentSuitLightInfArmor().getInternalName()) ||
+                     name.equals(MiscType.createISEnvironmentSuitHostileInfArmor().getInternalName());
+    }
+
+    /**
+     * The temperature the battle will actually be fought at. When weather is in use, weather such as snow overrides
+     * the planet's base temperature, and that weather-modified value is what is handed to MegaMek; otherwise the base
+     * temperature stands.
+     *
+     * @param scenario        the scenario being generated
+     * @param campaignOptions the campaign options, to check whether weather conditions are in use
+     *
+     * @return the battle temperature, in degrees C
+     */
+    private static int getBattleTemperature(AtBScenario scenario, CampaignOptions campaignOptions) {
+        return campaignOptions.get(CampaignOption.USE_WEATHER_CONDITIONS) ?
+                     scenario.getModifiedTemperature() :
+                     scenario.getTemperature();
     }
 
     /**
@@ -549,6 +632,17 @@ public class AtBDynamicScenarioFactory {
         } catch (Exception e) {
             LOGGER.error("Unable to parse MUL file {}", mulFile.getAbsolutePath(), e);
             return 0;
+        }
+
+        // Fixed MULs carry no environmental kit, so dress their infantry for the battlefield the same way randomly
+        // generated infantry are: temperature always applies, pressure and taint only with planetary modifiers.
+        boolean usePlanetaryModifiers = campaign.getCampaignOptions().get(CampaignOption.USE_PLANETARY_MODIFIERS);
+        for (Entity entity : generatedEntities) {
+            if (usePlanetaryModifiers) {
+                updateArmorKits(scenario, entity, campaign.getCampaignOptions());
+            } else if (entity instanceof ConvInfantry infantry) {
+                changeInfantryKit(infantry, false, false, getBattleTemperature(scenario, campaign.getCampaignOptions()));
+            }
         }
 
         BotForce generatedForce = new BotForce();
@@ -638,7 +732,7 @@ public class AtBDynamicScenarioFactory {
 
                 // We only want the difficulty multipliers applying to enemy forces
                 double difficultyMultiplier = getOpForDifficultyMultiplier(scenario, campaign);
-                effectiveBV = (int) round(effectiveBV * difficultyMultiplier);
+                effectiveBV = applyOpposingBVMultiplier(scenario, (int) round(effectiveBV * difficultyMultiplier));
                 effectiveUnitCount = (int) round(effectiveUnitCount * difficultyMultiplier);
 
                 if (forceTemplate.getGenerationMethod() == ForceGenerationMethod.BVScaled.ordinal()) {
@@ -965,7 +1059,7 @@ public class AtBDynamicScenarioFactory {
                                 changeInfantryKit(infantryPlatoon,
                                       isLowPressure,
                                       isTainted,
-                                      scenario.getTemperature());
+                                      getBattleTemperature(scenario, campaign.getCampaignOptions()));
                             }
                         }
                     }
@@ -1247,7 +1341,10 @@ public class AtBDynamicScenarioFactory {
         if (!transportedEntities.isEmpty()) {
             // Transported units need to filter out battle armor before applying armor changes
             for (Entity curPlatoon : transportedEntities.stream().filter(i -> i.getUnitType() == INFANTRY).toList()) {
-                changeInfantryKit((ConvInfantry) curPlatoon, isLowPressure, isTainted, scenario.getTemperature());
+                changeInfantryKit((ConvInfantry) curPlatoon,
+                      isLowPressure,
+                      isTainted,
+                      getBattleTemperature(scenario, campaign.getCampaignOptions()));
             }
         }
 
@@ -1308,7 +1405,8 @@ public class AtBDynamicScenarioFactory {
                 int playerUnitValue = calculateEffectiveUnitCount(scenario, campaign, true);
 
                 double difficultyMultiplier = getOpForDifficultyMultiplier(scenario, campaign);
-                forceBVBudget = (int) (playerBattleValue * forceMultiplier * difficultyMultiplier);
+                forceBVBudget = applyOpposingBVMultiplier(scenario,
+                      (int) (playerBattleValue * forceMultiplier * difficultyMultiplier));
 
                 LOGGER.info("Base bidding budget is {} BV2. This is seed force multiplied by scenario force " +
                                   "multiplier", forceBVBudget);
@@ -1517,10 +1615,10 @@ public class AtBDynamicScenarioFactory {
     /**
      * Applies a player force's chosen off-board deployment to one of its unit entities.
      *
-     * <p>If the unit belongs (directly, or through a parent formation) to a force the player marked to deploy off-board
-     * in the deployment wizard, and the entity carries artillery, the entity is placed off-board a short random distance
-     * and direction. Non-artillery units are left on-board, since a force cannot be split between on- and off-board
-     * deployment.</p>
+     * <p>If the unit was individually marked to deploy off-board (an auxiliary unit), or belongs (directly, or through a
+     * parent formation) to a force the player marked to deploy off-board in the deployment wizard, and the entity carries
+     * artillery, the entity is placed off-board a short random distance and direction. Non-artillery units are left
+     * on-board, since a force cannot be split between on- and off-board deployment.</p>
      *
      * @param scenario the scenario being played (its off-board force selection is read)
      * @param unit     the campaign unit being deployed
@@ -1532,7 +1630,17 @@ public class AtBDynamicScenarioFactory {
      */
     public static void applyPlayerOffBoardDeployment(@Nullable AtBDynamicScenario scenario, Unit unit, Entity entity,
           Campaign campaign) {
-        if ((scenario == null) || (unit == null) || (entity == null) || scenario.getOffBoardForceIDs().isEmpty()) {
+        if ((scenario == null) || (unit == null) || (entity == null)) {
+            return;
+        }
+        if (scenario.getOffBoardForceIDs().isEmpty() && scenario.getOffBoardUnitIDs().isEmpty()) {
+            return;
+        }
+
+        if (scenario.isUnitDeployingOffBoard(unit.getId())) {
+            if (entityHasArtillery(entity)) {
+                deployArtilleryOffBoard(List.of(entity));
+            }
             return;
         }
 
@@ -2009,12 +2117,14 @@ public class AtBDynamicScenarioFactory {
         // We want a minimum value here, to avoid situations where we spawn scenarios with only a
         // single turn requirement.
         // This effectively treats any player-aligned forces less than 6 as 6.
-        primaryUnitCount = max(DEFAULT_TIME_LIMIT, 6);
+        primaryUnitCount = max(primaryUnitCount, DEFAULT_TIME_LIMIT);
 
         for (ScenarioObjective objective : scenario.getScenarioObjectives()) {
-            // We set a default time to protect against instances where setting time limit fails
-            // for some reason.
-            objective.setTimeLimit(DEFAULT_TIME_LIMIT);
+            // Only fill in a default when the objective has no time limit at all. Fixed time limits come from the
+            // template and must be kept as authored.
+            if (objective.getTimeLimit() == null) {
+                objective.setTimeLimit(DEFAULT_TIME_LIMIT);
+            }
 
             if (objective.getTimeLimitType() == TimeLimitType.ScaledToPrimaryUnitCount) {
                 Integer scaleFactor = objective.getTimeLimitScaleFactor();
@@ -2533,22 +2643,56 @@ public class AtBDynamicScenarioFactory {
     }
 
     /**
+     * Last line of defense that makes sure a conventional infantry platoon is dressed for the battlefield it is about
+     * to be deployed onto.
+     *
+     * <p>Platoons are dressed when they are generated, but that kit does not reliably survive until the battle
+     * starts. A scenario's bot forces are saved as MUL data, which records only the kit's effects (such as the
+     * encumbering flag) and not the kit itself. Reloading the campaign therefore leaves an enemy platoon that was
+     * issued a snow suit with no kit at all, and MegaMek kills such a platoon the moment it deploys into extreme
+     * temperatures. Rather than trust that every earlier step dressed the platoon and kept it dressed, this is run
+     * against the conditions MegaMek will actually apply, immediately before the unit is sent to the game.</p>
+     *
+     * <p>Platoons that already wear a kit are left alone, as are all other unit types.</p>
+     *
+     * @param entity     the unit about to be deployed
+     * @param conditions the planetary conditions the game will use
+     */
+    public static void ensureInfantryProtection(Entity entity, PlanetaryConditions conditions) {
+        if (!(entity instanceof ConvInfantry platoon) || (platoon.getArmorKit() != null)) {
+            return;
+        }
+
+        boolean isLowPressure = conditions.getAtmosphere().isLighterThan(THIN);
+        boolean isPoisonous = !conditions.getAtmosphericTaint().isBreathable();
+        changeInfantryKit(platoon, isLowPressure, isPoisonous, conditions.getTemperature());
+    }
+
+    /**
      * Swaps out infantry armor kit based on provided conditions. Alternate armor kits are snow/heat suits (temperature
      * only), light environment suits (low pressure only), and hostile environment suit (tainted or multiple
      * conditions).
+     * <p>
+     * Platoons dressed for tainted air are also made XCT Troops. MegaMek only lets conventional infantry operate in a
+     * tainted or toxic atmosphere when they are XCT <i>and</i> wear a suitable kit (TO:AR p.54), so a suit on its own
+     * leaves the platoon doomed the moment it deploys.
+     * <p>
+     * Package-private so the regression tests can check the result against MegaMek's own deployment rules.
+     * </p>
      *
      * @param platoon       Conventional infantry platoon to configure
      * @param isLowPressure true if atmosphere is too thin to breathe
      * @param isTainted     true if atmosphere has contaminants
      * @param temperature   Scenario temperature, in degrees C
      */
-    private static void changeInfantryKit(ConvInfantry platoon, boolean isLowPressure, boolean isTainted,
+    static void changeInfantryKit(ConvInfantry platoon, boolean isLowPressure, boolean isTainted,
           int temperature) {
         boolean isHot = temperature > 50;
         boolean isCold = temperature < -30;
 
         if (isTainted) {
             platoon.setArmorKit(MiscType.createISEnvironmentSuitHostileInfArmor());
+            platoon.setSpecializations(platoon.getSpecializations() | ConvInfantry.XCT);
         } else if (!isLowPressure) {
 
             // Normal pressure, with extreme temperature
@@ -3718,6 +3862,23 @@ public class AtBDynamicScenarioFactory {
     }
 
     /**
+     * Applies the scenario's BV budget multiplier, set by scenario modifiers such as an enemy Space Port, to a budget
+     * for opposing forces.
+     *
+     * @param scenario the scenario being generated
+     * @param bvBudget the opposing force's budget before the multiplier
+     *
+     * @return the budget scaled by the multiplier, or unchanged when no modifier has set one
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static int applyOpposingBVMultiplier(AtBDynamicScenario scenario, int bvBudget) {
+        double bvMultiplier = scenario.getEffectivePlayerBVMultiplier();
+        return (bvMultiplier > 0) ? (int) round(bvBudget * bvMultiplier) : bvBudget;
+    }
+
+    /**
      * Calculates from scratch the current effective player BV present in the given scenario, optionally including the
      * BV of already-generated allied bot forces.
      *
@@ -3763,10 +3924,8 @@ public class AtBDynamicScenarioFactory {
             LOGGER.info("Total Seed Force {}: {}", generationMethod, bvBudget);
         }
 
-        double bvMultiplier = scenario.getEffectivePlayerBVMultiplier();
-        if (bvMultiplier > 0) {
-            bvBudget = (int) round(bvBudget * scenario.getEffectivePlayerBVMultiplier());
-        }
+        // The scenario's BV budget multiplier is applied to opposing forces only (see applyOpposingBVMultiplier), so
+        // a modifier that strengthens the enemy does not strengthen allied forces scaled from the same budget.
 
         if (!includeAlliedBotForces) {
             LOGGER.info("Total Base {} Budget (player only): {}", generationMethod, bvBudget);
@@ -4101,7 +4260,7 @@ public class AtBDynamicScenarioFactory {
                 Formation formation = campaign.getPlayerForce().getFormation(forceID);
 
                 if (forceTemplate != null && forceTemplate.getContributesToUnitCount() && formation != null) {
-                    unitCount += formation.getTotalUnitCount(campaign, isClanBidding);
+                    unitCount += formation.getUnitCountWithMainForce(campaign, isClanBidding);
                 }
             }
 
@@ -4164,7 +4323,7 @@ public class AtBDynamicScenarioFactory {
 
             Formation formation = combatTeam.getFormation(campaign);
             if (formation != null) {
-                int unitsInForce = formation.getAllUnits(false).size();
+                int unitsInForce = formation.getUnitCountWithMainForce(campaign, false);
                 if (unitsInForce != 0) {
                     forceCount++;
                     unitCount += unitsInForce;
@@ -4229,7 +4388,7 @@ public class AtBDynamicScenarioFactory {
 
             Formation formation = combatTeam.getFormation(campaign);
             if (formation != null) {
-                int unitCount = formation.getAllUnits(false).size();
+                int unitCount = formation.getUnitCountWithMainForce(campaign, false);
                 if (unitCount > 0) {
                     unitCounts.add(unitCount);
                 }
@@ -4247,13 +4406,6 @@ public class AtBDynamicScenarioFactory {
         }
     }
 
-    /**
-     * Calculates the difficulty multiplier based on campaign options.
-     *
-     * @param campaign the campaign for which to calculate the difficulty multiplier
-     *
-     * @return the difficulty multiplier
-     */
     /**
      * Returns the difficulty multiplier to apply to OpFor BV budgets in the given scenario.
      *
@@ -4273,7 +4425,14 @@ public class AtBDynamicScenarioFactory {
         return getDifficultyMultiplier(campaign);
     }
 
-    private static double getDifficultyMultiplier(Campaign campaign) {
+    /**
+     * Calculates the difficulty multiplier based on campaign options.
+     *
+     * @param campaign the campaign for which to calculate the difficulty multiplier
+     *
+     * @return the difficulty multiplier
+     */
+    public static double getDifficultyMultiplier(Campaign campaign) {
         return switch (campaign.getCampaignOptions().get(CampaignOption.SKILL_LEVEL)) {
             case NONE, ULTRA_GREEN -> 0.5;
             case GREEN -> 0.75;
@@ -5250,10 +5409,17 @@ public class AtBDynamicScenarioFactory {
             ScenarioForceTemplate forceTemplate = scenario.getPlayerUnitTemplates().get(unitID);
             Entity entity = campaign.getUnit(unitID).getEntity();
 
+            if (entity.getDeployRound() <= 0) {
+                continue;
+            }
+
             if (forceTemplate != null) {
-                if (entity.getDeployRound() > 0) {
-                    entity.setStartingPos(forceTemplate.getActualDeploymentZone());
-                }
+                entity.setStartingPos(forceTemplate.getActualDeploymentZone());
+            } else {
+                // Saves written before unit templates were persisted lose the link on reload. Without an explicit
+                // zone the unit inherits the player's zone, which can read "Any" by the time a late-arriving unit
+                // deploys even though the lobby showed the primary zone. Pin it to the primary force's zone instead.
+                entity.setStartingPos(scenario.getStartingPos());
             }
         }
     }

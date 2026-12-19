@@ -145,6 +145,32 @@ public class CampaignOptionsUnmarshaller {
                     campaignOptions.set(CampaignOption.ALTERNATIVE_ADVANCED_MEDICAL_HEALING_TIME_MULTIPLIER, 0.5);
                 }
             }
+            // Removed option: the strategic view always uses the default minimap theme now.
+            case "strategicViewTheme" -> {
+            }
+            // 0.51.01 compatibility: one switch replaced by separate spare parts, training munitions and fuel options.
+            case "usePeacetimeCost" -> {
+                if (parseBoolean(nodeContents)) {
+                    campaignOptions.set(CampaignOption.PAY_FOR_PEACETIME_SPARE_PARTS, true);
+                    campaignOptions.set(CampaignOption.PAY_FOR_TRAINING_MUNITIONS, true);
+                    campaignOptions.set(CampaignOption.PAY_FOR_PEACETIME_FUEL, true);
+                }
+            }
+            // Removed option: spare parts now always pay the acquisition price multipliers (CO p.24).
+            case "useExtendedPartsModifier" -> {
+            }
+            // Removed options: StratCon now counts its scenarios, Nav Points and attacks per point of Scale, rolls
+            // normal scenarios weekly against each sector's threat, and no longer reads the Track Intensity Tables.
+            case "multiplyTrackIntensityByScale", "minimumOneTrackPerRoll", "rollTracksWeekly",
+                 "scenarioTempoMultiplier" -> {
+            }
+            // Removed option: enemy facilities now always repair and reinforce one step a month, and the enemy sends
+            // a relief force against a quarter of sieges.
+            case "enemyFacilityActivity" -> {
+            }
+            // Removed option: allied and enemy contract forces always use the skill the random tables give.
+            case "useBolsterContractSkill" -> {
+            }
             default -> LOGGER.warn("Potentially unexpected entry in campaign options: {}", nodeName);
         }
     }

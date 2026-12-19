@@ -58,6 +58,8 @@ import mekhq.gui.CampaignGUI;
  */
 public class PartsStoreModel extends AbstractTableModel {
     protected Campaign campaign;
+    // the store lists thousands of parts, most of them searched for around the same system
+    private final PlanetaryAcquisitionModifiers.SearchAreaCache searchAreaCache;
     protected String[] columnNames;
     protected ArrayList<PartProxy> data;
     protected Person logisticsPerson;
@@ -283,8 +285,8 @@ public class PartsStoreModel extends AbstractTableModel {
          */
         public FormattedValue<Money> getCost() {
             if (null == cost) {
-                Money actualValue = part.getActualValue();
-                cost = new FormattedValue<>(actualValue, actualValue.toAmountString());
+                Money purchaseCost = part.getPurchaseCost();
+                cost = new FormattedValue<>(purchaseCost, purchaseCost.toAmountString());
             }
             return cost;
         }
@@ -320,7 +322,7 @@ public class PartsStoreModel extends AbstractTableModel {
                 }
                 if (null != shoppingItem) {
                     targetProxy = new TargetProxy(
-                          PlanetaryAcquisitionModifiers.addForCurrentSystem(campaign, shoppingItem,
+                          PlanetaryAcquisitionModifiers.addForSearchArea(searchAreaCache, shoppingItem,
                                 campaign.checkAcquisition(shoppingItem, getLogisticsPerson(), true)).getTargetNumber());
                 } else {
                     targetProxy = new TargetProxy(null);
@@ -381,6 +383,7 @@ public class PartsStoreModel extends AbstractTableModel {
 
     public PartsStoreModel(CampaignGUI gui, ArrayList<Part> inventory) {
         campaign = gui.getCampaign();
+        searchAreaCache = new PlanetaryAcquisitionModifiers.SearchAreaCache(campaign);
         data = new ArrayList<>(inventory.size());
         for (Part part : inventory) {
             data.add(new PartProxy(part));

@@ -50,6 +50,7 @@ import megamek.logging.MMLogger;
 import megamek.utilities.xml.MMXMLUtility;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.io.RemovedEquipmentNames;
 import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
@@ -156,6 +157,22 @@ public class MHQXMLUtility extends MMXMLUtility {
         if (!tgtEnt.getCamouflage().hasDefaultFilename()) {
             retVal.append("\" " + MULParser.ATTR_CAMO_FILENAME + "=\"")
                   .append(escape(tgtEnt.getCamouflage().getFilename()));
+        }
+
+        if (!tgtEnt.getCamouflage().hasDefaultCategory()) {
+            retVal.append("\" " + MULParser.ATTR_CAMO_ROTATION + "=\"")
+                  .append(tgtEnt.getCamouflage().getRotationAngle())
+                  .append("\" " + MULParser.ATTR_CAMO_SCALE + "=\"")
+                  .append(tgtEnt.getCamouflage().getScale());
+        }
+
+        if (!tgtEnt.getCamouflage().hasDefaultOverlay()) {
+            retVal.append("\" " + MULParser.ATTR_CAMO_OVERLAY_STYLE + "=\"")
+                  .append(tgtEnt.getCamouflage().getOverlayStyle().name())
+                  .append("\" " + MULParser.ATTR_CAMO_OVERLAY_DIRECTION + "=\"")
+                  .append(tgtEnt.getCamouflage().getOverlayDirection().name())
+                  .append("\" " + MULParser.ATTR_CAMO_OVERLAY_COLOR + "=\"")
+                  .append(String.format("%06X", tgtEnt.getCamouflage().getOverlayColor().getRGB() & 0xFFFFFF));
         }
 
         if (tgtEnt.getDeployRound() > 0) {
@@ -583,6 +600,7 @@ public class MHQXMLUtility extends MMXMLUtility {
     public static @Nullable Entity parseSingleEntityMul(final Element element,
           final @Nullable Campaign campaign)
           throws IllegalArgumentException {
+        RemovedEquipmentNames.replaceRemovedEquipmentInEntity(element);
         final List<Entity> entities = new MULParser(element, ((campaign == null) ? null : campaign.getGameOptions()))
                                             .getEntities();
 

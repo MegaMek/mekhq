@@ -38,6 +38,7 @@ import java.io.PrintWriter;
 import jakarta.annotation.Nullable;
 import megamek.common.CriticalSlot;
 import megamek.common.TechAdvancement;
+import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
@@ -154,11 +155,18 @@ public class MissingMekActuator extends MissingPart {
         if (null == unit) {
             return null;
         }
+        final Entity entity = unit.getEntity();
+        if (entity == null) {
+            return null;
+        }
         if (unit.isLocationBreached(location)) {
-            return unit.getEntity().getLocationName(location) + " is breached.";
+            return entity.getLocationName(location) + " is breached.";
         }
         if (unit.isLocationDestroyed(location)) {
-            return unit.getEntity().getLocationName(location) + " is destroyed.";
+            return entity.getLocationName(location) + " is destroyed.";
+        }
+        if (unit.isLocationBlownOff(location)) {
+            return entity.getLocationName(location) + " is blown off.";
         }
         return null;
     }

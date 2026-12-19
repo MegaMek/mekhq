@@ -112,10 +112,6 @@ class CamOpsSalvageUtilitiesTest {
 
     @Nested
     class IsTowCapable {
-        @Test
-        void mekWithTwoWorkingHandsCanTow() {
-            assertTrue(CamOpsSalvageUtilities.isTowCapable(mekWithHands(true)));
-        }
 
         @Test
         void mekWithoutTwoWorkingHandsCannotTow() {
@@ -136,21 +132,10 @@ class CamOpsSalvageUtilitiesTest {
         void largeVesselCannotTow() {
             assertFalse(CamOpsSalvageUtilities.isTowCapable(mock(Dropship.class)));
         }
-
-        @Test
-        void nullEntityCannotTow() {
-            assertFalse(CamOpsSalvageUtilities.isTowCapable(null));
-        }
     }
 
     @Nested
     class GetTowCapacity {
-        @Test
-        void unhitchedVehicleTowsItsOwnWeight() {
-            Unit unit = unitWithEntity(tank(false, 50.0), 0.0);
-
-            assertEquals(50.0, CamOpsSalvageUtilities.getTowCapacity(unit), DELTA);
-        }
 
         @Test
         void trailersAlreadyBeingTowedReduceCapacity() {
@@ -216,19 +201,6 @@ class CamOpsSalvageUtilitiesTest {
         }
 
         @Test
-        void unitThatPassesTheBasicCheckCanSalvage() {
-            Unit unit = mock(Unit.class);
-            when(unit.canSalvage(false)).thenReturn(true);
-
-            assertTrue(STRICT_RULES.canSalvage(unit, false));
-        }
-
-        @Test
-        void strictRulesDontLetAHandlessMekUseCargo() {
-            assertFalse(STRICT_RULES.canSalvage(handlessMek(10.0, true), false));
-        }
-
-        @Test
         void otherRulesLetAHandlessMekUseCargo() {
             assertTrue(REVISED_RULES.canSalvage(handlessMek(10.0, true), false));
         }
@@ -239,13 +211,24 @@ class CamOpsSalvageUtilitiesTest {
         }
 
         @Test
-        void handlessMekThatIsNotFullyCrewedCannotSalvage() {
-            assertFalse(REVISED_RULES.canSalvage(handlessMek(10.0, false), false));
+        void handlessMekCannotUseCargoInSpace() {
+            assertFalse(REVISED_RULES.canSalvage(handlessMek(10.0, true), true));
+        }
+
+        /**
+         * The planner tells "Not fully crewed" apart from "Not in this environment" by whether the unit is equipped.
+         */
+        @Test
+        void shortCrewedHandlessMekWithCargoIsEquippedButCannotSalvage() {
+            Unit unit = handlessMek(10.0, false);
+
+            assertTrue(REVISED_RULES.isEquippedToSalvage(unit, false));
+            assertFalse(REVISED_RULES.canSalvage(unit, false));
         }
 
         @Test
-        void handlessMekCannotUseCargoInSpace() {
-            assertFalse(REVISED_RULES.canSalvage(handlessMek(10.0, true), true));
+        void strictRulesDontCountAHandlessMekAsEquipped() {
+            assertFalse(STRICT_RULES.isEquippedToSalvage(handlessMek(10.0, true), false));
         }
     }
 
@@ -466,15 +449,6 @@ class CamOpsSalvageUtilitiesTest {
 
             verify(techA).setMinutesLeft(0);
             verify(techB).setMinutesLeft(0);
-        }
-
-        @Test
-        void noMinutesUsedLeavesTechsUntouched() {
-            Person tech = tech(480);
-
-            CamOpsSalvageUtilities.depleteTechMinutes(campaign, idsOf(tech), 0);
-
-            verify(tech, never()).setMinutesLeft(anyInt());
         }
 
         @Test

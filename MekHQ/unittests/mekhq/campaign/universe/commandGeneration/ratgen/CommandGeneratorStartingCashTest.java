@@ -42,16 +42,15 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
 import java.util.List;
-import java.util.Set;
-import java.util.UUID;
 
 import megamek.common.equipment.EquipmentType;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.finances.ContractExpenseProjection;
+import mekhq.campaign.finances.Loan;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.financialInstitutions.FinancialInstitutions;
 import mekhq.campaign.parts.enums.PartQuality;
 import mekhq.campaign.personnel.skills.SkillType;
-import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.UnitTestUtilities;
 import mekhq.campaign.universe.commandGeneration.CommandGenerationOptions;
 import org.junit.jupiter.api.BeforeAll;
@@ -60,28 +59,26 @@ import org.mockito.ArgumentCaptor;
 import testUtilities.MHQTestUtilities;
 
 /**
- * Verifies {@link CommandGenerator#processStartingCash}: the generated command is granted free and
- * the campaign is credited working capital equal to the configured percentage of the generated
- * units' total purchase cost, pricing only units created after the pre-build hangar snapshot.
+ * Verifies {@link CommandGenerator#processStartingCash}: the generated command is granted free and the campaign is
+ * credited working capital equal to the configured number of months of the command's running costs, never less than
+ * the minimum starting cash, and optionally doubled by a starting loan for the same amount.
  */
 class CommandGeneratorStartingCashTest {
+
+    /** A known month of running costs, so the cash arithmetic does not depend on the test campaign's expenses. */
+    private static final Money MONTHLY_EXPENSES = Money.of(1_000_000);
 
     @BeforeAll
     static void initializeTypes() {
         EquipmentType.initializeTypes();
         SkillType.initializeTypes();
-        // The starting-loan path names a random financial institution on the Loan it creates.
+        // The starting loan names a random financial institution on the Loan it creates.
         FinancialInstitutions.initializeFinancialInstitutions();
     }
 
-    private static CommandGenerationOptions optionsWithPercent(int percent) {
+    private static CommandGenerationOptions optionsWithMonths(int months) {
         CommandGenerationOptions options = new CommandGenerationOptions();
-        options.setProcessFinances(true);
-        options.setStartingCashPercent(percent);
-        options.setRandomizeStartingCash(false);
-        options.setPayForSetup(false);
-        // These cases assert the percentage arithmetic itself, so the float must not floor it.
-        options.setMinimumStartingFloat(0);
+        options.setStartingCashMonths(months);
         return options;
     }
 
@@ -89,20 +86,14 @@ class CommandGeneratorStartingCashTest {
         return campaign.getPlayerForce().getFinances().getBalance();
     }
 
-    /** The units added since the snapshot, as the rolls' output: every unit in the hangar that is not in it. */
-    private static Set<UUID> rolledSince(Campaign campaign, Set<UUID> preExisting) {
-        Set<UUID> rolled = CommandGenerator.snapshotHangarUnitIds(campaign);
-        rolled.removeAll(preExisting);
-        return rolled;
+    private static List<Loan> loans(Campaign campaign) {
+        return campaign.getPlayerForce().getFinances().getLoans();
     }
 
     /**
      * @param campaign a spied campaign that {@link CommandGenerator#processStartingCash} has run against
      *
      * @return the last report the starting-cash stage posted to the Finances log
-     *
-     * @author Illiani
-     * @since 0.51.01
      */
     private static String lastFinancesReport(Campaign campaign) {
         ArgumentCaptor<String> reportCaptor = ArgumentCaptor.forClass(String.class);
@@ -110,226 +101,127 @@ class CommandGeneratorStartingCashTest {
         return reportCaptor.getValue();
     }
 
-    /**
-     * A dice-rolled starting cash must not be reported as a percentage of unit value (#10475).
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
     @Test
-    void randomizedStartingCash_reportsTheDiceRolledNotAPercentage() {
-        Campaign campaign = spy(MHQTestUtilities.getTestCampaign());
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-
-        CommandGenerationOptions options = optionsWithPercent(10);
-        options.setRandomizeStartingCash(true);
-        options.setRandomStartingCashDiceCount(18);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting),
-              List.of(), CommandGenerator.SpareCosts.zero());
-
-        String report = lastFinancesReport(campaign);
-        assertTrue(report.contains("18d6 million C-bills"), "the report names the dice rolled: " + report);
-        assertFalse(report.contains("%"), "the report does not mention the unused percentage: " + report);
+    void minimumStartingCash_defaultsToTenMillion() {
+        assertEquals(10_000_000L, new CommandGenerationOptions().getMinimumStartingCash());
     }
 
-    /**
-     * The percentage report keeps its apostrophe through MessageFormat.
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
     @Test
-    void percentageStartingCash_reportsThePercentageOfUnitValue() {
+    void creditsConfiguredMonthsOfRunningCosts() {
         Campaign campaign = spy(MHQTestUtilities.getTestCampaign());
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-
-        CommandGenerator.processStartingCash(campaign, optionsWithPercent(10), preExisting,
-              rolledSince(campaign, preExisting), List.of(), CommandGenerator.SpareCosts.zero());
-
-        String report = lastFinancesReport(campaign);
-        assertTrue(report.contains("(10% of its units' value)"), "the report names the percentage: " + report);
-        assertFalse(report.contains("setup costs"), "nothing was deducted, so none is reported: " + report);
-    }
-
-    /**
-     * @author Illiani
-     * @since 0.51.01
-     */
-    @Test
-    void payForSetupWithCoveringBase_reportsTheDeductedCosts() {
-        Campaign campaign = spy(MHQTestUtilities.getTestCampaign());
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        Unit generated = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-
-        CommandGenerationOptions options = optionsWithPercent(200);
-        options.setPayForSetup(true);
-        options.setPayForPersonnel(false);
-        options.setPayForUnits(true);
-        options.setPayForParts(false);
-        options.setPayForArmour(false);
-        options.setPayForAmmunition(false);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting),
-              List.of(), CommandGenerator.SpareCosts.zero());
-
-        String report = lastFinancesReport(campaign);
-        assertTrue(report.contains("200% of its units' value"), "the report names the base: " + report);
-        assertTrue(report.contains("less " + generated.getBuyCost().toAmountAndSymbolString() + " in setup costs"),
-              "the report names the setup costs deducted from the base: " + report);
-    }
-
-    /**
-     * @author Illiani
-     * @since 0.51.01
-     */
-    @Test
-    void baseBelowMinimumFloat_reportsTheMinimumFloat() {
-        Campaign campaign = spy(MHQTestUtilities.getTestCampaign());
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
         campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
         Money balanceBefore = balance(campaign);
 
-        // A 0% base is below the float, so the float is what the command starts with.
-        CommandGenerationOptions options = optionsWithPercent(0);
-        options.setMinimumStartingFloat(1_000_000);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting),
-              List.of(), CommandGenerator.SpareCosts.zero());
+        // Twelve months of a million C-bills is above the minimum, so the months are granted as they are.
+        CommandGenerator.processStartingCash(campaign, optionsWithMonths(12), MONTHLY_EXPENSES);
 
-        assertEquals(Money.of(1_000_000), balance(campaign).minus(balanceBefore),
-              "cash floors at the minimum float");
+        assertEquals(MONTHLY_EXPENSES.multipliedBy(12), balance(campaign).minus(balanceBefore),
+              "starting cash should be twelve months of running costs");
         String report = lastFinancesReport(campaign);
-        assertTrue(report.contains("minimum starting float"), "the report says the float was used: " + report);
-        assertFalse(report.contains("%"), "the report does not claim a percentage was granted: " + report);
+        assertTrue(report.contains("(12 months of running costs at " + MONTHLY_EXPENSES.toAmountAndSymbolString()
+                                         + " a month)"), "the report names the months and the monthly cost: " + report);
     }
 
+    /** The public entry point measures the running costs with the off-contract expense projection. */
     @Test
-    void unitsTheBuildAddsAfterTheRollsAreNotInThePercentageBase() {
+    void projectsTheCampaignsRunningCosts() {
         Campaign campaign = MHQTestUtilities.getTestCampaign();
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        Unit rolled = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-        Set<UUID> rolledUnitIds = rolledSince(campaign, preExisting);
-        // A ship the lift top-up or the cargo stage adds after the rolls.
         campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
+        CommandGenerationOptions options = optionsWithMonths(12);
+        Money months = ContractExpenseProjection.getMonthlyOffContractExpenses(campaign).round()
+                             .multipliedBy(12).round();
+        Money minimum = Money.of(options.getMinimumStartingCash());
+        Money expected = months.isGreaterOrEqualThan(minimum) ? months : minimum;
         Money balanceBefore = balance(campaign);
 
-        CommandGenerator.processStartingCash(campaign, optionsWithPercent(10), preExisting, rolledUnitIds,
-              List.of(), CommandGenerator.SpareCosts.zero());
+        CommandGenerator.processStartingCash(campaign, options);
 
-        Money expected = rolled.getBuyCost().multipliedBy(10).dividedBy(100).round();
         assertEquals(expected, balance(campaign).minus(balanceBefore),
-              "the build credits the percentage of the rolled units the tab previewed, nothing more");
+              "starting cash should be twelve months of the projected running costs, floored at the minimum");
     }
 
     @Test
-    void creditsConfiguredPercentOfGeneratedUnitValue() {
+    void baseBelowMinimum_creditsAndReportsTheMinimum() {
+        Campaign campaign = spy(MHQTestUtilities.getTestCampaign());
+        Money balanceBefore = balance(campaign);
+
+        // Three months of a million C-bills is below the default minimum, so the minimum is what the command gets.
+        CommandGenerator.processStartingCash(campaign, optionsWithMonths(3), MONTHLY_EXPENSES);
+
+        assertEquals(Money.of(10_000_000), balance(campaign).minus(balanceBefore),
+              "cash floors at the minimum starting cash");
+        String report = lastFinancesReport(campaign);
+        assertTrue(report.contains("minimum starting cash"), "the report says the minimum was used: " + report);
+        assertFalse(report.contains("months"), "the report does not claim months were granted: " + report);
+    }
+
+    @Test
+    void customMinimum_isTheFloor() {
         Campaign campaign = MHQTestUtilities.getTestCampaign();
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
+        Money balanceBefore = balance(campaign);
 
-        Unit first = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-        Unit second = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-        Money unitValue = first.getBuyCost().plus(second.getBuyCost());
-        Money balanceBefore = campaign.getPlayerForce().getFinances().getBalance();
+        CommandGenerationOptions options = optionsWithMonths(12);
+        options.setMinimumStartingCash(25_000_000);
+        CommandGenerator.processStartingCash(campaign, options, MONTHLY_EXPENSES);
 
-        CommandGenerator.processStartingCash(campaign, optionsWithPercent(10), preExisting, rolledSince(campaign, preExisting), List.of(),
-              CommandGenerator.SpareCosts.zero());
-
-        Money expected = unitValue.multipliedBy(10).dividedBy(100).round();
-        assertEquals(expected,
-              campaign.getPlayerForce().getFinances().getBalance().minus(balanceBefore),
-              "starting cash should be 10% of the generated units' purchase cost");
+        assertEquals(Money.of(25_000_000), balance(campaign).minus(balanceBefore),
+              "twelve million is below the chosen minimum, so the minimum is credited");
     }
 
     @Test
-    void excludesUnitsPresentBeforeTheSnapshot() {
+    void zeroMinimumAndNoRunningCosts_creditsNothing() {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        Money balanceBefore = balance(campaign);
+
+        CommandGenerationOptions options = optionsWithMonths(12);
+        options.setMinimumStartingCash(0);
+        CommandGenerator.processStartingCash(campaign, options, Money.zero());
+
+        assertEquals(Money.zero(), balance(campaign).minus(balanceBefore), "nothing to grant");
+    }
+
+    @Test
+    void noStartingLoan_byDefault() {
         Campaign campaign = MHQTestUtilities.getTestCampaign();
         campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
+        int loansBefore = loans(campaign).size();
 
-        // Snapshot AFTER the first unit: only the unit added below may be priced.
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        Unit generated = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-        Money balanceBefore = campaign.getPlayerForce().getFinances().getBalance();
+        CommandGenerator.processStartingCash(campaign, optionsWithMonths(12), MONTHLY_EXPENSES);
 
-        CommandGenerator.processStartingCash(campaign, optionsWithPercent(10), preExisting, rolledSince(campaign, preExisting), List.of(),
-              CommandGenerator.SpareCosts.zero());
-
-        Money expected = generated.getBuyCost().multipliedBy(10).dividedBy(100).round();
-        assertEquals(expected,
-              campaign.getPlayerForce().getFinances().getBalance().minus(balanceBefore),
-              "pre-existing units must not be priced into the starting cash");
+        assertEquals(loansBefore, loans(campaign).size(), "the command is granted free unless a loan is asked for");
     }
 
     @Test
-    void payForUnits_debitsUnitCostAndTakesLoanForTheShortfall() {
+    void startingLoan_doublesTheStartingCash_withTheExtraHalfBorrowed() {
         Campaign campaign = MHQTestUtilities.getTestCampaign();
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        Unit generated = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
         Money balanceBefore = balance(campaign);
-        int loansBefore = campaign.getPlayerForce().getFinances().getLoans().size();
+        int loansBefore = loans(campaign).size();
 
-        // 10% base minus 100% unit cost cannot cover the debit: cash floors at the minimum float
-        // (zero) and the shortfall becomes a starting loan.
-        CommandGenerationOptions options = optionsWithPercent(10);
-        options.setPayForSetup(true);
-        options.setPayForPersonnel(false);
-        options.setPayForUnits(true);
-        options.setPayForParts(false);
-        options.setPayForArmour(false);
-        options.setPayForAmmunition(false);
+        CommandGenerationOptions options = optionsWithMonths(12);
         options.setStartingLoan(true);
-        options.setMinimumStartingFloat(0);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting), List.of(),
-              CommandGenerator.SpareCosts.zero());
+        CommandGenerator.processStartingCash(campaign, options, MONTHLY_EXPENSES);
 
-        assertEquals(Money.zero(), balance(campaign).minus(balanceBefore),
-              "cash floors at the minimum float when costs exceed the base");
-        assertEquals(loansBefore + 1, campaign.getPlayerForce().getFinances().getLoans().size(),
-              "the shortfall is taken as a starting loan");
-        Money base = generated.getBuyCost().multipliedBy(10).dividedBy(100).round();
-        Money expectedLoan = generated.getBuyCost().minus(base).round();
-        assertEquals(expectedLoan,
-              campaign.getPlayerForce().getFinances().getLoans().get(loansBefore).getPrincipal(),
-              "loan principal covers costs minus the pre-loan cash");
+        Money startingCash = MONTHLY_EXPENSES.multipliedBy(12);
+        assertEquals(startingCash.multipliedBy(2), balance(campaign).minus(balanceBefore),
+              "the starting cash is doubled");
+        assertEquals(loansBefore + 1, loans(campaign).size(), "the extra half is a loan");
+        assertEquals(startingCash, loans(campaign).get(loansBefore).getPrincipal(),
+              "the loan is for the same amount as the starting cash");
     }
 
     @Test
-    void payForSetupWithCoveringBase_deductsCostsFromCash() {
+    void startingLoan_doublesTheMinimumWhenTheMinimumApplies() {
         Campaign campaign = MHQTestUtilities.getTestCampaign();
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        Unit generated = campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
         Money balanceBefore = balance(campaign);
+        int loansBefore = loans(campaign).size();
 
-        // 200% base covers the 100% unit debit, leaving 100% of unit value as cash.
-        CommandGenerationOptions options = optionsWithPercent(200);
-        options.setPayForSetup(true);
-        options.setPayForPersonnel(false);
-        options.setPayForUnits(true);
-        options.setPayForParts(false);
-        options.setPayForArmour(false);
-        options.setPayForAmmunition(false);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting), List.of(),
-              CommandGenerator.SpareCosts.zero());
+        CommandGenerationOptions options = optionsWithMonths(3);
+        options.setStartingLoan(true);
+        CommandGenerator.processStartingCash(campaign, options, MONTHLY_EXPENSES);
 
-        Money base = generated.getBuyCost().multipliedBy(200).dividedBy(100).round();
-        Money expected = base.minus(generated.getBuyCost()).round();
-        assertEquals(expected, balance(campaign).minus(balanceBefore),
-              "setup costs are deducted from the covering base");
-    }
-
-    @Test
-    void processFinancesOff_creditsNothing() {
-        Campaign campaign = MHQTestUtilities.getTestCampaign();
-        Set<UUID> preExisting = CommandGenerator.snapshotHangarUnitIds(campaign);
-        campaign.addNewUnit(UnitTestUtilities.getLocustLCT1V(), false, 0, PartQuality.QUALITY_D);
-        Money balanceBefore = campaign.getPlayerForce().getFinances().getBalance();
-
-        CommandGenerationOptions options = optionsWithPercent(10);
-        options.setProcessFinances(false);
-        CommandGenerator.processStartingCash(campaign, options, preExisting, rolledSince(campaign, preExisting), List.of(),
-              CommandGenerator.SpareCosts.zero());
-
-        assertEquals(Money.zero(),
-              campaign.getPlayerForce().getFinances().getBalance().minus(balanceBefore),
-              "no starting cash when Process Finances is off");
+        assertEquals(Money.of(20_000_000), balance(campaign).minus(balanceBefore),
+              "the ten million minimum is doubled to twenty");
+        assertEquals(Money.of(10_000_000), loans(campaign).get(loansBefore).getPrincipal(),
+              "ten million of it is borrowed");
     }
 }

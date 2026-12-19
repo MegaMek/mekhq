@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2018-2025 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2018-2026 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MekHQ.
  *
@@ -39,6 +39,8 @@ public class PartInventory {
     private int supply;
     private int transit;
     private int ordered;
+    private boolean hasArrivals;
+    private int daysToFirstArrival;
     private String countModifier = "";
 
     /**
@@ -93,6 +95,35 @@ public class PartInventory {
      */
     public String transitAsString() {
         return this.transit + this.countModifier;
+    }
+
+    /**
+     * Notes when one lot of the parts in transit arrives, so the soonest arrival is known.
+     *
+     * @param daysToArrival the days until that lot arrives
+     */
+    public void recordArrival(int daysToArrival) {
+        if (!hasArrivals) {
+            daysToFirstArrival = daysToArrival;
+            hasArrivals = true;
+            return;
+        }
+        daysToFirstArrival = Math.min(daysToFirstArrival, daysToArrival);
+    }
+
+    /**
+     * @return {@code true} if the arrival day of at least one lot in transit is known. Spares travelling from another
+     *       place have no delivery countdown, so a count in transit can have no known arrival.
+     */
+    public boolean hasArrivals() {
+        return hasArrivals;
+    }
+
+    /**
+     * @return the days until the first parts in transit arrive, or {@code 0} when no arrival is known
+     */
+    public int getDaysToFirstArrival() {
+        return daysToFirstArrival;
     }
 
     /**

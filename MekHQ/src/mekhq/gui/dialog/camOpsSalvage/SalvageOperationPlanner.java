@@ -37,6 +37,7 @@ import static mekhq.gui.baseComponents.hud.HudStyle.*;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getText;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
+import static mekhq.utilities.MHQInternationalization.isResourceKeyValid;
 
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
@@ -54,10 +55,13 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Consumer;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -86,6 +90,7 @@ import mekhq.campaign.mission.scenarios.salvage.SalvageTechFilter.HiddenReason;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 import mekhq.campaign.unit.Unit;
+import mekhq.campaign.utilities.glossary.GlossaryEntry;
 import mekhq.campaign.work.TechJobs;
 import mekhq.gui.baseComponents.hud.Hud;
 import mekhq.gui.baseComponents.hud.HudButton;
@@ -93,9 +98,16 @@ import mekhq.gui.baseComponents.hud.HudCard;
 import mekhq.gui.baseComponents.hud.HudCard.Tag;
 import mekhq.gui.baseComponents.hud.HudCheckBox;
 import mekhq.gui.baseComponents.hud.HudChip;
+import mekhq.gui.baseComponents.hud.HudGuideDrawer;
+import mekhq.gui.baseComponents.hud.HudGuideDrawer.ExampleLine;
+import mekhq.gui.baseComponents.hud.HudGuideDrawer.Guide;
+import mekhq.gui.baseComponents.hud.HudGuideDrawer.Step;
+import mekhq.gui.baseComponents.hud.HudGuideDrawer.Term;
 import mekhq.gui.baseComponents.hud.HudModeSelector;
 import mekhq.gui.baseComponents.hud.HudStatTile;
+import mekhq.gui.baseComponents.hud.HudStatTile.MeterMark;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogSimple;
+import mekhq.gui.dialog.glossary.GlossaryConsole;
 import mekhq.gui.utilities.PersonnelStateColors;
 import mekhq.gui.utilities.PersonnelStateColors.ColorReason;
 
@@ -112,6 +124,9 @@ import mekhq.gui.utilities.PersonnelStateColors.ColorReason;
  * already assigned to units, or show only one experience level, with a count of what each filter hides. Techs the
  * player has selected are always shown. Filter choices are remembered between scenarios.</p>
  *
+ * <p>Each page has a guide that slides over the planner, opened by the guide button or by itself the first time the
+ * player reaches the page, as the Oracle Console's guides do.</p>
+ *
  * @author Illiani
  * @since 0.51.01
  */
@@ -122,6 +137,12 @@ public class SalvageOperationPlanner extends JDialog {
     private static final Dimension DEFAULT_SIZE = scaleForGUI(1100, 740);
     /** The tech-time meter reads full at twice the low-time warning, or the crew's total if that is larger. */
     private static final int TECH_TIME_METER_SCALE = SalvageOperationDraft.LOW_TECH_MINUTES * 2;
+    /**
+     * With risky salvage on, the meter also marks the careful-salvage minimum, so it reads full one low-time warning
+     * past that mark, or at the crew's total if that is larger.
+     */
+    private static final int CAREFUL_TECH_TIME_METER_SCALE =
+          SalvageOperationDraft.CAREFUL_LOW_TECH_MINUTES + SalvageOperationDraft.LOW_TECH_MINUTES;
 
     private final transient Campaign campaign;
     // The jobs each tech is in the middle of, taken when the planner opens
@@ -150,6 +171,8 @@ public class SalvageOperationPlanner extends JDialog {
     private final JList<Object> teamList = new JList<>(teamModel);
     /** The team shown in the dossier, or {@code null} while none is focused. */
     private transient TeamOption focusedTeam;
+    /** The teams picked on the board, in board order, which Stage and Space act on together. */
+    private transient List<TeamOption> pickedTeams = List.of();
     private final JPanel teamDossier = Hud.transparentPanel(null);
     private final JLabel teamDossierEmpty = Hud.notice(text("teamDossier.empty"));
     private final JLabel teamTitle = dossierTitleLabel();
@@ -180,6 +203,8 @@ public class SalvageOperationPlanner extends JDialog {
     private final HudChip showAllChip = new HudChip(text("showAll"), this::clearTechFilters);
     /** The tech shown in the dossier, or {@code null} while none is focused. */
     private transient SalvageTechCandidate focusedTech;
+    /** The techs picked on the board, in board order, which Select and Space act on together. */
+    private transient List<SalvageTechCandidate> pickedTechs = List.of();
     private final JPanel techDossier = Hud.transparentPanel(null);
     private final JLabel techDossierEmpty = Hud.notice(text("techDossier.empty"));
     private final JLabel techTitle = dossierTitleLabel();
@@ -194,23 +219,36 @@ public class SalvageOperationPlanner extends JDialog {
     private final JList<SalvageTechCandidate> crewList = new JList<>(crewModel);
     private final JLabel crewEmpty = Hud.hint(text("crew.empty"));
 
+    // Guide
+    private final HudButton guideButton = new HudButton("", false, true);
+    private final HudCheckBox autoOpenGuides = new HudCheckBox(text("guide.autoOpen"));
+    private final HudGuideDrawer guideDrawer;
+
     // Buttons
     private final HudButton backNextButton = new HudButton("", false);
     private final HudButton commitButton = new HudButton(upper(text("button.commit")), true);
     private final JLabel footer = new JLabel();
 
     /** The planner's pages. */
-    private enum Page {
+    enum Page {
         TEAMS, TECHS;
 
         private String label() {
             return text("page." + name());
         }
+
+        /** @return the key the page's guide is stored and read under, such as {@code "teams"} */
+        String guideKey() {
+            return name().toLowerCase(Locale.ROOT);
+        }
     }
 
-    /** The orders the tech board can be sorted in. */
+    /**
+     * The orders the tech board can be sorted in. Every order sorts both ways, so, for example, green techs or the
+     * techs with the least time left can be brought to the top.
+     */
     private enum TechSort {
-        MINUTES, SKILL, NAME;
+        MINUTES, MINUTES_ASCENDING, SKILL, SKILL_ASCENDING, NAME, NAME_DESCENDING;
 
         @Override
         public String toString() {
@@ -266,6 +304,12 @@ public class SalvageOperationPlanner extends JDialog {
                                                text("techTile.injuries") :
                                                text("techTile.hits"), "");
 
+        autoOpenGuides.setSelected(SalvagePlannerGuidePreferences.getInstance().isGuideAutoOpen());
+        autoOpenGuides.addActionListener(event -> SalvagePlannerGuidePreferences.getInstance()
+                                                        .setGuideAutoOpen(autoOpenGuides.isSelected()));
+        guideDrawer = new HudGuideDrawer(List.of(text("guide.tab.steps"), text("guide.tab.example"),
+              text("guide.tab.terms")), autoOpenGuides, text("guide.close"), this::closeGuide);
+
         buildWindow();
         showPage(Page.TEAMS);
         setVisible(true);
@@ -291,6 +335,11 @@ public class SalvageOperationPlanner extends JDialog {
             public void windowClosing(WindowEvent event) {
                 dispose(); // Closing the window cancels the plan
             }
+
+            @Override
+            public void windowOpened(WindowEvent event) {
+                maybeOpenGuide();
+            }
         });
         getContentPane().setBackground(GROUND);
         setLayout(new BorderLayout());
@@ -311,6 +360,9 @@ public class SalvageOperationPlanner extends JDialog {
         add(pageHolder, BorderLayout.CENTER);
 
         add(buildButtons(), BorderLayout.SOUTH);
+
+        // The guide drawer and its scrim float over the pages; Escape closes the guide.
+        guideDrawer.install(getRootPane());
 
         setSize(DEFAULT_SIZE);
         setPreferredSize(DEFAULT_SIZE);
@@ -339,6 +391,9 @@ public class SalvageOperationPlanner extends JDialog {
 
         JPanel selectorRow = Hud.transparentPanel(new BorderLayout());
         selectorRow.add(pageSelector, BorderLayout.WEST);
+        guideButton.setToolTipText(text("guide.button.toolTipText"));
+        guideButton.addActionListener(event -> openGuide());
+        selectorRow.add(guideButton, BorderLayout.EAST);
         commandBar.add(leftAligned(selectorRow));
         commandBar.add(Box.createVerticalStrut(scaleForGUI(8)));
 
@@ -378,12 +433,11 @@ public class SalvageOperationPlanner extends JDialog {
         onSearchChange(teamSearch, this::refreshAll);
 
         teamList.setCellRenderer(new TeamBoardRenderer());
-        configureBoardList(teamList, value -> {
-            if (value instanceof TeamOption option) {
-                focusedTeam = option;
-                refreshAll();
-            }
-        }, this::toggleFocusedTeam);
+        configureBoardList(teamList, (cards, focus) -> {
+            pickedTeams = cardsOf(cards, TeamOption.class);
+            focusedTeam = (TeamOption) focus;
+            refreshAll();
+        }, this::togglePickedTeams);
         board.add(scroll(teamList), BorderLayout.CENTER);
 
         // Inspector
@@ -401,7 +455,7 @@ public class SalvageOperationPlanner extends JDialog {
         unitScroll.setPreferredSize(new Dimension(scaleForGUI(360), scaleForGUI(150)));
         teamDossier.add(leftAligned(unitScroll));
         teamDossier.add(Box.createVerticalStrut(scaleForGUI(8)));
-        stageButton.addActionListener(event -> toggleFocusedTeam());
+        stageButton.addActionListener(event -> togglePickedTeams());
         teamDossier.add(leftAligned(westAligned(stageButton)));
 
         JPanel dossierHolder = Hud.transparentPanel(new BorderLayout());
@@ -486,12 +540,11 @@ public class SalvageOperationPlanner extends JDialog {
         onSearchChange(techSearch, this::refreshAll);
 
         techList.setCellRenderer(new TechBoardRenderer());
-        configureBoardList(techList, value -> {
-            if (value instanceof SalvageTechCandidate candidate) {
-                focusedTech = candidate;
-                refreshAll();
-            }
-        }, this::toggleFocusedTech);
+        configureBoardList(techList, (cards, focus) -> {
+            pickedTechs = cardsOf(cards, SalvageTechCandidate.class);
+            focusedTech = (SalvageTechCandidate) focus;
+            refreshAll();
+        }, this::togglePickedTechs);
 
         JPanel listHolder = Hud.transparentPanel(new BorderLayout(0, scaleForGUI(6)));
         listHolder.add(scroll(techList), BorderLayout.CENTER);
@@ -526,7 +579,7 @@ public class SalvageOperationPlanner extends JDialog {
               scaleForGUI(8))));
         techDossier.add(leftAligned(westAligned(techStatus)));
         techDossier.add(Box.createVerticalStrut(scaleForGUI(8)));
-        selectButton.addActionListener(event -> toggleFocusedTech());
+        selectButton.addActionListener(event -> togglePickedTechs());
         techDossier.add(leftAligned(westAligned(selectButton)));
 
         JPanel dossierHolder = Hud.transparentPanel(new BorderLayout());
@@ -677,24 +730,28 @@ public class SalvageOperationPlanner extends JDialog {
     }
 
     /**
-     * Sets up a board: single selection, focusing the selected card, and toggling it on double-click or Space/Enter.
+     * Sets up a board: several cards can be picked at once with Ctrl-click (Cmd-click on a Mac), Shift-click or Ctrl+A;
+     * the card last clicked is focused in the dossier; double-click or Space/Enter toggles every card picked.
      *
-     * <p>Section headers can't be selected: selecting one moves the selection on to the nearest card in the direction
-     * the player was moving, so the focused card is always the one highlighted.</p>
+     * <p>A section header picked on its own moves the selection on to the nearest card in the direction the player
+     * was moving, so the focused card is always one of those highlighted. Headers caught in a wider pick are
+     * ignored.</p>
+     *
+     * @param onSelect called with the cards picked, in board order, and the one to focus, or {@code null} for none
+     * @param onToggle called to toggle the cards picked
      */
-    private void configureBoardList(JList<Object> list, Consumer<Object> onFocus, Runnable onToggle) {
-        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+    private void configureBoardList(JList<Object> list, BiConsumer<List<Object>, Object> onSelect,
+          Runnable onToggle) {
+        list.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         list.setBackground(SURFACE_DEEP);
         int[] lastCardIndex = { -1 };
         list.addListSelectionListener(event -> {
             if (isRefreshing || event.getValueIsAdjusting()) {
                 return;
             }
-            int selectedIndex = list.getSelectedIndex();
-            if (selectedIndex < 0) {
-                return;
-            }
-            if (list.getSelectedValue() instanceof SectionHeader) {
+            int[] selectedIndices = list.getSelectedIndices();
+            if ((selectedIndices.length == 1) && (list.getSelectedValue() instanceof SectionHeader)) {
+                int selectedIndex = selectedIndices[0];
                 int step = (selectedIndex < lastCardIndex[0]) ? -1 : 1;
                 int cardIndex = findCardIndex(list, selectedIndex, step);
                 if (cardIndex < 0) {
@@ -708,8 +765,21 @@ public class SalvageOperationPlanner extends JDialog {
                 }
                 return;
             }
-            lastCardIndex[0] = selectedIndex;
-            onFocus.accept(list.getSelectedValue());
+            List<Object> cards = new ArrayList<>();
+            for (Object value : list.getSelectedValuesList()) {
+                if (!(value instanceof SectionHeader)) {
+                    cards.add(value);
+                }
+            }
+            // The card last clicked, or reached with the keyboard, is the one the dossier shows
+            int leadIndex = list.getLeadSelectionIndex();
+            Object focus = cards.isEmpty() ? null : cards.get(0);
+            if ((leadIndex >= 0) && list.isSelectedIndex(leadIndex)
+                      && !(list.getModel().getElementAt(leadIndex) instanceof SectionHeader)) {
+                focus = list.getModel().getElementAt(leadIndex);
+                lastCardIndex[0] = leadIndex;
+            }
+            onSelect.accept(cards, focus);
         });
         list.addMouseListener(new MouseAdapter() {
             @Override
@@ -731,9 +801,86 @@ public class SalvageOperationPlanner extends JDialog {
         });
     }
 
+    /** @return {@code true} if any card, rather than only section headers, is picked on the board */
     private static boolean isCardSelected(JList<Object> list) {
-        Object selectedValue = list.getSelectedValue();
-        return (selectedValue != null) && !(selectedValue instanceof SectionHeader);
+        for (Object value : list.getSelectedValuesList()) {
+            if (!(value instanceof SectionHeader)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @return the cards of one type among those picked, in board order */
+    private static <T> List<T> cardsOf(List<Object> cards, Class<T> type) {
+        List<T> typed = new ArrayList<>();
+        for (Object card : cards) {
+            if (type.isInstance(card)) {
+                typed.add(type.cast(card));
+            }
+        }
+        return typed;
+    }
+
+    /**
+     * Picks again, after a board is rebuilt, the cards that were picked. The board holds new copies of them, so they
+     * are matched by key. The focused card is picked last, so it is the lead the keyboard and a Shift-click work from,
+     * and scrolled into view.
+     *
+     * @param list    the board
+     * @param type    the type of card on it
+     * @param picked  the cards picked before the rebuild
+     * @param focused the card focused before the rebuild, or {@code null} for none
+     * @param keyOf   what tells a card apart from the others, whichever copy of it this is
+     *
+     * @return the board's copies of the cards picked again, in board order
+     */
+    private static <T> List<T> repick(JList<Object> list, Class<T> type, List<T> picked, @Nullable T focused,
+          Function<T, ?> keyOf) {
+        Set<Object> pickedKeys = new HashSet<>();
+        for (T card : picked) {
+            pickedKeys.add(keyOf.apply(card));
+        }
+        Object focusedKey = (focused == null) ? null : keyOf.apply(focused);
+        List<T> repicked = new ArrayList<>();
+        List<Integer> indices = new ArrayList<>();
+        int focusedIndex = -1;
+        ListModel<Object> model = list.getModel();
+        for (int index = 0; index < model.getSize(); index++) {
+            Object value = model.getElementAt(index);
+            if (!type.isInstance(value)) {
+                continue;
+            }
+            T card = type.cast(value);
+            Object key = keyOf.apply(card);
+            if (pickedKeys.contains(key) || key.equals(focusedKey)) {
+                indices.add(index);
+                repicked.add(card);
+            }
+            if (key.equals(focusedKey)) {
+                focusedIndex = index;
+            }
+        }
+        list.setSelectedIndices(indices.stream().mapToInt(Integer::intValue).toArray());
+        if (focusedIndex >= 0) {
+            list.addSelectionInterval(focusedIndex, focusedIndex);
+            list.ensureIndexIsVisible(focusedIndex);
+        }
+        return repicked;
+    }
+
+    /** @return the board's copy of the focused card, or the focused card itself if the filters hide it */
+    private static <T> @Nullable T refocus(List<T> repicked, @Nullable T focused, Function<T, ?> keyOf) {
+        if (focused == null) {
+            return null;
+        }
+        Object focusedKey = keyOf.apply(focused);
+        for (T card : repicked) {
+            if (keyOf.apply(card).equals(focusedKey)) {
+                return card;
+            }
+        }
+        return focused;
     }
 
     /** Finds the nearest card from an index onward in one direction, or -1 if there is none. */
@@ -769,11 +916,17 @@ public class SalvageOperationPlanner extends JDialog {
 
     // region Refresh
 
+    /**
+     * Switches to a page, opening its guide if the player has not seen it yet.
+     */
     private void showPage(Page newPage) {
+        closeGuide();
         page = newPage;
         pageSelector.setSelected(newPage);
         pages.show(pageHolder, newPage.name());
+        guideButton.setText("?  " + upper(guideText(newPage, "button")));
         refreshAll();
+        maybeOpenGuide();
     }
 
     private void refreshAll() {
@@ -823,9 +976,20 @@ public class SalvageOperationPlanner extends JDialog {
         techTimeTile.setSub(isLow ?
                                   formatted("tile.techTime.low.sub", techs, SalvageOperationDraft.LOW_TECH_MINUTES) :
                                   formatted("tile.techTime.sub", techs));
-        int scale = Math.max(TECH_TIME_METER_SCALE, minutes);
-        techTimeTile.setMeter((double) minutes / scale, color,
-              (double) SalvageOperationDraft.LOW_TECH_MINUTES / scale);
+        boolean isCarefulSalvageOffered = campaign.getCampaignOptions().get(CampaignOption.IS_USE_RISKY_SALVAGE);
+        int scale = Math.max(isCarefulSalvageOffered ? CAREFUL_TECH_TIME_METER_SCALE : TECH_TIME_METER_SCALE, minutes);
+        List<MeterMark> marks = new ArrayList<>();
+        marks.add(new MeterMark((double) SalvageOperationDraft.LOW_TECH_MINUTES / scale, ACCENT_BRIGHT));
+        if (isCarefulSalvageOffered) {
+            marks.add(new MeterMark((double) SalvageOperationDraft.CAREFUL_LOW_TECH_MINUTES / scale, AMBER));
+        }
+        techTimeTile.setMeterWithMarks((double) minutes / scale, color, marks);
+        techTimeTile.setToolTipText(isCarefulSalvageOffered ?
+                                          formatted("tile.techTime.marks.tooltip",
+                                                SalvageOperationDraft.LOW_TECH_MINUTES,
+                                                SalvageOperationDraft.CAREFUL_LOW_TECH_MINUTES) :
+                                          formatted("tile.techTime.mark.tooltip",
+                                                SalvageOperationDraft.LOW_TECH_MINUTES));
     }
 
     private String instructionsText() {
@@ -863,9 +1027,8 @@ public class SalvageOperationPlanner extends JDialog {
         addTeamSection(shown, false, text("section.combatTeams"));
         teamCount.setText(formatted("count.teams", shown.size(), options.size()));
 
-        if (focusedTeam != null) {
-            teamList.setSelectedValue(focusedTeam, true);
-        }
+        pickedTeams = repick(teamList, TeamOption.class, pickedTeams, focusedTeam, SalvageOperationPlanner::teamKey);
+        focusedTeam = refocus(pickedTeams, focusedTeam, SalvageOperationPlanner::teamKey);
 
         stagedModel.clear();
         for (TeamOption option : draft.getStagedTeams()) {
@@ -936,9 +1099,15 @@ public class SalvageOperationPlanner extends JDialog {
                                                  salvageAbility(rules, unit) });
         }
 
-        boolean isStaged = draft.isStaged(option);
-        stageButton.setText(upper(isStaged ? text("unstage") : text("stage")));
-        stageButton.setArmed(isStaged || option.availability().isStageable());
+        List<TeamOption> options = teamsToToggle();
+        boolean isUnstaging = options.stream().allMatch(draft::isStaged);
+        if (options.size() > 1) {
+            stageButton.setText(upper(formatted(isUnstaging ? "unstage.many" : "stage.many", options.size())));
+        } else {
+            stageButton.setText(upper(isUnstaging ? text("unstage") : text("stage")));
+        }
+        stageButton.setArmed(isUnstaging || options.stream().anyMatch(team -> !draft.isStaged(team)
+                                                                               && team.availability().isStageable()));
     }
 
     private String salvageAbility(AbstractSalvage rules, Unit unit) {
@@ -946,7 +1115,10 @@ public class SalvageOperationPlanner extends JDialog {
             return text("unit.canSalvage");
         }
         if (!rules.canSalvage(unit, draft.isInSpace())) {
-            return text("unit.cannotSalvage");
+            // Equipped for this environment but still unable to salvage means the crew is the problem
+            return rules.isEquippedToSalvage(unit, draft.isInSpace()) ?
+                         text("unit.notFullyCrewed") :
+                         text("unit.cannotSalvage");
         }
         if (unit.isSalvage() || !unit.isRepairable()) {
             return text("unit.unrepairable");
@@ -1002,9 +1174,9 @@ public class SalvageOperationPlanner extends JDialog {
             showAllChip.setVisible(true);
         }
 
-        if (focusedTech != null) {
-            techList.setSelectedValue(focusedTech, true);
-        }
+        pickedTechs = repick(techList, SalvageTechCandidate.class, pickedTechs, focusedTech,
+              SalvageOperationPlanner::techKey);
+        focusedTech = refocus(pickedTechs, focusedTech, SalvageOperationPlanner::techKey);
 
         crewModel.clear();
         for (SalvageTechCandidate candidate : draft.getSelectedTechs()) {
@@ -1019,8 +1191,17 @@ public class SalvageOperationPlanner extends JDialog {
         if (sort == TechSort.SKILL) {
             return Comparator.comparing(SalvageTechCandidate::skillLevel).reversed().thenComparing(byName);
         }
+        if (sort == TechSort.SKILL_ASCENDING) {
+            return Comparator.comparing(SalvageTechCandidate::skillLevel).thenComparing(byName);
+        }
         if (sort == TechSort.NAME) {
             return byName;
+        }
+        if (sort == TechSort.NAME_DESCENDING) {
+            return byName.reversed();
+        }
+        if (sort == TechSort.MINUTES_ASCENDING) {
+            return Comparator.comparingInt(SalvageTechCandidate::minutesLeft).thenComparing(byName);
         }
         return Comparator.comparingInt(SalvageTechCandidate::minutesLeft).reversed().thenComparing(byName);
     }
@@ -1068,8 +1249,13 @@ public class SalvageOperationPlanner extends JDialog {
                                  "<html>" + PersonnelStateColors.getColorReasonsText(colorReasons) + "</html>");
         techStatus.setForeground(statusColor(colorReasons));
 
-        boolean isSelected = draft.isTechSelected(tech.getId());
-        selectButton.setText(upper(isSelected ? text("deselect") : text("select")));
+        List<SalvageTechCandidate> candidates = techsToToggle();
+        boolean isLeaving = candidates.stream().allMatch(picked -> draft.isTechSelected(picked.tech().getId()));
+        if (candidates.size() > 1) {
+            selectButton.setText(upper(formatted(isLeaving ? "deselect.many" : "select.many", candidates.size())));
+        } else {
+            selectButton.setText(upper(isLeaving ? text("deselect") : text("select")));
+        }
     }
 
     private void refreshButtons() {
@@ -1106,26 +1292,61 @@ public class SalvageOperationPlanner extends JDialog {
 
     // region Actions
 
-    private void toggleFocusedTeam() {
-        TeamOption option = focusedTeam;
-        if (option == null) {
+    /** @return the teams picked on the board, or the focused team alone if none are */
+    private List<TeamOption> teamsToToggle() {
+        if (!pickedTeams.isEmpty()) {
+            return pickedTeams;
+        }
+        return (focusedTeam == null) ? List.of() : List.of(focusedTeam);
+    }
+
+    /** @return the techs picked on the board, or the focused tech alone if none are */
+    private List<SalvageTechCandidate> techsToToggle() {
+        if (!pickedTechs.isEmpty()) {
+            return pickedTechs;
+        }
+        return (focusedTech == null) ? List.of() : List.of(focusedTech);
+    }
+
+    /**
+     * Stages every team picked, or if every one of them is staged already, unstages them all. Teams that can't join
+     * the operation are passed over.
+     */
+    private void togglePickedTeams() {
+        List<TeamOption> options = teamsToToggle();
+        if (options.isEmpty()) {
             return;
         }
-        if (draft.isStaged(option)) {
-            draft.unstage(option);
-        } else {
-            draft.stage(option);
+        boolean isUnstaging = options.stream().allMatch(draft::isStaged);
+        for (TeamOption option : options) {
+            if (isUnstaging) {
+                draft.unstage(option);
+            } else {
+                draft.stage(option);
+            }
         }
         refreshAll();
     }
 
-    private void toggleFocusedTech() {
-        SalvageTechCandidate candidate = focusedTech;
-        if (candidate == null) {
+    /** Adds every tech picked to the crew, or if every one of them is in it already, leaves them all behind. */
+    private void togglePickedTechs() {
+        List<SalvageTechCandidate> candidates = techsToToggle();
+        if (candidates.isEmpty()) {
             return;
         }
-        draft.setTechSelected(candidate.tech().getId(), !draft.isTechSelected(candidate.tech().getId()));
+        boolean isLeaving = candidates.stream().allMatch(candidate -> draft.isTechSelected(candidate.tech().getId()));
+        for (SalvageTechCandidate candidate : candidates) {
+            draft.setTechSelected(candidate.tech().getId(), !isLeaving);
+        }
         refreshAll();
+    }
+
+    private static Object teamKey(TeamOption option) {
+        return option.formation().getId();
+    }
+
+    private static Object techKey(SalvageTechCandidate candidate) {
+        return candidate.tech().getId();
     }
 
     private void clearTechFilters() {
@@ -1180,6 +1401,69 @@ public class SalvageOperationPlanner extends JDialog {
     }
 
     // endregion Actions
+
+    // region Guides
+
+    /** Opens the page's guide by itself the first time the player sees the page, unless they turned that off. */
+    private void maybeOpenGuide() {
+        SalvagePlannerGuidePreferences preferences = SalvagePlannerGuidePreferences.getInstance();
+        if (isShowing() && preferences.isGuideAutoOpen() && !preferences.isGuideSeen(page)) {
+            openGuide();
+        }
+    }
+
+    /** Opens the guide for the page on screen, marking it seen so it does not open by itself again. */
+    private void openGuide() {
+        SalvagePlannerGuidePreferences.getInstance().setGuideSeen(page, true);
+        guideDrawer.open(buildGuide(page));
+    }
+
+    private void closeGuide() {
+        guideDrawer.close();
+    }
+
+    /**
+     * Builds a page's guide from the resource bundle. The steps, example lines and terms are numbered keys
+     * ({@code SalvageOperationPlanner.guide.teams.step.1.title}, {@code .step.2.title}, ...), read until the next
+     * number is missing, so text can be added or reworded without code changes.
+     *
+     * @param guidePage the page
+     *
+     * @return the page's guide
+     */
+    private Guide buildGuide(Page guidePage) {
+        List<Step> steps = new ArrayList<>();
+        for (int number = 1; isResourceKeyValid(guideText(guidePage, "step." + number + ".title")); number++) {
+            steps.add(new Step(guideText(guidePage, "step." + number + ".title"),
+                  guideText(guidePage, "step." + number + ".text")));
+        }
+        List<ExampleLine> example = new ArrayList<>();
+        for (int number = 1; isResourceKeyValid(guideText(guidePage, "example." + number + ".who")); number++) {
+            example.add(new ExampleLine(guideText(guidePage, "example." + number + ".who"),
+                  guideText(guidePage, "example." + number + ".text")));
+        }
+        List<Term> terms = new ArrayList<>();
+        for (int number = 1; isResourceKeyValid(guideText(guidePage, "term." + number + ".name")); number++) {
+            terms.add(new Term(guideText(guidePage, "term." + number + ".name"),
+                  guideText(guidePage, "term." + number + ".text")));
+        }
+
+        JPanel glossary = Hud.transparentPanel(null);
+        glossary.setLayout(new BoxLayout(glossary, BoxLayout.Y_AXIS));
+        glossary.add(leftAligned(Hud.eyebrow(text("guide.glossary"))));
+        glossary.add(Box.createVerticalStrut(scaleForGUI(4)));
+        glossary.add(leftAligned(Hud.link(GlossaryEntry.FORCE_TYPE_SALVAGE.getTitle(),
+              () -> GlossaryConsole.showEntry(this, GlossaryEntry.FORCE_TYPE_SALVAGE))));
+
+        return new Guide(formatted("guide.eyebrow", guidePage.label()), guideText(guidePage, "title"), steps, null,
+              text("guide.exampleIntro"), example, terms, glossary);
+    }
+
+    private static String guideText(Page guidePage, String key) {
+        return text("guide." + guidePage.guideKey() + "." + key);
+    }
+
+    // endregion Guides
 
     // region Presentation helpers
 

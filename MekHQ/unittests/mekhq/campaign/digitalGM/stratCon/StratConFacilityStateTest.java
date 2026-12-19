@@ -406,13 +406,13 @@ class StratConFacilityStateTest {
         }
 
         @Test
-        void holdingAnAlliedFacilityOnlyCostsItsGarrison() {
+        void winningAtAnAlliedFacilityCostsItNothing() {
             StratConFacility facility = mekBase(ForceAlignment.Allied);
 
             StratConRulesManager.processFacilityAftermath(facility, true, false);
 
             assertEquals(FacilityCondition.INTACT, facility.getCondition());
-            assertEquals(1, facility.getGarrison());
+            assertEquals(2, facility.getGarrison());
         }
 
         @Test
@@ -475,6 +475,39 @@ class StratConFacilityStateTest {
         }
 
         @Test
+        void aWonAssaultTakesTheFacilityWithoutObjectives() {
+            StratConFacility facility = mekBase(ForceAlignment.Opposing);
+
+            StratConRulesManager.processFacilityAftermath(facility, true, false, FacilityOperation.ASSAULT);
+
+            assertEquals(ForceAlignment.Allied, facility.getOwner());
+            assertEquals(FacilityCondition.INTACT, facility.getCondition());
+            assertEquals(2, facility.getGarrison());
+        }
+
+        @Test
+        void aLostOrDrawnAssaultLeavesTheFacilityHeldAtTheCostOfItsGarrison() {
+            for (boolean isDraw : List.of(false, true)) {
+                StratConFacility facility = mekBase(ForceAlignment.Opposing);
+
+                StratConRulesManager.processFacilityAftermath(facility, false, isDraw, FacilityOperation.ASSAULT);
+
+                assertEquals(ForceAlignment.Opposing, facility.getOwner(), "draw: " + isDraw);
+                assertEquals(FacilityCondition.INTACT, facility.getCondition(), "draw: " + isDraw);
+                assertEquals(1, facility.getGarrison(), "draw: " + isDraw);
+            }
+        }
+
+        @Test
+        void aWonRaidDoesNotTakeTheFacility() {
+            StratConFacility facility = mekBase(ForceAlignment.Opposing);
+
+            StratConRulesManager.processFacilityAftermath(facility, true, false, FacilityOperation.RAID);
+
+            assertEquals(ForceAlignment.Opposing, facility.getOwner());
+        }
+
+        @Test
         void aWonRaidDamagesTheFacility() {
             StratConFacility facility = mekBase(ForceAlignment.Opposing);
 
@@ -496,10 +529,10 @@ class StratConFacilityStateTest {
         }
 
         @Test
-        void scaleIsDividedByThreeWhenSupportPointsAreNotInScale() {
-            assertEquals(FacilityTier.OUTPOST, StratConContractInitializer.getFacilityTier(8, false, false));
-            assertEquals(FacilityTier.BASE, StratConContractInitializer.getFacilityTier(9, false, false));
-            assertEquals(FacilityTier.STRONGHOLD, StratConContractInitializer.getFacilityTier(18, false, false));
+        void scaleIsHalvedWhenSupportPointsAreNotInScale() {
+            assertEquals(FacilityTier.OUTPOST, StratConContractInitializer.getFacilityTier(5, false, false));
+            assertEquals(FacilityTier.BASE, StratConContractInitializer.getFacilityTier(6, false, false));
+            assertEquals(FacilityTier.STRONGHOLD, StratConContractInitializer.getFacilityTier(12, false, false));
         }
 
         @Test

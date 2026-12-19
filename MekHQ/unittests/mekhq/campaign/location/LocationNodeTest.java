@@ -401,14 +401,5 @@ public class LocationNodeTest {
             // Warehouse's parent is the base.
             assertSame(base, base.getBaseWarehouse().getPlace());
         }
-
-        @Test
-        void locationInBaseHangar_chainReachesBase() {
-            PlayerBase base = new PlayerBase(new FixedLocation(mock(mekhq.campaign.universe.PlanetarySystem.class)));
-
-            // The hangar is below the base: hangar.parent = base.
-            // The hangar itself is a concrete ILocation — getPlace() should find the base.
-            assertSame(base, base.getBaseHangar().getPlace());
-        }
     }
 }

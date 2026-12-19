@@ -265,29 +265,87 @@ public class OracleActions {
     public @Nullable PlotThreadStep revealNextStep(final PlotThread thread) {
         final PlotThreadStep step = thread.revealNextStep(today.get());
         if (step != null) {
-            final String key = step.conclusion() ? "OracleLog.threadRevealedConclusion"
-                                     : step.majorRevelation() ? "OracleLog.threadRevealedMajorRevelation"
-                                             : "OracleLog.threadRevealed";
-            log(JournalEntryType.THREAD, getFormattedTextAt(RESOURCE_BUNDLE, key, thread.getName(), step.number())
-                                               + '\n' + describeConcepts(step.concepts())).tagThread(thread);
+            log(JournalEntryType.THREAD, describeStepRoll(revealHeading(thread, step), step)).tagThread(thread);
         }
         return step;
     }
 
     /**
-     * Re-rolls the prompts of a thread's most recently revealed step and logs the new ones.
+     * Re-rolls the prompts of a thread's most recently revealed step and logs the new ones. The Oracle log record of
+     * the roll being replaced is deleted, so the log keeps only the prompts in use, and the new record takes over its
+     * heading. That record is only deleted if it is the thread's latest reveal or re-roll and the player has not edited
+     * it; otherwise it is kept and the new record is headed as a re-roll.
      *
      * @param thread the thread
      *
      * @return the re-rolled step, or {@code null} if no step has been revealed
      */
     public @Nullable PlotThreadStep rerollLatestStep(final PlotThread thread) {
+        final List<PlotThreadStep> revealedSteps = thread.getRevealed();
+        final PlotThreadStep replacedStep = revealedSteps.isEmpty() ? null
+                                                  : revealedSteps.get(revealedSteps.size() - 1);
         final PlotThreadStep step = thread.rerollLatestStep(generator.get());
-        if (step != null) {
-            log(JournalEntryType.THREAD, getFormattedTextAt(RESOURCE_BUNDLE, "OracleLog.threadRerolled",
-                  thread.getName(), step.number()) + '\n' + describeConcepts(step.concepts())).tagThread(thread);
+        if (step == null) {
+            return null;
         }
+
+        String heading = getFormattedTextAt(RESOURCE_BUNDLE, "OracleLog.threadRerolled", thread.getName(),
+              step.number());
+        if (replacedStep != null) {
+            final String revealHeading = revealHeading(thread, replacedStep);
+            final JournalEntry replacedLog = findLatestStepRollLog(thread, replacedStep,
+                  List.of(revealHeading, heading));
+            if (replacedLog != null && roleplay.deleteEntry(replacedLog)
+                      && replacedLog.getText().startsWith(revealHeading + '\n')) {
+                heading = revealHeading;
+            }
+        }
+        log(JournalEntryType.THREAD, describeStepRoll(heading, step)).tagThread(thread);
         return step;
+    }
+
+    /**
+     * Finds the Oracle log record of the roll that gave a thread's latest step its current prompts.
+     *
+     * @param thread   the thread
+     * @param step     the thread's most recently revealed step, before it is re-rolled
+     * @param headings the headings that record could have been written with
+     *
+     * @return the record, or {@code null} if the thread's latest record to change its steps is not an unedited reveal
+     *       or re-roll of this step, such as when a random event revealed it or the player edited the record
+     */
+    private @Nullable JournalEntry findLatestStepRollLog(final PlotThread thread, final PlotThreadStep step,
+          final List<String> headings) {
+        final List<JournalEntry> oracleLog = roleplay.getOracleLog();
+        for (int index = oracleLog.size() - 1; index >= 0; index--) {
+            final JournalEntry entry = oracleLog.get(index);
+            if (!entry.getThreads().contains(thread.getId())) {
+                continue;
+            }
+            // Checks and other records tagged with the thread don't change its steps, so look past them.
+            if (entry.getType() != JournalEntryType.THREAD && entry.getType() != JournalEntryType.RANDOM_EVENT) {
+                continue;
+            }
+            for (String heading : headings) {
+                if (entry.getType() == JournalEntryType.THREAD
+                          && entry.getText().equals(describeStepRoll(heading, step))) {
+                    return entry;
+                }
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private String revealHeading(final PlotThread thread, final PlotThreadStep step) {
+        final String key = step.conclusion() ? "OracleLog.threadRevealedConclusion"
+                                 : step.majorRevelation() ? "OracleLog.threadRevealedMajorRevelation"
+                                         : "OracleLog.threadRevealed";
+        return getFormattedTextAt(RESOURCE_BUNDLE, key, thread.getName(), step.number());
+    }
+
+    private static String describeStepRoll(final String heading, final PlotThreadStep step) {
+        return heading + '\n' + describeConcepts(step.concepts());
     }
 
     /**

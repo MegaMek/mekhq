@@ -36,7 +36,6 @@ import static mekhq.campaign.enums.DailyReportType.FINANCES;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -61,12 +60,14 @@ import megamek.common.enums.NeuralInterfaceMode;
 import megamek.common.options.IOption;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityWeightClass;
+import megamek.common.units.UnitType;
 import megamek.logging.MMLogger;
-import mekhq.Utilities;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.finances.ContractExpenseProjection;
 import mekhq.campaign.finances.Loan;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.FinancialTerm;
@@ -74,9 +75,6 @@ import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.FormationLevel;
 import mekhq.campaign.market.PartsInUseManager;
-import mekhq.campaign.parts.AmmoStorage;
-import mekhq.campaign.parts.Armor;
-import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PartInUse;
 import mekhq.campaign.parts.enums.PartQuality;
 import mekhq.campaign.personnel.Person;
@@ -123,41 +121,24 @@ public final class CommandGenerator {
     /**
      * Result of a generation run: the engine's descriptor tree plus the flat list of {@link Person}s
      * the pipeline created during materialization. The list is used by post-generation steps that
-     * need to iterate every fresh hire — e.g. setting the founder flag, generating callsigns, or
-     * counting combatants for the alt-medical spare-personnel top-up.
+     * count the force's own people - e.g. the medical reserve, which is sized per combat role. Steps
+     * that apply to everyone the build hired (founder flags, callsigns) use
+     * {@link #personsAddedSince} instead, which also catches vehicle and ship crews.
      *
      * @param descriptor       the descriptor tree returned by {@link Ruleset#processRoot}, or
      *                         {@code null} if the engine layer failed
-     * @param generatedPersons every Person added to the campaign by this generation, in the order
-     *                         they were created (leaf order)
-     * @param spareCosts       the value of the spare parts the build's warehouse stock-up added, for
-     *                         the finance stage's pay-for debits
-     * @param rolledUnitIds    the ids of the units the rolls produced - the combat units and the ships rolled
-     *                         with them - which are the base of the percentage starting cash; what the build
-     *                         adds afterwards (support vehicles, staff carriers, top-up and cargo ships) is not
+     * @param generatedPersons the combat crews (and, in a single-shot build, the support staff) this
+     *                         generation created, in the order they were created (leaf order)
      */
-    public record Result(@Nullable ForceDescriptor descriptor, List<Person> generatedPersons,
-          SpareCosts spareCosts, Set<UUID> rolledUnitIds) {
-    }
-
-    /**
-     * The value of the spare parts the build's warehouse stock-up added, split by the categories the
-     * pay-for finance toggles gate.
-     *
-     * @param parts      value of the general spare parts added
-     * @param armour     value of the armor added
-     * @param ammunition value of the ammunition added
-     */
-    public record SpareCosts(Money parts, Money armour, Money ammunition) {
-        public static SpareCosts zero() {
-            return new SpareCosts(Money.zero(), Money.zero(), Money.zero());
-        }
+    public record Result(@Nullable ForceDescriptor descriptor, List<Person> generatedPersons) {
     }
 
     private static final MMLogger LOGGER = MMLogger.create(CommandGenerator.class);
 
-    /** C-Bills each die is worth when starting cash is rolled rather than taken as a percentage. */
-    private static final int RANDOM_STARTING_CASH_PER_DIE = 1_000_000;
+    /** A starting loan's terms: interest rate in percent, length in years, and collateral in percent. */
+    private static final int STARTING_LOAN_RATE = 15;
+    private static final int STARTING_LOAN_YEARS = 2;
+    private static final int STARTING_LOAN_COLLATERAL = 100;
     private static final String RESOURCE_BUNDLE = "mekhq.resources.CommandGenerator";
 
     /** How many undercrewed units the diagnostic names before it summarises the rest. */
@@ -197,6 +178,27 @@ public final class CommandGenerator {
                 LOGGER.warn("[CompanyGen][Watchdog]{}", summary);
             }
         });
+    }
+
+    /**
+     * The weight class a roll asks the rulesets for. Aerospace fighters have no assault class, so the fighter rules
+     * have no Assault option, and an Assault Squadron built no Flights and came out as a single fighter
+     * (MegaMek/megamek#9646). MegaMek's Target Weight no longer offers Assault for them, but a preset saved before
+     * that still carries it; it is read as Random.
+     *
+     * @param snapshot the roll inputs
+     *
+     * @return the weight class to request, or {@code null} for Random
+     */
+    static @Nullable Integer requestedWeightClass(ForceDescriptorSnapshot snapshot) {
+        Integer weightClass = snapshot.getWeightClass();
+        Integer unitType = snapshot.getUnitType();
+        boolean isAerospaceFighter = (unitType != null) && (unitType == UnitType.AEROSPACE_FIGHTER);
+        if (isAerospaceFighter && (weightClass != null) && (weightClass == EntityWeightClass.WEIGHT_ASSAULT)) {
+            LOGGER.info("[CompanyGen][Pipeline] aerospace fighters have no Assault class; rolling a Random weight");
+            return null;
+        }
+        return weightClass;
     }
 
     /**
@@ -258,8 +260,9 @@ public final class CommandGenerator {
         if (snapshot.getExperience() != null) {
             forceDescriptor.setExperience(snapshot.getExperience());
         }
-        if (snapshot.getWeightClass() != null) {
-            forceDescriptor.setWeightClass(snapshot.getWeightClass());
+        Integer weightClass = requestedWeightClass(snapshot);
+        if (weightClass != null) {
+            forceDescriptor.setWeightClass(weightClass);
         }
         forceDescriptor.setInfantryClass(snapshot.getInfantryClass());
         forceDescriptor.setAugmented(snapshot.isAugmented());
@@ -347,9 +350,8 @@ public final class CommandGenerator {
      */
     public static Result applyToCampaign(Campaign campaign, CommandGenerationOptions options,
           ForceDescriptor forceDescriptor, Ruleset.ProgressListener listener, boolean generateSupport) {
-        // Snapshot the hangar before any unit is created so the starting-cash stage can price only
-        // the units this build adds (see processStartingCash).
-        Set<UUID> preExistingUnitIds = snapshotHangarUnitIds(campaign);
+        // Snapshot the roster before anything is created so the founder flags go to only this build's people.
+        Set<UUID> preExistingPersonIds = snapshotPersonnelIds(campaign);
 
         // 4-7. Walk the resulting tree; for each leaf, materialize a Unit, attach a crew, and place
         // the unit under the current Formation.
@@ -397,11 +399,11 @@ public final class CommandGenerator {
             }
             String entityChassis = entity.getChassis();
             String entityModel = entity.getModel();
-            LOGGER.info("[CompanyGen][Leaf] ENTER chassis='{}' model='{}' unitType={} weight={} parent={} thread={}",
+            LOGGER.debug("[CompanyGen][Leaf] ENTER chassis='{}' model='{}' unitType={} weight={} parent={} thread={}",
                   entityChassis, entityModel, entity.getUnitType(), entity.getWeight(),
                   parentInfo, Thread.currentThread().getName());
 
-            LOGGER.info("[CompanyGen][Leaf][AddUnit] BEFORE campaign.addNewUnit chassis='{}' model='{}'",
+            LOGGER.debug("[CompanyGen][Leaf][AddUnit] BEFORE campaign.addNewUnit chassis='{}' model='{}'",
                   entityChassis, entityModel);
             long addUnitStart = System.nanoTime();
             ScheduledFuture<?> watchdogTask = WATCHDOG.schedule(
@@ -416,7 +418,7 @@ public final class CommandGenerator {
             }
             long afterAddUnitNanos = System.nanoTime();
             long addUnitMs = (afterAddUnitNanos - addUnitStart) / 1_000_000;
-            LOGGER.info("[CompanyGen][Leaf][AddUnit] AFTER campaign.addNewUnit unit={} elapsed={}ms",
+            LOGGER.debug("[CompanyGen][Leaf][AddUnit] AFTER campaign.addNewUnit unit={} elapsed={}ms",
                   unit == null ? "null" : unit.getId(), addUnitMs);
             if (unit == null) {
                 LOGGER.warn("[CompanyGen][Leaf] SKIPPED (addNewUnit failed): chassis='{}' model='{}'",
@@ -425,24 +427,24 @@ public final class CommandGenerator {
                 return;
             }
 
-            LOGGER.info("[CompanyGen][Leaf][CrewAssemble] BEFORE MultiCrewAssembler.assemble unit={} crewDescriptor={}",
+            LOGGER.debug("[CompanyGen][Leaf][CrewAssemble] BEFORE MultiCrewAssembler.assemble unit={} crewDescriptor={}",
                   unit.getId(), leaf.getCo() == null ? "null" : "present");
             long assembleStart = System.nanoTime();
             List<Person> crew = MultiCrewAssembler.assemble(unit, leaf.getCo(), campaign,
                   /* overrideName */ true);
             long afterAssembleNanos = System.nanoTime();
             long assembleMs = (afterAssembleNanos - assembleStart) / 1_000_000;
-            LOGGER.info("[CompanyGen][Leaf][CrewAssemble] AFTER MultiCrewAssembler.assemble crewSize={} elapsed={}ms",
+            LOGGER.debug("[CompanyGen][Leaf][CrewAssemble] AFTER MultiCrewAssembler.assemble crewSize={} elapsed={}ms",
                   crew.size(), assembleMs);
             generatedPersons.addAll(crew);
 
             if (!crew.isEmpty()) {
-                LOGGER.info("[CompanyGen][Leaf][Rank] BEFORE RankAssigner.apply commander='{}'",
+                LOGGER.debug("[CompanyGen][Leaf][Rank] BEFORE RankAssigner.apply commander='{}'",
                       crew.get(0).getFullName());
                 long rankStart = System.nanoTime();
                 RankAssigner.apply(leaf.getCo(), crew.get(0));
                 long rankMs = (System.nanoTime() - rankStart) / 1_000_000;
-                LOGGER.info("[CompanyGen][Leaf][Rank] AFTER RankAssigner.apply elapsed={}ms", rankMs);
+                LOGGER.debug("[CompanyGen][Leaf][Rank] AFTER RankAssigner.apply elapsed={}ms", rankMs);
             }
 
             // Use the canonical Campaign API instead of parent.addUnit(uuid). The bare addUnit(uuid)
@@ -452,7 +454,7 @@ public final class CommandGenerator {
             // unit.setFormationId(id), pushes the assignment through AssignmentLogger, and fires
             // OrganizationChangedEvent — its subscribers (BriefingTab, TOETab) only do
             // ActionScheduler.schedule() which wraps Timer.restart() and is thread-safe.
-            LOGGER.info("[CompanyGen][Leaf] BEFORE addUnitToFormation parent={} unit={}", parentInfo, unit.getId());
+            LOGGER.debug("[CompanyGen][Leaf] BEFORE addUnitToFormation parent={} unit={}", parentInfo, unit.getId());
             // A leaf with no parent formation is a force of one unit with no structure above it. It is
             // filed under the root formation rather than dropped or left to throw.
             Formation targetFormation = parent;
@@ -462,7 +464,7 @@ public final class CommandGenerator {
                 targetFormation = root;
             }
             campaign.getPlayerForce().addUnitToFormation(unit, targetFormation.getId(), campaign);
-            LOGGER.info("[CompanyGen][Leaf] AFTER addUnitToFormation unit.formationId={}", unit.getFormationId());
+            LOGGER.debug("[CompanyGen][Leaf] AFTER addUnitToFormation unit.formationId={}", unit.getFormationId());
             unitsByDescriptor.put(leaf, unit);
             leafCount[0]++;
             long leafTotalMs = (System.nanoTime() - leafStart) / 1_000_000;
@@ -478,14 +480,14 @@ public final class CommandGenerator {
             // would only get one mid-progress update, looking frozen to the user.
             if (listener != null && leafCount[0] % 5 == 0) {
                 long elapsedSec = (System.nanoTime() - stageStartNanos[0]) / 1_000_000_000;
-                LOGGER.info("[CompanyGen][Leaf][Progress] BEFORE listener.updateProgress count={} elapsedSec={}",
+                LOGGER.debug("[CompanyGen][Leaf][Progress] BEFORE listener.updateProgress count={} elapsedSec={}",
                       leafCount[0], elapsedSec);
                 listener.updateProgress(0.0,
                       String.format("Materializing units and crews... (%d created, %ds elapsed)",
                             leafCount[0], elapsedSec));
-                LOGGER.info("[CompanyGen][Leaf][Progress] AFTER listener.updateProgress");
+                LOGGER.debug("[CompanyGen][Leaf][Progress] AFTER listener.updateProgress");
             }
-            LOGGER.info("[CompanyGen][Leaf] EXIT leaf #{} chassis='{}' model='{}' crew={} parent={} totalMs={}",
+            LOGGER.debug("[CompanyGen][Leaf] EXIT leaf #{} chassis='{}' model='{}' crew={} parent={} totalMs={}",
                   leafCount[0], entityChassis, entityModel, crew.size(), parentInfo, leafTotalMs);
         }, (descriptor, formation) -> descriptorsByFormation.put(formation, descriptor));
 
@@ -498,11 +500,6 @@ public final class CommandGenerator {
         LOGGER.info("[CompanyGen][Pipeline]Stage 7a: ship transport assignment");
         ShipTransportAssigner.assign(forceDescriptor, unitsByDescriptor);
 
-        // What the rolls produced, as the starting-cash stage prices it: the Spares and Finances tab shows the
-        // percentage of exactly these units, so the build credits the percentage of exactly these units.
-        Set<UUID> rolledUnitIds = snapshotHangarUnitIds(campaign);
-        rolledUnitIds.removeAll(preExistingUnitIds);
-
         // 7b. Apply layered formation icons to every node in the campaign's Formation tree. Honors
         // the four formation-icon toggles on the options; bails cleanly if generation is disabled
         // or the formation-icon image directory is unavailable.
@@ -510,12 +507,14 @@ public final class CommandGenerator {
         if (listener != null) {
             listener.updateProgress(0.0, "Applying formation icons...");
         }
-        FormationIconBuilder.applyIcons(campaign.getPlayerForce().getFormations(), campaign, options);
+        FormationIconBuilder.applyIcons(campaign.getPlayerForce().getFormations(),
+              campaign.getPlayerForce().getFaction(), campaign::getUnit,
+              campaign.getPlayerForce().getSupportCommandFormation(), campaign.getGameYear(), options);
 
         // 7b2. The most skilled pilots take the seats in the leading lances, when asked. Before ranks,
         // so the commanders chosen next are chosen from where the pilots will actually sit.
         LOGGER.info("[CompanyGen][Pipeline]Stage 7b2: seating the most skilled pilots in the leading lances");
-        PilotSkillSorter.apply(campaign, options);
+        PilotSkillSorter.apply(campaign, options, unitIdsOf(unitsByDescriptor.values()));
 
         // 7b3. Bloodnames, for the Clan warriors who earn one. Before the ranks, so the picks that follow can
         // put the Bloodnamed in command; the roll carries the force's calibre but no rank bonus, since nobody
@@ -551,18 +550,14 @@ public final class CommandGenerator {
             generatedPersons.addAll(generateSupportFromToe(campaign, options, listener));
         }
 
-        // 7d. Personnel flags driven by the Setup tab toggles: commander flag on the top-formation
-        // officer, founder flag on every fresh hire (combat + support after the 7e merge above),
-        // and random callsigns for non-Clan MekWarriors (support staff don't have the MEKWARRIOR
-        // primary role so they're naturally skipped). These are pure Person-state mutations with
-        // no algorithmic logic, so they live in the pipeline rather than in a dedicated helper.
-        // Clan campaigns skip callsigns because their warriors carry a bloodname instead, which
-        // assignBloodnames below awards.
-        LOGGER.info("[CompanyGen][Pipeline]Stage 7d: personnel flags");
+        // 7d. Command flags: commander flag on the top-formation officer and the second-in-command below
+        // them. The roster-wide flags (founder, callsigns) wait for the end of the build, when every
+        // person it hires - support staff, vehicle and ship crews included - exists.
+        LOGGER.info("[CompanyGen][Pipeline]Stage 7d: command flags");
         if (listener != null) {
             listener.updateProgress(0.0, "Applying personnel flags...");
         }
-        applyPersonnelFlags(campaign, options, generatedPersons, rootCommander);
+        applyCommandFlags(campaign, options, generatedPersons, rootCommander);
 
         // Manei Domini rank, class and cybernetics, for a Word of Blake Shadow Division. Runs here for
         // the same reason as bloodnames: implant availability is read off the person's rank.
@@ -592,42 +587,98 @@ public final class CommandGenerator {
         C3NetworkConfigurator.configure(forceDescriptor);
         campaign.getPlayerForce().refreshNetworks(campaign.getGame());
 
-        // 8. Spare-parts warehouse stock-up. Uses the same PartsInUseManager the daily warehouse
-        // and ongoing auto-logistics rely on, so the starting inventory is consistent with the
-        // user's ongoing stocking policy: each part type's stocking percentage comes from the
-        // CampaignOptions.getAutoLogistics*() values that the Spares tab writes into. Contract
-        // polish remains deferred.
+        // 8-9. The build's tail - temporary crew, spares, cargo lift, roster flags and starting cash -
+        // has to see everything the build adds, support included. The single-shot path has its support by
+        // now; the two-phase Command Designer flow (generateSupport=false) runs the tail itself once its
+        // support phase is done.
+        if (generateSupport) {
+            completeBuild(campaign, options, listener);
+            List<Person> hired = personsAddedSince(campaign, preExistingPersonIds);
+            applyRosterFlags(campaign, options, hired);
+            processStartingCash(campaign, options);
+        }
+
+        LOGGER.info("[CompanyGen][Pipeline]CommandGenerator.applyToCampaign() DONE");
+        return new Result(forceDescriptor, generatedPersons);
+    }
+
+    /**
+     * The build's tail, run once every unit it creates exists: tops up the temporary crew pools, stocks
+     * the spare-parts warehouse and provisions the cargo lift to haul it. Run after support generation,
+     * so the support vehicles get their spares and the cargo ships are sized for them too.
+     *
+     * @param campaign the campaign being built into
+     * @param options  the generation options, read for the cargo settings
+     * @param listener optional progress listener; may be {@code null}
+     */
+    public static void completeBuild(Campaign campaign, CommandGenerationOptions options,
+          @Nullable Ruleset.ProgressListener listener) {
         // 7f. Temporary crew. The assembler left the seats of any temporary-crew role empty behind a
         // single named crew member, so the pool has to be topped up to cover them or the generated
         // units arrive undercrewed.
         topUpTemporaryCrewPools(campaign);
 
+        // 8. Spare-parts warehouse stock-up. Uses the same PartsInUseManager the daily warehouse
+        // and ongoing auto-logistics rely on, so the starting inventory is consistent with the
+        // user's ongoing stocking policy: each part type's stocking percentage comes from the
+        // CampaignOptions.getAutoLogistics*() values that the Spares tab writes into.
         LOGGER.info("[CompanyGen][Pipeline]Stage 8: spare-parts warehouse stock-up");
         if (listener != null) {
             listener.updateProgress(0.0, "Stocking spare parts warehouse...");
         }
-        SpareCosts spareCosts = stockSpareParts(campaign);
+        stockSpareParts(campaign);
 
         // 8b. Cargo lift. Runs after the warehouse is stocked, because the tonnage the ships have to
-        // haul is exactly what stocking just put in it, and before starting cash below so the hulls are
-        // priced along with everything else the build produced rather than arriving free.
+        // haul is exactly what stocking just put in it, and before starting cash so the hulls' running
+        // costs count toward it.
         LOGGER.info("[CompanyGen][Pipeline]Stage 8b: cargo lift");
         if (listener != null) {
             listener.updateProgress(0.0, "Provisioning cargo lift...");
         }
         generateCargoLift(campaign, options);
+    }
 
-        // 9. Starting cash - single-shot path only: every unit the build created is new relative to
-        // the pre-walk hangar snapshot, so this prices exactly this build's units. The two-phase
-        // Command Designer flow (generateSupport=false) instead snapshots before its combat phase
-        // and calls processStartingCash itself after support generation.
-        if (generateSupport) {
-            processStartingCash(campaign, options, preExistingUnitIds, rolledUnitIds, generatedPersons,
-                  spareCosts);
+    /**
+     * Captures the IDs of everyone currently on the campaign's books. Take this snapshot before a build
+     * starts so {@link #personsAddedSince} can find exactly the people that build hired.
+     *
+     * @param campaign the campaign whose roster is snapshotted
+     *
+     * @return the IDs of the people present before the build
+     */
+    public static Set<UUID> snapshotPersonnelIds(Campaign campaign) {
+        Set<UUID> personIds = new HashSet<>();
+        for (Person person : campaign.getPlayerForce().getHumanResources().getPersonnel()) {
+            personIds.add(person.getId());
         }
+        return personIds;
+    }
 
-        LOGGER.info("[CompanyGen][Pipeline]CommandGenerator.applyToCampaign() DONE");
-        return new Result(forceDescriptor, generatedPersons, spareCosts, rolledUnitIds);
+    /**
+     * Everyone on the books who was not there when {@code preExistingPersonIds} was taken: the combat
+     * crews, the support staff, the support-vehicle and ship crews, and any spares a build hired.
+     *
+     * @param campaign             the campaign being built into
+     * @param preExistingPersonIds the snapshot from {@link #snapshotPersonnelIds}, taken before the build
+     *
+     * @return the people the build added, in roster order
+     */
+    public static List<Person> personsAddedSince(Campaign campaign, Set<UUID> preExistingPersonIds) {
+        List<Person> added = new ArrayList<>();
+        for (Person person : campaign.getPlayerForce().getHumanResources().getPersonnel()) {
+            if (!preExistingPersonIds.contains(person.getId())) {
+                added.add(person);
+            }
+        }
+        return added;
+    }
+
+    private static Set<UUID> unitIdsOf(Collection<Unit> units) {
+        Set<UUID> unitIds = new HashSet<>();
+        for (Unit unit : units) {
+            unitIds.add(unit.getId());
+        }
+        return unitIds;
     }
 
     /**
@@ -638,12 +689,12 @@ public final class CommandGenerator {
      * built, so those vehicles are granted here too.
      *
      * @param campaign       the campaign the vehicles are granted to
-     * @param supportFaction the faction the command is organised as, which during generation is the faction
-     *                       it is generated for rather than the campaign's own
+     * @param supportFaction the faction the command is organised as: the campaign's own
+     * @param autoAssignRanks whether the crews are given ranks, per Automatically Assign Ranks
      * @param namingMethod   the convention the command's formations are named with, so its support formations
      *                       read the same way its combat formations do
      */
-    static void grantStandaloneSupportVehicles(Campaign campaign, Faction supportFaction,
+    static void grantStandaloneSupportVehicles(Campaign campaign, Faction supportFaction, boolean autoAssignRanks,
           @Nullable ForceNamingMethod namingMethod) {
         for (SupportCapability capability : SupportCapability.values()) {
             if (!capability.isEnabled(campaign)) {
@@ -656,7 +707,7 @@ public final class CommandGenerator {
                 continue;
             }
             LOGGER.info("[CompanyGen][SupportUnits] {}: generated standalone with its own crew", capability);
-            SupportUnitGenerator.generate(capability, campaign, supportFaction, true, namingMethod);
+            SupportUnitGenerator.generate(capability, campaign, supportFaction, autoAssignRanks, namingMethod);
         }
     }
 
@@ -683,7 +734,7 @@ public final class CommandGenerator {
         Set<UUID> unitsBeforeSupport = snapshotHangarUnitIds(campaign);
         // The stage's own vehicles - flatbeds, canteens, recovery and MASH trucks - are generated below, after
         // the staff, but they need mechanics like any other vehicle. Count them into the demand now.
-        Faction commandFaction = SupportPersonnelGenerator.resolveFaction(campaign, options);
+        Faction commandFaction = SupportPersonnelGenerator.resolveFaction(campaign);
         int vehiclesStillToCome = SupportUnitGenerator.vehiclesStillToGenerate(campaign, commandFaction);
         SupportPersonnelGenerator.Result supportResult =
               SupportPersonnelGenerator.generate(campaign, options, vehiclesStillToCome);
@@ -702,15 +753,14 @@ public final class CommandGenerator {
                   supportResult.generatedPersons().size());
         }
 
-        grantStandaloneSupportVehicles(campaign, commandFaction, options.getForceNamingMethod());
+        grantStandaloneSupportVehicles(campaign, commandFaction, options.isAutomaticallyAssignRanks(),
+              options.getForceNamingMethod());
 
-        // Assign techs to units with MekHQ's own assigner, the one the new day and the Hangar's quick-assign
-        // button use, ordered by the Setup tab's three-slot sort grid (Pilot Rank / Unit Weight / Pilot Skill,
-        // each with its own direction). Gated on isAssignTechsToUnits; drawn only from the techs
-        // SupportPersonnelGenerator just created, so a pre-existing campaign tech is never claimed. Runs once
-        // every vehicle exists, the support stage's own included, so the flatbeds and the recovery vehicles get
-        // their mechanics too.
-        assignTechsToGeneratedUnits(campaign, options, supportResult.generatedPersons());
+        // Assign techs to units through the same process as the Hangar's Quick Assign Maintenance Techs button.
+        // Runs once every vehicle exists, the support stage's own included, so the flatbeds and the recovery
+        // vehicles get their mechanics too.
+        LOGGER.info("[CompanyGen][Pipeline][Assign] quick-assigning maintenance techs");
+        AutomatedTechAssignments.handleTheAutomaticAssignmentOfUnmaintainedUnits(campaign, true);
 
         // Decorate the support formations created above with layered TOE icons. This must happen here
         // (not only at the tail of applyToCampaign) because the two-phase Command Designer flow calls
@@ -721,7 +771,8 @@ public final class CommandGenerator {
         // generated above, and because the two-phase Command Designer flow reaches this method
         // directly; anywhere else and a design-then-generate-support build would commit with the posts
         // vacant.
-        SeniorAppointmentAssigner.assign(campaign, supportResult.generatedPersons());
+        SeniorAppointmentAssigner.assign(campaign, supportResult.generatedPersons(),
+              options.isAutomaticallyAssignRanks());
 
         // 7e2. The support sections are platoons and squads that need bays like any other unit, and no ship was
         // sized for them. Size lift for what this stage added, against the bays the hangar has free. Combat
@@ -731,44 +782,13 @@ public final class CommandGenerator {
         topUpLift(campaign, options, unitsAddedBySupport);
 
         LOGGER.info("[CompanyGen][Pipeline]Stage 7e: applying formation icons to support formations");
-        FormationIconBuilder.applyIcons(campaign.getPlayerForce().getFormations(), campaign, options);
+        FormationIconBuilder.applyIcons(campaign.getPlayerForce().getFormations(),
+              campaign.getPlayerForce().getFaction(), campaign::getUnit,
+              campaign.getPlayerForce().getSupportCommandFormation(), campaign.getGameYear(), options);
 
         logOrphanAudit(campaign);
 
         return supportResult.generatedPersons();
-    }
-
-    /**
-     * Stage 7e: hands the freshly generated techs to {@link AutomatedTechAssignments}, the assigner the rest of
-     * MekHQ uses, ordered by the Setup tab's sort grid.
-     *
-     * <p>Only the techs generated this run are offered, so a tech the campaign already had keeps the units they
-     * were already maintaining. Units are offered a tech in the player's chosen order; with every sort slot left
-     * unset the assigner uses its own battle value ordering.</p>
-     *
-     * @param campaign         the campaign whose units are being assigned techs
-     * @param options          the generation options holding the assignment toggle and the sort grid
-     * @param generatedPersons everyone this generation run produced; the techs among them form the pool
-     *
-     * @since 0.51.01
-     */
-    private static void assignTechsToGeneratedUnits(Campaign campaign, CommandGenerationOptions options,
-          Collection<Person> generatedPersons) {
-        if (!options.isAssignTechsToUnits()) {
-            LOGGER.info("[CompanyGen][Pipeline][Assign] disabled by isAssignTechsToUnits");
-            return;
-        }
-
-        List<Person> techs = TechAssignmentOrder.techsAmong(generatedPersons);
-        if (techs.isEmpty()) {
-            LOGGER.info("[CompanyGen][Pipeline][Assign] no support techs available to assign");
-            return;
-        }
-
-        AutomatedTechAssignments assignments = new AutomatedTechAssignments(techs, campaign.getUnits(),
-              TechAssignmentOrder.unitOrderFor(campaign, options));
-        LOGGER.info("[CompanyGen][Pipeline][Assign] {} tech(s) offered {} unit(s); assigner reported {} outcome(s)",
-              techs.size(), campaign.getUnits().size(), assignments.getReports().size());
     }
 
     /**
@@ -781,18 +801,37 @@ public final class CommandGenerator {
             return;
         }
         LOGGER.info("[CompanyGen][Pipeline]Stage 7e2: lift top-up for the support sections");
+        Set<UUID> unitIdsBefore = snapshotHangarUnitIds(campaign);
         try {
             LiftTopUp.topUp(campaign, snapshot.getFaction(), snapshot.getYear(), snapshot.getRating(),
                   snapshot.getDropshipPct(), snapshot.getJumpshipPct(), newUnitIds);
         } catch (Exception exception) {
             LOGGER.error(exception, "[CompanyGen][LiftTopUp] lift top-up failed; the command keeps the ships it had");
         }
+        rankShipsAddedSince(campaign, options, unitIdsBefore);
     }
 
     /**
-     * Captures the IDs of every unit currently in the campaign's hangar. Take this snapshot before a
-     * build starts so {@link #processStartingCash} can price only the units that build created - the
-     * Command Designer takes it before its combat phase and passes it back after support generation.
+     * Ranks the crews of the ships a stage added after the main rank pass (Stage 7c) has already run.
+     *
+     * @param campaign      the campaign the ships were added to
+     * @param options       the generation options
+     * @param unitIdsBefore the hangar's unit ids from before the stage ran
+     */
+    private static void rankShipsAddedSince(Campaign campaign, CommandGenerationOptions options,
+          Set<UUID> unitIdsBefore) {
+        List<Unit> added = new ArrayList<>();
+        for (Unit unit : campaign.getUnits()) {
+            if (!unitIdsBefore.contains(unit.getId())) {
+                added.add(unit);
+            }
+        }
+        RulesetRankAssigner.rankLateShipCrews(campaign, options, added);
+    }
+
+    /**
+     * Captures the IDs of every unit currently in the campaign's hangar, so a later stage can tell which units it
+     * added.
      *
      * @param campaign the campaign whose hangar is snapshotted
      *
@@ -807,127 +846,42 @@ public final class CommandGenerator {
     }
 
     /**
-     * Stage 9 - starting cash. When Process Finances is on, the base starting cash is either
-     * {@link CommandGenerationOptions#getStartingCashPercent()} percent of the rolled units' total
-     * purchase cost - the same units the Spares and Finances tab previews, so the build credits the
-     * figure the tab showed - or - with Randomize Starting Cash - a roll of the configured number of
-     * d6 in millions of C-Bills. If Pay for Initial Setup is on, the command's real generation costs
-     * (personnel hiring at twice salary, unit purchase, and the stocked spare parts / armour /
-     * ammunition, each gated by its own toggle) are then debited; cash floors at the Minimum
-     * Starting Float, with the shortfall taken as a two-year 15% starting loan when Generate
-     * Starting Loan is on. The result is credited as starting capital and reported in the Finances
-     * daily log.
+     * Stage 9 - starting cash: {@link CommandGenerationOptions#getStartingCashMonths()} months of the command's
+     * running costs once it is built - salaries, maintenance, overhead, food and housing, and Hot Spots upkeep, each
+     * only while the campaign charges it (see {@link ContractExpenseProjection#getMonthlyOffContractExpenses}) - and
+     * never less than {@link CommandGenerationOptions#getMinimumStartingCash()}. The command itself is granted free.
+     * The cash is credited as starting capital and reported in the Finances daily log.
      *
-     * <p>Units already in the hangar before the build (per {@code preExistingUnitIds}) are excluded
-     * from both the percentage base and the unit-purchase debit, so building an additional command
-     * into an existing campaign prices only the new units.</p>
+     * <p>With {@link CommandGenerationOptions#isStartingLoan()}, the starting cash is doubled: the command also takes
+     * out a loan for the same amount, which it has to repay.</p>
      *
-     * @param campaign           the campaign to credit
-     * @param options            the generation options carrying the finance toggles
-     * @param preExistingUnitIds hangar unit IDs captured by {@link #snapshotHangarUnitIds} before
-     *                           the build; units with these IDs are not priced
-     * @param rolledUnitIds      the units the rolls produced, the base of the percentage; the support
-     *                           vehicles, staff carriers and ships the build added afterwards are priced
-     *                           only in the pay-for-units debit
-     * @param generatedPersons   every Person this build created, for the hiring-cost debit
-     * @param spareCosts         the stocked spares' value by category, from the build's
-     *                           {@link Result#spareCosts()}; {@code null} is treated as zero
+     * <p>The running costs are the whole campaign's, as they will be charged from the next day; in a new campaign
+     * that is exactly the command just built.</p>
+     *
+     * @param campaign the campaign to credit
+     * @param options  the generation options carrying the finance settings
      */
-    public static void processStartingCash(Campaign campaign, CommandGenerationOptions options,
-          Set<UUID> preExistingUnitIds, Set<UUID> rolledUnitIds, List<Person> generatedPersons,
-          @Nullable SpareCosts spareCosts) {
-        if (!options.isProcessFinances()) {
-            LOGGER.info("[CompanyGen][Pipeline]Stage 9: finances disabled; no starting cash granted");
-            return;
-        }
-        SpareCosts spares = (spareCosts == null) ? SpareCosts.zero() : spareCosts;
+    public static void processStartingCash(Campaign campaign, CommandGenerationOptions options) {
+        processStartingCash(campaign, options, ContractExpenseProjection.getMonthlyOffContractExpenses(campaign));
+    }
 
-        // Price the units this build created. The rolled units are the base of the percentage model, as
-        // the tab previewed; everything the build added after the rolls counts in the unit-purchase debit
-        // only, so a top-up JumpShip does not double the starting cash.
-        Money newUnitValue = Money.zero();
-        Money rolledUnitValue = Money.zero();
-        int pricedUnits = 0;
-        int rolledUnits = 0;
-        for (Unit unit : campaign.getUnits()) {
-            if (preExistingUnitIds.contains(unit.getId())) {
-                continue;
-            }
-            newUnitValue = newUnitValue.plus(unit.getBuyCost());
-            pricedUnits++;
-            if (rolledUnitIds.contains(unit.getId())) {
-                rolledUnitValue = rolledUnitValue.plus(unit.getBuyCost());
-                rolledUnits++;
-            }
-        }
+    /**
+     * As {@link #processStartingCash(Campaign, CommandGenerationOptions)}, with the command's monthly running costs
+     * supplied rather than projected, so the cash arithmetic can be checked against a known figure.
+     *
+     * @param monthlyExpenses the command's running costs in an average month
+     */
+    static void processStartingCash(Campaign campaign, CommandGenerationOptions options, Money monthlyExpenses) {
+        int months = options.getStartingCashMonths();
+        Money monthlyCosts = monthlyExpenses.round();
+        Money startingCash = monthlyCosts.multipliedBy(months).round();
+        LOGGER.info("[CompanyGen][Pipeline]Stage 9: starting cash = {} month(s) of {} running costs -> {}",
+              months, monthlyCosts.toAmountAndSymbolString(), startingCash.toAmountAndSymbolString());
 
-        // Base cash: percentage of unit value, or the dice roll when randomized.
-        int percent = options.getStartingCashPercent();
-        Money startingCash;
-        if (options.isRandomizeStartingCash()) {
-            startingCash = Money.of(RANDOM_STARTING_CASH_PER_DIE)
-                                 .multipliedBy(Utilities.dice(options.getRandomStartingCashDiceCount(), 6));
-            LOGGER.info("[CompanyGen][Pipeline]Stage 9: randomized starting cash {}d6 million -> {}",
-                  options.getRandomStartingCashDiceCount(), startingCash.toAmountAndSymbolString());
-        } else {
-            startingCash = rolledUnitValue.multipliedBy(percent).dividedBy(100).round();
-            LOGGER.info("[CompanyGen][Pipeline]Stage 9: starting cash = {}% of {} rolled unit(s) worth {} -> {};"
-                        + " {} unit(s) worth {} added by the build after the rolls are priced for setup costs only",
-                  percent, rolledUnits, rolledUnitValue.toAmountAndSymbolString(),
-                  startingCash.toAmountAndSymbolString(), pricedUnits - rolledUnits,
-                  newUnitValue.minus(rolledUnitValue).toAmountAndSymbolString());
-        }
-
-        Money minimumStartingFloat = Money.of(options.getMinimumStartingFloat());
-        Money loan = Money.zero();
-        Money deductedSetupCosts = Money.zero();
-        boolean isFlooredToMinimumFloat = false;
-
-        if (options.isPayForSetup()) {
-            Money costs = Money.zero();
-            if (options.isPayForPersonnel()) {
-                Money hiringCosts = Money.zero();
-                CampaignOptions campaignOptions = campaign.getCampaignOptions();
-                boolean isClanForce = campaign.getPlayerForce().isClanForce();
-                LocalDate today = campaign.getLocalDate();
-                for (Person person : generatedPersons) {
-                    hiringCosts = hiringCosts.plus(
-                          person.getSalary(campaignOptions, isClanForce, today).multipliedBy(2));
-                }
-                costs = costs.plus(hiringCosts);
-            }
-            if (options.isPayForUnits()) {
-                costs = costs.plus(newUnitValue);
-            }
-            if (options.isPayForParts()) {
-                costs = costs.plus(spares.parts());
-            }
-            if (options.isPayForArmour()) {
-                costs = costs.plus(spares.armour());
-            }
-            if (options.isPayForAmmunition()) {
-                costs = costs.plus(spares.ammunition());
-            }
-            LOGGER.info("[CompanyGen][Pipeline]Stage 9: setup costs {} (personnel={} units={} parts={} armour={} ammo={})",
-                  costs.toAmountAndSymbolString(), options.isPayForPersonnel(), options.isPayForUnits(),
-                  options.isPayForParts(), options.isPayForArmour(), options.isPayForAmmunition());
-
-            Money maximumPreLoanCosts = startingCash.minus(minimumStartingFloat);
-            if (maximumPreLoanCosts.isGreaterOrEqualThan(costs)) {
-                startingCash = startingCash.minus(costs);
-                deductedSetupCosts = costs;
-            } else {
-                // Cash floors at the minimum float; the shortfall becomes a loan if enabled.
-                startingCash = minimumStartingFloat;
-                isFlooredToMinimumFloat = true;
-                if (options.isStartingLoan()) {
-                    loan = costs.minus(maximumPreLoanCosts).round();
-                }
-            }
-            startingCash = startingCash.round();
-        } else if (!startingCash.isGreaterOrEqualThan(minimumStartingFloat)) {
-            startingCash = minimumStartingFloat;
-            isFlooredToMinimumFloat = true;
+        Money minimumStartingCash = Money.of(Math.max(0, options.getMinimumStartingCash()));
+        boolean isFlooredToMinimum = !startingCash.isGreaterOrEqualThan(minimumStartingCash);
+        if (isFlooredToMinimum) {
+            startingCash = minimumStartingCash;
         }
 
         if (startingCash.isPositive()) {
@@ -935,58 +889,28 @@ public final class CommandGenerator {
                   campaign.getLocalDate(), startingCash,
                   getTextAt(RESOURCE_BUNDLE, "CommandGenerator.startingCapital.reason"));
         }
-        if (!loan.isZero()) {
-            campaign.getPlayerForce().getFinances().addLoan(new Loan(loan, 15, 2, FinancialTerm.MONTHLY,
-                  100, campaign.getLocalDate()));
-        }
 
-        if (!loan.isZero()) {
+        if (isFlooredToMinimum) {
             campaign.addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE,
-                  "CommandGenerator.startingCapital.reportWithLoan",
-                  startingCash.toAmountAndSymbolString(), loan.toAmountAndSymbolString()));
-        } else if (isFlooredToMinimumFloat) {
-            campaign.addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE,
-                  "CommandGenerator.startingCapital.reportMinimumFloat",
+                  "CommandGenerator.startingCapital.reportMinimum",
                   startingCash.toAmountAndSymbolString()));
         } else {
-            String basis = options.isRandomizeStartingCash()
-                                 ? getFormattedTextAt(RESOURCE_BUNDLE, "CommandGenerator.startingCapital.basis.random",
-                                       options.getRandomStartingCashDiceCount())
-                                 : getFormattedTextAt(RESOURCE_BUNDLE, "CommandGenerator.startingCapital.basis.percent",
-                                       percent);
-            if (deductedSetupCosts.isPositive()) {
-                campaign.addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE,
-                      "CommandGenerator.startingCapital.reportLessSetup",
-                      startingCash.toAmountAndSymbolString(), basis,
-                      deductedSetupCosts.toAmountAndSymbolString()));
-            } else {
-                campaign.addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE,
-                      "CommandGenerator.startingCapital.report",
-                      startingCash.toAmountAndSymbolString(), basis));
-            }
+            String basis = getFormattedTextAt(RESOURCE_BUNDLE, "CommandGenerator.startingCapital.basis.months",
+                  months, monthlyCosts.toAmountAndSymbolString());
+            campaign.addReport(FINANCES, getFormattedTextAt(RESOURCE_BUNDLE,
+                  "CommandGenerator.startingCapital.report",
+                  startingCash.toAmountAndSymbolString(), basis));
         }
-        LOGGER.info("[CompanyGen][Pipeline]Stage 9: credited {} starting capital, loan {}",
-              startingCash.toAmountAndSymbolString(), loan.toAmountAndSymbolString());
-    }
+        LOGGER.info("[CompanyGen][Pipeline]Stage 9: credited {} starting capital",
+              startingCash.toAmountAndSymbolString());
 
-    /**
-     * Estimates the purchase value of a set of rolled entities the way {@link Unit#getBuyCost()}
-     * will price them once materialized (see {@link Unit#estimateBuyCost}), including Battle Value
-     * pricing when the {@link CampaignOption#UNIT_COST_MODEL} calls for it. Used by the Command
-     * Designer's starting-cash preview to price the design model before anything is committed.
-     *
-     * @param campaign the campaign supplying the pricing rules and multipliers
-     * @param entities the rolled entities to price (e.g. from {@link #collectEntities})
-     *
-     * @return the estimated total purchase value
-     */
-    public static Money estimateUnitValue(Campaign campaign, List<Entity> entities) {
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        Money total = Money.zero();
-        for (Entity entity : entities) {
-            total = total.plus(Unit.estimateBuyCost(entity, campaignOptions));
+        if (options.isStartingLoan() && startingCash.isPositive()) {
+            // Campaign.addLoan credits the principal and reports the loan, so the cash doubles.
+            campaign.addLoan(new Loan(startingCash, STARTING_LOAN_RATE, STARTING_LOAN_YEARS, FinancialTerm.MONTHLY,
+                  STARTING_LOAN_COLLATERAL, campaign.getLocalDate()));
+            LOGGER.info("[CompanyGen][Pipeline]Stage 9: starting loan of {} doubles the starting cash",
+                  startingCash.toAmountAndSymbolString());
         }
-        return total;
     }
 
     /**
@@ -1034,48 +958,60 @@ public final class CommandGenerator {
     }
 
     /**
-     * Stage 7d: applies the Setup tab's personnel-flag toggles to the generation result.
-     *
-     * <ul>
-     *   <li>{@code isAssignCompanyCommanderFlag} → {@link Person#setCommander(boolean)} on the
-     *       commander {@link RulesetRankAssigner} promoted at the campaign-root formation.</li>
-     *   <li>{@code isAssignFounderFlag} → {@link Person#setFounder(boolean)} on every Person this
-     *       generation created. Where the campaign also has {@code USE_FOUNDER_PLOT_ARMOR} set, each
-     *       founder gains a point of Edge, matching what newborn founders receive in
-     *       {@code AbstractProcreation}.</li>
-     *   <li>{@code isAssignMekWarriorsCallSigns} → {@link Person#setCallsign(String)} from
-     *       {@link RandomCallsignGenerator} for every primary-role MekWarrior, skipped in Clan
-     *       campaigns (Clan MekWarriors get their bloodname instead of a fixed-wing-style callsign).</li>
-     * </ul>
+     * Stage 7d: flags the command's leadership. With {@code isAssignCompanyCommanderFlag} on, the
+     * commander {@link RulesetRankAssigner} promoted at the campaign-root formation gets
+     * {@link Person#setCommander(boolean)}, and the next in line the second-in-command flag.
      */
-    private static void applyPersonnelFlags(Campaign campaign, CommandGenerationOptions options,
+    private static void applyCommandFlags(Campaign campaign, CommandGenerationOptions options,
           List<Person> generatedPersons, @Nullable Person rootCommander) {
         if (options.isAssignCompanyCommanderFlag() && rootCommander != null) {
             rootCommander.setCommander(true);
             LOGGER.info("[CompanyGen][Pipeline][Flags] commander flag set on '{}'", rootCommander.getFullName());
             assignSecondInCommand(campaign, generatedPersons);
         }
+    }
+
+    /**
+     * Applies the Setup tab's roster-wide toggles to everyone a build hired. Run once the build is
+     * complete, so the support staff, the vehicle and ship crews and any medical reserve are included.
+     *
+     * <ul>
+     *   <li>{@code isAssignFounderFlag} → {@link Person#setFounder(boolean)} on every person. Where the
+     *       campaign also has {@code USE_FOUNDER_PLOT_ARMOR} set, each founder gains a point of Edge,
+     *       matching what newborn founders receive in {@code AbstractProcreation}.</li>
+     *   <li>{@code isAssignMekWarriorsCallSigns} → {@link Person#setCallsign(String)} from
+     *       {@link RandomCallsignGenerator} for every primary-role MekWarrior who is not Clan
+     *       personnel (Clan warriors carry a bloodname instead of a callsign). Judged per person rather
+     *       than by the campaign's faction, so a Clan command built into a Mercenary campaign gets none.</li>
+     * </ul>
+     *
+     * @param campaign the campaign being built into
+     * @param options  the generation options carrying the toggles
+     * @param hired    everyone the build hired, from {@link #personsAddedSince}
+     */
+    public static void applyRosterFlags(Campaign campaign, CommandGenerationOptions options, List<Person> hired) {
         int founderCount = 0;
         int callsignCount = 0;
         boolean applyFounder = options.isAssignFounderFlag();
-        boolean applyCallsigns = options.isAssignMekWarriorsCallSigns() && !campaign.getPlayerForce().isClanForce();
+        boolean applyCallsigns = options.isAssignMekWarriorsCallSigns();
         boolean applyFounderPlotArmor = campaign.getCampaignOptions().get(CampaignOption.USE_FOUNDER_PLOT_ARMOR);
         RandomCallsignGenerator callsigns = applyCallsigns ? RandomCallsignGenerator.getInstance() : null;
-        for (Person person : generatedPersons) {
-            if (applyFounder) {
+        for (Person person : hired) {
+            if (applyFounder && !person.isFounder()) {
                 person.setFounder(true);
                 founderCount++;
                 if (applyFounderPlotArmor) {
                     person.changeAttributeScore(SkillAttribute.EDGE, 1);
                 }
             }
-            if (applyCallsigns && person.getPrimaryRole() == PersonnelRole.MEKWARRIOR) {
+            if (applyCallsigns && (person.getPrimaryRole() == PersonnelRole.MEKWARRIOR)
+                      && !person.isClanPersonnel()) {
                 person.setCallsign(callsigns.generate());
                 callsignCount++;
             }
         }
-        LOGGER.info("[CompanyGen][Pipeline][Flags] founder={} callsigns={} (clanCampaign={}, founderPlotArmor={})",
-              founderCount, callsignCount, campaign.getPlayerForce().isClanForce(), applyFounderPlotArmor);
+        LOGGER.info("[CompanyGen][Pipeline][Flags] founder={} callsigns={} across {} hired (founderPlotArmor={})",
+              founderCount, callsignCount, hired.size(), applyFounderPlotArmor);
     }
 
     /**
@@ -1192,18 +1128,6 @@ public final class CommandGenerator {
     }
 
     /**
-     * Stage 8: GM-stocks the warehouse with spare parts based on the campaign's auto-logistics
-     * percentages. Mirrors what the WarehouseTab does on a daily refresh: builds a
-     * {@link PartInUse} set for every part type the current force depends on, then asks
-     * {@link PartsInUseManager#stockUpPartsInUseGM} to add enough of each to meet the per-type
-     * target percentage. The percentages themselves come from {@code CampaignOptions.getAutoLogistics*}
-     * — the same values that drive ongoing auto-logistics restocking during play, written by the
-     * Spares tab's spinners.
-     *
-     * <p>Setting all percentages to 0 produces an empty warehouse with no shopping list churn -
-     * effectively disabling spare-part generation.</p>
-     */
-    /**
      * Stage 8b: provisions the cargo DropShips the command needs to haul its own warehouse, per the
      * Cargo Capacity percentage on the Force Generator tab.
      *
@@ -1227,6 +1151,7 @@ public final class CommandGenerator {
                   snapshot.getDropshipPct(), snapshot.getCargoPct());
             return;
         }
+        Set<UUID> unitIdsBefore = snapshotHangarUnitIds(campaign);
         try {
             CargoShipGenerator.Result result = CargoShipGenerator.generate(campaign,
                   snapshot.getFaction(), snapshot.getYear(), snapshot.getRating(),
@@ -1239,6 +1164,7 @@ public final class CommandGenerator {
             LOGGER.error(exception, "[CompanyGen][Cargo] cargo lift generation failed;"
                         + " the command keeps whatever cargo capacity it already had");
         }
+        rankShipsAddedSince(campaign, options, unitIdsBefore);
     }
 
     /**
@@ -1252,6 +1178,11 @@ public final class CommandGenerator {
      */
     // Package-private so the regression test can check the choice reaches the campaign.
     static void applyAugmentationRules(Campaign campaign, CommandGenerationOptions options) {
+        if (!options.shouldApplyAugmentationRules()) {
+            LOGGER.info("[CompanyGen][Pipeline] Stage 7e2: augmentation rules are hidden for the selected faction;"
+                        + " leaving campaign settings unchanged");
+            return;
+        }
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean tracksImplants = options.isUseImplants();
         campaignOptions.set(CampaignOption.USE_IMPLANTS, tracksImplants);
@@ -1338,13 +1269,21 @@ public final class CommandGenerator {
               undercrewed.size(), String.join(", ", undercrewed.subList(0, named)), tail);
     }
 
-    private static SpareCosts stockSpareParts(Campaign campaign) {
+    /**
+     * Stage 8: GM-stocks the warehouse with spare parts based on the campaign's auto-logistics
+     * percentages. Mirrors what the WarehouseTab does on a daily refresh: builds a
+     * {@link PartInUse} set for every part type the current force depends on, then asks
+     * {@link PartsInUseManager#stockUpPartsInUseGM} to add enough of each to meet the per-type
+     * target percentage. The percentages themselves come from {@code CampaignOptions.getAutoLogistics*}
+     * — the same values that drive ongoing auto-logistics restocking during play, written by the
+     * Spares tab's spinners.
+     *
+     * <p>Setting all percentages to 0 produces an empty warehouse with no shopping list churn -
+     * effectively disabling spare-part generation.</p>
+     */
+    private static void stockSpareParts(Campaign campaign) {
         long start = System.nanoTime();
         PartsInUseManager partsInUseManager = new PartsInUseManager(campaign);
-        // Bracket the stock-up with warehouse category totals so the finance stage can price what
-        // was added (the GM stock-up itself is free; the pay-for toggles decide whether the player
-        // is billed for it).
-        Money[] before = warehouseValueByCategory(campaign);
         // ignoreMothballedUnits=true matches WarehouseTab's daily refresh: at generation time
         // nothing is mothballed yet, but keep the call shape consistent with the rest of the
         // codebase. isResupply=false skips the resupply-specific prohibited-unit-type filter.
@@ -1352,35 +1291,8 @@ public final class CommandGenerator {
         // toward the target.
         Set<PartInUse> partsInUse = partsInUseManager.getPartsInUse(true, false, PartQuality.QUALITY_A);
         partsInUseManager.stockUpPartsInUseGM(partsInUse);
-        Money[] after = warehouseValueByCategory(campaign);
-        SpareCosts spareCosts = new SpareCosts(after[0].minus(before[0]), after[1].minus(before[1]),
-              after[2].minus(before[2]));
         long elapsedMs = (System.nanoTime() - start) / 1_000_000;
-        LOGGER.info("[CompanyGen][Pipeline][Spares] reviewed {} distinct part types; added value parts={} armour={} ammo={}; elapsed={}ms",
-              partsInUse.size(), spareCosts.parts().toAmountAndSymbolString(),
-              spareCosts.armour().toAmountAndSymbolString(),
-              spareCosts.ammunition().toAmountAndSymbolString(), elapsedMs);
-        return spareCosts;
-    }
-
-    /**
-     * Sums the warehouse's spare-part value as {@code [parts, armour, ammunition]}, each part's
-     * actual value times its stack quantity. Used to price the stock-up by delta.
-     */
-    private static Money[] warehouseValueByCategory(Campaign campaign) {
-        Money parts = Money.zero();
-        Money armour = Money.zero();
-        Money ammunition = Money.zero();
-        for (Part part : campaign.getPlayerForce().getWarehouse().getParts()) {
-            Money value = part.getActualValue().multipliedBy(part.getQuantity());
-            if (part instanceof Armor) {
-                armour = armour.plus(value);
-            } else if (part instanceof AmmoStorage) {
-                ammunition = ammunition.plus(value);
-            } else {
-                parts = parts.plus(value);
-            }
-        }
-        return new Money[] { parts, armour, ammunition };
+        LOGGER.info("[CompanyGen][Pipeline][Spares] reviewed {} distinct part types; elapsed={}ms",
+              partsInUse.size(), elapsedMs);
     }
 }

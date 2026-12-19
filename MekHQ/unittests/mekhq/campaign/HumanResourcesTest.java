@@ -1218,8 +1218,8 @@ public class HumanResourcesTest {
             // Arrange
             String legacyXml = "<humanResources>"
                                      + "<asTechPool>7</asTechPool>"
-                                     + "<asTechPoolMinutes>3360</asTechPoolMinutes>"
-                                     + "<asTechPoolOvertime>1680</asTechPoolOvertime>"
+                                     + "<asTechPoolMinutes>1000</asTechPoolMinutes>"
+                                     + "<asTechPoolOvertime>500</asTechPoolOvertime>"
                                      + "<medicPool>0</medicPool>"
                                      + "<personnelWhoAdvancedInXP/>"
                                      + "<personnel/>"
@@ -1237,8 +1237,10 @@ public class HumanResourcesTest {
             assertNotNull(loaded);
             assertEquals(7, loaded.getTemporaryAsTechPool(),
                   "asTechPool from legacy node must be read correctly");
-            assertEquals(3360, loaded.getAsTechPoolMinutes(),
+            assertEquals(1000, loaded.getAsTechPoolMinutes(fresh, null),
                   "asTechPoolMinutes from legacy node must be read correctly");
+            assertEquals(500, loaded.getAsTechPoolOvertime(fresh, null),
+                  "asTechPoolOvertime from legacy node must be read correctly");
         }
 
         @Test

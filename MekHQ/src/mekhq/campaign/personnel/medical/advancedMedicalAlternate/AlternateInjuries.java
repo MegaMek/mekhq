@@ -620,14 +620,14 @@ public class AlternateInjuries {
 
     public static final class FracturedUpperArm extends FormattedFracture {
         public FracturedUpperArm() {
-            super(FRACTURE_HEALING_DAYS, COMPOUND_FRACTURE,
+            super(FRACTURE_HEALING_DAYS, FRACTURE_LIMB,
                   Set.of(UPPER_LEFT_ARM, UPPER_RIGHT_ARM));
         }
     }
 
     public static final class FracturedElbow extends FormattedFracture {
         public FracturedElbow() {
-            super(FRACTURE_HEALING_DAYS, COMPOUND_FRACTURE,
+            super(FRACTURE_HEALING_DAYS, FRACTURE_LIMB,
                   Set.of(LEFT_ELBOW, RIGHT_ELBOW));
         }
     }
@@ -661,21 +661,21 @@ public class AlternateInjuries {
 
     public static final class FracturedHand extends FormattedFracture {
         public FracturedHand() {
-            super(FRACTURE_HEALING_DAYS, COMPOUND_FRACTURE,
+            super(FRACTURE_HEALING_DAYS, FRACTURE_LIMB,
                   Set.of(LEFT_HAND, RIGHT_HAND));
         }
     }
 
     public static final class FracturedWrist extends FormattedFracture {
         public FracturedWrist() {
-            super(FRACTURE_HEALING_DAYS, COMPOUND_FRACTURE,
+            super(FRACTURE_HEALING_DAYS, FRACTURE_LIMB,
                   Set.of(LEFT_WRIST, RIGHT_WRIST));
         }
     }
 
     public static final class FracturedForearm extends FormattedFracture {
         public FracturedForearm() {
-            super(FRACTURE_HEALING_DAYS, COMPOUND_FRACTURE,
+            super(FRACTURE_HEALING_DAYS, FRACTURE_LIMB,
                   Set.of(LEFT_FOREARM, RIGHT_FOREARM));
         }
     }
@@ -2340,7 +2340,10 @@ public class AlternateInjuries {
         FractureRepair() {
             super();
             this.simpleName = getTextAt(RESOURCE_BUNDLE, "AlternateInjuries.FRACTURE_REPAIR.simpleName");
-            this.allowedLocations = Set.of(SKULL, JAW, RIBS, GROIN);
+            // Every location a fracture can sit under. The arm and leg cover the bones along the whole limb; the hand
+            // and foot cover only their own bones, for a quicker procedure when that's all that's broken.
+            this.allowedLocations = Set.of(SKULL, JAW, RIBS, GROIN, LEFT_ARM, RIGHT_ARM, LEFT_HAND, RIGHT_HAND,
+                  LEFT_LEG, RIGHT_LEG, LEFT_FOOT, RIGHT_FOOT);
             this.injuryEffect = NONE;
         }
 

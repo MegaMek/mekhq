@@ -34,7 +34,6 @@ package mekhq.campaign.mission.contract.utilities;
 
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.enums.DailyReportType.TECHNICAL;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
@@ -52,6 +51,7 @@ import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.JumpPath;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.events.units.UnitChangedEvent;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Detachment;
@@ -87,9 +87,9 @@ public class ContractAutomation {
      *
      * <p>Regardless of the transit choice the contract is dated to <b>start on the day the force should arrive</b> at
      * the target system (today plus the computed travel time; today if already there). When {@code mothball} is set,
-     * eligible units are GM-mothballed first. When {@code travel} is set and a jump path exists, the jump is plotted
-     * and the journey is charged; if it is not set, the player is left to make the trip themselves but the contract
-     * still starts on the projected arrival day.</p>
+     * eligible units are GM-mothballed first. When {@code travel} is set and a jump path exists, the journey is charged
+     * and, if the charge succeeds, the jump is plotted. If {@code travel} is not set, or the journey cannot be afforded,
+     * the player is left to make the trip themselves but the contract still starts on the projected arrival day.</p>
      *
      * @param campaign the current campaign
      * @param contract the contract being started
@@ -129,29 +129,27 @@ public class ContractAutomation {
             return;
         }
 
-            campaign.getPlayerForce().getForceDetachment().getCurrentLocation().setJumpPath(jumpPath);
-            campaign.getUnits().forEach(unit -> unit.setSite(Unit.SITE_FACILITY_BASIC));
-            campaign.getGUI().refreshAllTabs();
-
-        Detachment detachment = playerForce.getForceDetachment();
-        TransportCostCalculations costCalculations = new TransportCostCalculations(detachment.getHangar().getUnits(),
-              playerForce.getWarehouse().getSpareParts(),
-              detachment.getPersonnel().values(),
-              EXP_REGULAR);
-        Money cost = costCalculations.calculateJumpCostForEntireJourney(travelDays, jumpPath.getJumps());
+        TransportCostCalculations costCalculations = campaign.getTransportCostCalculation();
+        Money cost = costCalculations.calculateJourneyCost(campaign.getCampaignOptions(), jumpPath);
 
         // Hyperlinked so the player can jump straight to the destination on the interstellar map.
         PlanetarySystem targetPlanetarySystem = contract.getTargetSystem();
         String targetSystem = (targetPlanetarySystem == null) ?
                                     contract.getTargetSystemName(campaign.getLocalDate()) :
                                     targetPlanetarySystem.getHyperlinkedName(campaign.getLocalDate());
-        // performJumpTransaction returns an empty string when the charge succeeded.
+        // performJumpTransaction returns an empty string when the charge succeeded, or when 'Pay for Transport' is
+        // disabled and no charge is made. The force only departs once the journey is paid for (or free); otherwise the
+        // player is left to make the trip themselves, as when travel is not chosen.
+        boolean isPayForTransport = campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT);
         String jumpReport = TransportCostCalculations.performJumpTransaction(playerForce.getFinances(),
               jumpPath,
               campaign.getLocalDate(),
               cost,
-              campaign.getCurrentSystem());
+              campaign.getCurrentSystem(),
+              isPayForTransport);
         if (jumpReport.isBlank()) {
+            currentLocation.setJumpPath(jumpPath);
+            campaign.getUnits().forEach(unit -> unit.setSite(Unit.SITE_FACILITY_BASIC));
             campaign.addReport(GENERAL, getFormattedTextAt(RESOURCE_BUNDLE, "transitDescription.report",
                   targetSystem, travelDays));
         } else {
@@ -167,17 +165,24 @@ public class ContractAutomation {
      * arrives. Only units belonging to {@code detachment} are affected; other detachments of the same force are left
      * untouched.
      *
+     * <p>Newly mothballed units are added to any units the detachment is already holding for automated activation,
+     * never replacing them. Running this again while units are still mothballed from an earlier run (for example,
+     * confirming the mothball prompt when plotting a route by hand after a contract start already mothballed the force)
+     * would otherwise find nothing left to mothball and leave those units mothballed on arrival.</p>
+     *
      * @param campaign   The current campaign.
      * @param detachment The detachment whose units are being mothballed.
      */
     public static void performAutomatedMothballing(Campaign campaign, Detachment detachment) {
-        List<UUID> mothballTargets = new ArrayList<>();
+        List<UUID> mothballTargets = new ArrayList<>(detachment.getAutomatedMothballUnits());
         MothballUnitAction mothballUnitAction = new MothballUnitAction(null, true);
 
         // Gathered before any unit is mothballed, as mothballing takes a unit out of its formation.
         for (Unit unit : getAutomatedMothballingConsideredUnits(campaign, detachment)) {
             if (canBeMothballedNow(unit)) {
-                mothballTargets.add(unit.getId());
+                if (!mothballTargets.contains(unit.getId())) {
+                    mothballTargets.add(unit.getId());
+                }
 
                 mothballUnitAction.execute(campaign, unit);
                 MekHQ.triggerEvent(new UnitChangedEvent(unit));
@@ -309,6 +314,30 @@ public class ContractAutomation {
 
         // We still want to clear out any units
         detachment.setAutomatedMothballUnits(new ArrayList<>());
+    }
+
+    /**
+     * Activates the units the given {@link Detachment} mothballed for a journey that was cancelled before it left the
+     * world. With the trip gone no arrival will ever come to activate them, so they would otherwise stay mothballed
+     * until the detachment next travels somewhere.
+     *
+     * <p>Nothing happens while the detachment is still in space (for example, part-way to the jump point): its units
+     * stay mothballed and are activated as normal when a new course brings it to a world.</p>
+     *
+     * @param campaign   The current campaign.
+     * @param detachment The detachment whose trip was cancelled.
+     */
+    public static void performActivationAfterCancelledTrip(Campaign campaign, Detachment detachment) {
+        if (detachment.getAutomatedMothballUnits().isEmpty()) {
+            return;
+        }
+
+        AbstractLocation currentLocation = detachment.getCurrentLocation();
+        if ((currentLocation == null) || !currentLocation.isOnPlanet()) {
+            return;
+        }
+
+        performAutomatedActivation(campaign, detachment);
     }
 
     private static void fillTempPools(Campaign campaign) {

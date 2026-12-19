@@ -299,6 +299,150 @@ class RoutePlanningIntentTest {
         assertSame(origin, initializedIntent.getOrigin());
     }
 
+    @Test
+    void inSystemCourseRunsBetweenTwoWorldsWithoutAJump() {
+        PlanetarySystem home = system("Home");
+        Planet departure = world("departure", home);
+        Planet destination = world("destination", home);
+        RoutePlanningIntent intent = new RoutePlanningIntent(home);
+
+        assertTrue(intent.plotInSystem(departure, destination).changed());
+
+        JumpPath course = intent.getJumpPath();
+        assertIterableEquals(List.of(home), course.getSystems());
+        assertEquals(0, course.getJumps());
+        assertSame(departure, course.getOriginPlanet());
+        assertSame(destination, course.getTargetPlanet());
+        assertTrue(course.isInSystemTransfer());
+        assertEquals(home, intent.getOrigin());
+        assertIterableEquals(List.of(home), intent.getRequestedStops());
+    }
+
+    @Test
+    void inSystemCourseFromTheJumpPointHasNoDepartureWorld() {
+        PlanetarySystem home = system("Home");
+        Planet destination = world("destination", home);
+        RoutePlanningIntent intent = new RoutePlanningIntent(home);
+
+        assertTrue(intent.plotInSystem(null, destination).changed());
+
+        JumpPath course = intent.getJumpPath();
+        assertNull(course.getOriginPlanet());
+        assertSame(destination, course.getTargetPlanet());
+        assertFalse(course.isInSystemTransfer(), "Without a departure world the course is an inbound leg");
+    }
+
+    @Test
+    void inSystemCourseNeedsADifferentWorldOfTheSameSystem() {
+        PlanetarySystem home = system("Home");
+        Planet departure = world("departure", home);
+        Planet elsewhere = world("elsewhere", system("Elsewhere"));
+        RoutePlanningIntent intent = new RoutePlanningIntent(home);
+
+        assertFalse(intent.plotInSystem(departure, departure).changed());
+        assertFalse(intent.plotInSystem(departure, elsewhere).changed());
+        assertFalse(intent.plotInSystem(departure, null).changed());
+        assertTrue(intent.getJumpPath().isEmpty());
+    }
+
+    @Test
+    void fleetMovingAlongRouteDropsReachedSystemsAndStops() {
+        PlanetarySystem origin = system("Origin");
+        PlanetarySystem firstStop = system("First Stop");
+        PlanetarySystem intermediate = system("Intermediate");
+        PlanetarySystem destination = system("Destination");
+        Planet target = world("target", destination);
+        RoutePlanningIntent intent = new RoutePlanningIntent(origin);
+        RoutePlanningIntent.SegmentPlanner planner = planner(Map.of(
+              new Leg(origin, firstStop), List.of(origin, firstStop),
+              new Leg(firstStop, destination), List.of(firstStop, intermediate, destination)));
+        assertTrue(intent.plot(origin, firstStop, planner).changed());
+        assertTrue(intent.appendToPlanet(target, planner).changed());
+
+        assertTrue(intent.moveOriginTo(firstStop, planner(Map.of())).changed());
+        assertSame(firstStop, intent.getOrigin());
+        assertIterableEquals(List.of(destination), intent.getRequestedStops());
+        assertIterableEquals(List.of(firstStop, intermediate, destination), intent.getJumpPath().getSystems());
+        assertSame(target, intent.getJumpPath().getTargetPlanet());
+
+        assertTrue(intent.moveOriginTo(intermediate, planner(Map.of())).changed());
+        assertSame(intermediate, intent.getOrigin());
+        assertIterableEquals(List.of(destination), intent.getRequestedStops());
+        assertIterableEquals(List.of(intermediate, destination), intent.getJumpPath().getSystems());
+        assertSame(target, intent.getJumpPath().getTargetPlanet());
+    }
+
+    @Test
+    void fleetReachingFinalStopClearsRouteFromItsNewSystem() {
+        PlanetarySystem origin = system("Origin");
+        PlanetarySystem intermediate = system("Intermediate");
+        PlanetarySystem destination = system("Destination");
+        RoutePlanningIntent intent = new RoutePlanningIntent(origin);
+        assertTrue(intent.plot(origin, destination,
+              planner(Map.of(new Leg(origin, destination), List.of(origin, intermediate, destination)))).changed());
+
+        assertTrue(intent.moveOriginTo(destination, planner(Map.of())).changed());
+
+        assertSame(destination, intent.getOrigin());
+        assertTrue(intent.getRequestedStops().isEmpty());
+        assertTrue(intent.getJumpPath().isEmpty());
+    }
+
+    @Test
+    void fleetLeavingRouteReplotsRemainingStopsFromItsNewSystem() {
+        PlanetarySystem origin = system("Origin");
+        PlanetarySystem intermediate = system("Intermediate");
+        PlanetarySystem destination = system("Destination");
+        PlanetarySystem elsewhere = system("Elsewhere");
+        RoutePlanningIntent intent = new RoutePlanningIntent(origin);
+        assertTrue(intent.plot(origin, destination,
+              planner(Map.of(new Leg(origin, destination), List.of(origin, intermediate, destination)))).changed());
+
+        assertTrue(intent.moveOriginTo(elsewhere,
+              planner(Map.of(new Leg(elsewhere, destination), List.of(elsewhere, destination)))).changed());
+
+        assertSame(elsewhere, intent.getOrigin());
+        assertIterableEquals(List.of(destination), intent.getRequestedStops());
+        assertIterableEquals(List.of(elsewhere, destination), intent.getJumpPath().getSystems());
+    }
+
+    @Test
+    void fleetLeavingRouteWithNoCourseOnwardClearsRoute() {
+        PlanetarySystem origin = system("Origin");
+        PlanetarySystem destination = system("Destination");
+        PlanetarySystem elsewhere = system("Elsewhere");
+        RoutePlanningIntent intent = new RoutePlanningIntent(origin);
+        assertTrue(intent.plot(origin, destination,
+              planner(Map.of(new Leg(origin, destination), List.of(origin, destination)))).changed());
+
+        assertTrue(intent.moveOriginTo(elsewhere, planner(Map.of())).changed());
+
+        assertSame(elsewhere, intent.getOrigin());
+        assertTrue(intent.getRequestedStops().isEmpty());
+        assertTrue(intent.getJumpPath().isEmpty());
+    }
+
+    @Test
+    void routeAlreadyStartingAtFleetSystemIsUnchanged() {
+        PlanetarySystem origin = system("Origin");
+        PlanetarySystem destination = system("Destination");
+        RoutePlanningIntent intent = new RoutePlanningIntent(origin);
+        assertTrue(intent.plot(origin, destination,
+              planner(Map.of(new Leg(origin, destination), List.of(origin, destination)))).changed());
+
+        assertFalse(intent.moveOriginTo(origin, planner(Map.of())).changed());
+        assertFalse(intent.moveOriginTo(null, planner(Map.of())).changed());
+
+        assertSame(origin, intent.getOrigin());
+        assertIterableEquals(List.of(origin, destination), intent.getJumpPath().getSystems());
+    }
+
+    private static Planet world(String id, PlanetarySystem system) {
+        Planet planet = new Planet(id);
+        planet.setParentSystem(system);
+        return planet;
+    }
+
     private static PlanetarySystem system(String name) {
         return new PlanetarySystem(name);
     }

@@ -40,7 +40,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Tests the contract-type-to-enemy-profile mapping. The groupings encode who each kind of operation is fought against
- * in the fiction (rebels for riots, raiders for rear-area postings, actual belligerents for assaults...), so a change
+ * in the fiction (rebels for riots, the employer's own trainees for cadre duty, actual belligerents for assaults...), so a change
  * here should be a conscious design decision, not a side effect.
  */
 class EnemySelectionProfileTest {
@@ -58,8 +58,8 @@ class EnemySelectionProfileTest {
     }
 
     @Test
-    void cadreDutyMapsToRaiders() {
-        assertEquals(EnemySelectionProfile.RAIDERS,
+    void cadreDutyMapsToEmployer() {
+        assertEquals(EnemySelectionProfile.EMPLOYER,
               ContractObjectiveType.CADRE_DUTY.getEnemySelectionProfile());
     }
 

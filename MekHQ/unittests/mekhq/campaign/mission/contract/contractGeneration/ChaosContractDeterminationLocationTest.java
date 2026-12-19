@@ -37,12 +37,18 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import java.util.function.ToDoubleFunction;
 
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
+import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.RandomFactionGenerator;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 /**
@@ -59,13 +65,13 @@ class ChaosContractDeterminationLocationTest {
     void whenThePlayerAttacksTheEmployerIsTheAttacker() {
         ILocation location = mock(ILocation.class);
         RandomFactionGenerator generator = mock(RandomFactionGenerator.class);
-        when(generator.getMissionTarget(eq(EMPLOYER), eq(ENEMY), any(), any())).thenReturn("attacker-target");
+        when(generator.getMissionTarget(eq(EMPLOYER), eq(ENEMY), any(), any(), any())).thenReturn("attacker-target");
 
         try (MockedStatic<RandomFactionGenerator> rfg = mockStatic(RandomFactionGenerator.class)) {
             rfg.when(RandomFactionGenerator::getInstance).thenReturn(generator);
 
             String target = ChaosContractDeterminationLocation.determineContractLocation(
-                  ContractObjectiveType.GARRISON_DUTY, true, EMPLOYER, ENEMY, location);
+                  ContractObjectiveType.GARRISON_DUTY, true, EMPLOYER, ENEMY, location, 3);
 
             assertEquals("attacker-target", target, "employer should be passed as the attacker faction");
         }
@@ -75,15 +81,59 @@ class ChaosContractDeterminationLocationTest {
     void whenThePlayerDefendsTheEnemyIsTheAttacker() {
         ILocation location = mock(ILocation.class);
         RandomFactionGenerator generator = mock(RandomFactionGenerator.class);
-        when(generator.getMissionTarget(eq(ENEMY), eq(EMPLOYER), any(), any())).thenReturn("defender-target");
+        when(generator.getMissionTarget(eq(ENEMY), eq(EMPLOYER), any(), any(), any())).thenReturn("defender-target");
 
         try (MockedStatic<RandomFactionGenerator> rfg = mockStatic(RandomFactionGenerator.class)) {
             rfg.when(RandomFactionGenerator::getInstance).thenReturn(generator);
 
             String target = ChaosContractDeterminationLocation.determineContractLocation(
-                  ContractObjectiveType.GARRISON_DUTY, false, EMPLOYER, ENEMY, location);
+                  ContractObjectiveType.GARRISON_DUTY, false, EMPLOYER, ENEMY, location, 3);
 
             assertEquals("defender-target", target, "with the player defending, the enemy is the attacker faction");
         }
+    }
+
+    @Test
+    void targetsWithinTheDistanceTravelPayCoversAreAllEquallyLikely() {
+        // A 3-month contract covers a month of travel: four 30 LY jumps
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(120, 3));
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(0, 3));
+    }
+
+    @Test
+    void targetsBeyondTheDistanceTravelPayCoversHalveEveryTwoJumps() {
+        assertEquals(0.5, ChaosContractDeterminationLocation.getTravelDistanceWeight(180, 3), 1e-9);
+        assertEquals(0.25, ChaosContractDeterminationLocation.getTravelDistanceWeight(240, 3), 1e-9);
+    }
+
+    /** The distance weighting uses the contract's rolled length, which may differ from its objective's usual one. */
+    @Test
+    void targetSelectionWeighsDistanceByTheRolledLength() {
+        PlanetarySystem currentSystem = mock(PlanetarySystem.class);
+        PlanetarySystem target = mock(PlanetarySystem.class);
+        when(currentSystem.getDistanceTo(target)).thenReturn(180.0);
+        ILocation location = mock(ILocation.class);
+        when(location.getCurrentSystem()).thenReturn(currentSystem);
+        RandomFactionGenerator generator = mock(RandomFactionGenerator.class);
+
+        try (MockedStatic<RandomFactionGenerator> rfg = mockStatic(RandomFactionGenerator.class)) {
+            rfg.when(RandomFactionGenerator::getInstance).thenReturn(generator);
+
+            ChaosContractDeterminationLocation.determineContractLocation(ContractObjectiveType.GARRISON_DUTY, true,
+                  EMPLOYER, ENEMY, location, 3);
+            ChaosContractDeterminationLocation.determineContractLocation(ContractObjectiveType.GARRISON_DUTY, true,
+                  EMPLOYER, ENEMY, location, 6);
+        }
+
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<ToDoubleFunction<PlanetarySystem>> weights = ArgumentCaptor.forClass(ToDoubleFunction.class);
+        verify(generator, times(2)).getMissionTarget(eq(EMPLOYER), eq(ENEMY), any(), any(), weights.capture());
+        assertEquals(0.5, weights.getAllValues().get(0).applyAsDouble(target), 1e-9);
+        assertEquals(1.0, weights.getAllValues().get(1).applyAsDouble(target), 1e-9);
+    }
+
+    @Test
+    void longerContractsReachFurther() {
+        assertEquals(1.0, ChaosContractDeterminationLocation.getTravelDistanceWeight(240, 6));
     }
 }

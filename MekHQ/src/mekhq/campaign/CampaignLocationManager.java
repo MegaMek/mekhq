@@ -33,6 +33,9 @@
 
 package mekhq.campaign;
 
+import static mekhq.campaign.enums.DailyReportType.GENERAL;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+
 import java.io.PrintWriter;
 import java.util.*;
 
@@ -47,6 +50,7 @@ import mekhq.campaign.events.TransitCompleteEvent;
 import mekhq.campaign.events.parts.PartChangedEvent;
 import mekhq.campaign.events.persons.PersonChangedEvent;
 import mekhq.campaign.events.units.UnitChangedEvent;
+import mekhq.campaign.force.Detachment;
 import mekhq.campaign.location.AcademyCampusLocation;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.location.LocationDispatch;
@@ -65,6 +69,17 @@ import mekhq.utilities.MHQXMLUtility;
  */
 public class CampaignLocationManager {
     private static final MMLogger LOGGER = MMLogger.create(CampaignLocationManager.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.Campaign";
+
+    /**
+     * Whether players may create new bases and send people, units and parts to them.
+     *
+     * <p>Turned off while known base bugs are fixed, because some of them can damage a campaign. Existing bases keep
+     * working, and anything at a base can still be sent back to the Main Force. Set to {@code true} to restore the
+     * "Send To" base entries, the "New Base..." entry, the jump blocker's "Leave at new base" choice and base
+     * configuration.</p>
+     */
+    public static final boolean IS_BASE_TRAVEL_ENABLED = false;
 
     private final List<AbstractLocation> locations = new ArrayList<>();
     private final Set<PlayerBase> playerBases = new LinkedHashSet<>();
@@ -205,6 +220,21 @@ public class CampaignLocationManager {
             }
         }
         return null;
+    }
+
+    /**
+     * Cancels any not-yet-dispatched travel queued for {@code traveler}, leaving it at its current (origin) location.
+     *
+     * @param traveler the person, unit, or part whose queued travel should be cancelled
+     *
+     * @return the destination the traveler had been queued for, or {@code null} if it was not queued
+     */
+    public @Nullable ILocation cancelPendingTravel(ILocation traveler) {
+        ILocation cancelledDestination = removeFromPendingTravel(traveler);
+        if (cancelledDestination != null) {
+            fireLocationChanged(traveler);
+        }
+        return cancelledDestination;
     }
 
     /**
@@ -363,6 +393,8 @@ public class CampaignLocationManager {
      * Dispatches all travel queued via {@link #queueTravel}, one {@link LocationDispatch} call per queued route.
      * Travelers that have left the campaign since they were queued (a removed person, a sold unit, a sold or consumed
      * part) are skipped with a warning — dispatching them would re-add them to the destination's hangar or warehouse.
+     * Travelers committed since they were queued (deployed to a scenario, or a part reserved for repair work) stay
+     * where they are, with a daily report line.
      *
      * <p>Must run at the start of a new day, before location transit is advanced, so that the departure system resolved
      * at dispatch time matches where the travelers were when the travel was queued.</p>
@@ -370,26 +402,67 @@ public class CampaignLocationManager {
      * @param campaign the active campaign; must not be {@code null}
      */
     public void dispatchPendingTravel(Campaign campaign) {
+        // Filter every route first, so a traveler that stays behind no longer counts as queued while the dispatches
+        // below work out which techs are left behind
         for (Map.Entry<TravelRoute, List<ILocation>> entry : pendingTravel.entrySet()) {
-            List<ILocation> travelers = filterTravelersStillInCampaign(entry.getValue(), campaign);
-            if (!travelers.isEmpty()) {
-                LocationDispatch.dispatchTravelers(travelers, entry.getKey().destination(), campaign);
+            entry.setValue(filterTravelersFreeToLeave(entry.getValue(), campaign));
+        }
+        for (Map.Entry<TravelRoute, List<ILocation>> entry : pendingTravel.entrySet()) {
+            if (!entry.getValue().isEmpty()) {
+                LocationDispatch.dispatchTravelers(new ArrayList<>(entry.getValue()), entry.getKey().destination(),
+                      campaign);
             }
         }
         pendingTravel.clear();
     }
 
-    private List<ILocation> filterTravelersStillInCampaign(List<ILocation> travelers, Campaign campaign) {
+    /**
+     * Keeps the queued travelers that can still leave. Travel is queued a day ahead, so a traveler may have been
+     * committed in the meantime: a unit or person deployed to a scenario, or a part reserved for repair work. Those
+     * stay where they are and the player is told why.
+     */
+    private List<ILocation> filterTravelersFreeToLeave(List<ILocation> travelers, Campaign campaign) {
         List<ILocation> stillPresent = new ArrayList<>();
         for (ILocation traveler : travelers) {
-            if (isStillInCampaign(traveler, campaign)) {
-                stillPresent.add(traveler);
-            } else {
+            if (!isStillInCampaign(traveler, campaign)) {
                 LOGGER.warn("dispatchPendingTravel: queued {} left the campaign before dispatch — skipping",
                       traveler.getClass().getSimpleName());
+                continue;
             }
+            String stayReportKey = findStayBehindReason(traveler);
+            if (stayReportKey != null) {
+                campaign.addReport(GENERAL, getFormattedTextAt(RESOURCE_BUNDLE, stayReportKey,
+                      describeTraveler(traveler)));
+                fireLocationChanged(traveler);
+                continue;
+            }
+            stillPresent.add(traveler);
         }
         return stillPresent;
+    }
+
+    /**
+     * @return the report key explaining why {@code traveler} can no longer leave, or {@code null} if it is free to
+     *       go. Students are not checked here, because education queues their own trips to and from campus.
+     */
+    private static @Nullable String findStayBehindReason(ILocation traveler) {
+        return switch (traveler) {
+            case Unit unit -> unit.isDeployed() ? "CampaignLocationManager.deployedStaysBehind.report" : null;
+            case Person person -> person.isDeployed() ? "CampaignLocationManager.deployedStaysBehind.report" : null;
+            case Part part -> (part.isReservedForRefit() || part.isReservedForReplacement())
+                                    ? "CampaignLocationManager.reservedPartStaysBehind.report"
+                                    : null;
+            default -> null;
+        };
+    }
+
+    private static String describeTraveler(ILocation traveler) {
+        return switch (traveler) {
+            case Unit unit -> unit.getName();
+            case Person person -> person.getHyperlinkedFullTitle();
+            case Part part -> part.getName();
+            default -> traveler.toString();
+        };
     }
 
     private boolean isStillInCampaign(ILocation traveler, Campaign campaign) {
@@ -417,11 +490,13 @@ public class CampaignLocationManager {
         for (PlayerBase base : playerBases) {
             base.processArrivals(campaign);
         }
-        campaign.getPlayerForce().getDetachmentLocationManager().processArrivals(campaign);
+        for (Detachment detachment : campaign.getPlayerForce().getDetachments()) {
+            detachment.getDetachmentLocationManager().processArrivals(campaign);
+        }
     }
 
     /**
-     * Finds a part in the campaign warehouse or any base warehouse by its campaign-wide identity.
+     * Finds a part in any detachment or base warehouse by its campaign-wide identity.
      *
      * @param campaign the campaign
      * @param uniqueId the part's identity
@@ -434,7 +509,7 @@ public class CampaignLocationManager {
     }
 
     /**
-     * Finds the warehouse whose stock holds this exact part: the campaign warehouse or a base's. This is where the
+     * Finds the warehouse whose stock holds this exact part: a detachment's warehouse or a base's. This is where the
      * part is kept, which can differ from where its unit is.
      *
      * @param campaign the campaign
@@ -449,9 +524,10 @@ public class CampaignLocationManager {
     }
 
     private @Nullable LocalWarehouse warehouseContaining(Campaign campaign, UUID uniqueId) {
-        LocalWarehouse mainWarehouse = campaign.getPlayerForce().getWarehouse();
-        if (mainWarehouse.getPart(uniqueId) != null) {
-            return mainWarehouse;
+        for (LocalWarehouse forceWarehouse : campaign.getPlayerForce().allWarehouses()) {
+            if (forceWarehouse.getPart(uniqueId) != null) {
+                return forceWarehouse;
+            }
         }
         for (PlayerBase base : playerBases) {
             if (base.getBaseWarehouse().getPart(uniqueId) != null) {
@@ -463,7 +539,7 @@ public class CampaignLocationManager {
 
     /**
      * Finds a part named by its number in an older save, which did not say which warehouse the number belongs to.
-     * The campaign warehouse is searched first, then each base's; when more than one warehouse has a part with that
+     * Detachment warehouses are searched first, then each base's; when more than one warehouse has a part with that
      * number the choice is logged, because it may be the wrong part.
      *
      * @param campaign     the campaign
@@ -473,7 +549,12 @@ public class CampaignLocationManager {
      */
     public @Nullable Part findPartByLegacyNumber(Campaign campaign, int legacyNumber) {
         Part part = findPartAnywhere(campaign, legacyNumber);
-        int warehousesWithThatNumber = (campaign.getPlayerForce().getWarehouse().getPart(legacyNumber) == null) ? 0 : 1;
+        int warehousesWithThatNumber = 0;
+        for (LocalWarehouse forceWarehouse : campaign.getPlayerForce().allWarehouses()) {
+            if (forceWarehouse.getPart(legacyNumber) != null) {
+                warehousesWithThatNumber++;
+            }
+        }
         for (PlayerBase base : playerBases) {
             if (base.getBaseWarehouse().getPart(legacyNumber) != null) {
                 warehousesWithThatNumber++;
@@ -487,13 +568,15 @@ public class CampaignLocationManager {
     }
 
     /**
-     * Searches the campaign warehouse then all base warehouses for a part by number. Numbers repeat between
+     * Searches the detachment warehouses then all base warehouses for a part by number. Numbers repeat between
      * warehouses, so this can find the wrong part; prefer {@link #findPartAnywhere(Campaign, UUID)}.
      */
     public @Nullable Part findPartAnywhere(Campaign campaign, int partId) {
-        Part part = campaign.getPlayerForce().getWarehouse().getPart(partId);
-        if (part != null) {
-            return part;
+        for (LocalWarehouse forceWarehouse : campaign.getPlayerForce().allWarehouses()) {
+            Part part = forceWarehouse.getPart(partId);
+            if (part != null) {
+                return part;
+            }
         }
         for (PlayerBase base : playerBases) {
             Part basePart = base.getBaseWarehouse().getPart(partId);

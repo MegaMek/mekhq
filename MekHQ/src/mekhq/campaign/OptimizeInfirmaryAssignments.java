@@ -32,13 +32,21 @@
  */
 package mekhq.campaign;
 
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
+import jakarta.annotation.Nullable;
 import mekhq.MekHQ;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonMedicalAssignmentEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.medical.SurgeonRanking;
 
 /**
  * Handles the optimization of doctor-to-patient assignments.
@@ -49,9 +57,9 @@ import mekhq.campaign.personnel.Person;
  *
  * <p>Key features of this class include:</p>
  * <ul>
- *   <li>Sorting doctors by their experience level to ensure the most skilled doctors are utilized first.</li>
- *   <li>Sorting patients by the severity of their medical needs, prioritizing critically injured individuals
- *       and deprioritizing prisoners.</li>
+ *   <li>Sorting doctors by their Surgery skill to ensure the most skilled doctors are utilized first.</li>
+ *   <li>Sorting patients so all non-prisoners come before all prisoners, then by the severity of their medical
+ *       needs, prioritizing critically injured individuals.</li>
  *   <li>Assigning doctors to patients based on the sorted lists, ensuring capacity limits are adhered to
  *       while maintaining an efficient assignment strategy.</li>
  *   <li>Generating medical assignment events for doctor-patient pairings, which can be tracked throughout
@@ -76,8 +84,9 @@ public class OptimizeInfirmaryAssignments {
      * their injuries. It then assigns doctors to patients until either all doctors or all patients are exhausted. Each
      * doctor is assigned a limited number of patients based on the campaign's configuration.</p>
      *
-     * <p>Priority is given to patients with the most severe injuries, with prisoners considered lower
-     * priority than other personnel. The assignment also generates a medical assignment event for each pairing.</p>
+     * <p>All non-prisoners are given priority over all prisoners, and within each group priority is given to the
+     * patients with the most severe injuries. The assignment also generates a medical assignment event for each
+     * pairing.</p>
      */
     public OptimizeInfirmaryAssignments(Campaign campaign) {
         // Get campaign configuration details
@@ -87,11 +96,11 @@ public class OptimizeInfirmaryAssignments {
         final int maximumPatients = campaignOptions.get(CampaignOption.MAXIMUM_PATIENTS);
         final int healingWaitingPeriod = campaignOptions.get(CampaignOption.HEAL_WAITING_PERIOD);
 
-        // First, order the doctors based on experience level, highest to lowest
+        // First, order the doctors based on Surgery skill, highest to lowest
         organizeDoctors();
 
-        // Then, order the patients based on severity of injuries,
-        // rating prisoners as a lower priority than all other personnel.
+        // Then, order the patients so all non-prisoners come before all prisoners, and by severity of injuries
+        // within each group.
         organizePatients();
 
         // Assign doctors to patients
@@ -110,7 +119,7 @@ public class OptimizeInfirmaryAssignments {
      * <p>This method ensures that each doctor is assigned to a limited number of patients, determined by their
      * calculated medical capacity. It first unassigns any existing doctor assignments for the provided patients, then
      * assigns doctors to the patients one by one. If a doctor reaches their capacity, the next available doctor is
-     * assigned. Any remaining unassigned patients are left without a doctor when all doctors are exhausted.</p>
+     * assigned. Doctors never treat themselves; an injured doctor is given the next doctor in the list. Any remaining unassigned patients are left without a doctor when all doctors are exhausted.</p>
      *
      * @param isDoctorsUseAdministration A flag indicating whether the administrative skills of the doctors should be
      *                                   factored into their medical capacity calculation.
@@ -134,9 +143,8 @@ public class OptimizeInfirmaryAssignments {
                                     campaign.getPlayerForce().calculateMASHTheaterCapacity(campaign) :
                                     Integer.MAX_VALUE;
 
+        Map<UUID, Integer> remainingCapacityByDoctor = new HashMap<>();
         int totalPatientCounter = 0;
-        int patientCounter = 0;
-        int doctorCapacity = 0;
 
         for (Person patient : patients) {
             patient.setDoctorId(null, healingWaitingPeriod);
@@ -146,77 +154,117 @@ public class OptimizeInfirmaryAssignments {
                 continue;
             }
 
-            if (isOnContractAndPlanetside && totalPatientCounter >= mashTheatreCapacity) {
+            boolean isInTheatres = LocationUtils.isWithMainForce(patient, campaign);
+            if (isOnContractAndPlanetside && isInTheatres && (totalPatientCounter >= mashTheatreCapacity)) {
                 // Similar to the above, we're just unassigning doctors for any remaining patients.
                 continue;
             }
 
-            Person doctor = doctors.getFirst();
-            if (doctorCapacity == 0) {
-                doctorCapacity = doctor.getDoctorMedicalCapacity(isDoctorsUseAdministration, maximumPatients);
-            }
-
-            if (doctorCapacity == 0) {
+            Person doctor = findAvailableDoctor(patient,
+                  doctors,
+                  remainingCapacityByDoctor,
+                  isDoctorsUseAdministration,
+                  maximumPatients);
+            if (doctor == null) {
+                // The only doctor with room left is the patient themselves
                 continue;
             }
 
             // Make the assignment
             patient.setDoctorId(doctor.getId(), healingWaitingPeriod);
-            totalPatientCounter++;
+            if (isInTheatres) {
+                // Only the main force's patients fill its MASH theatres
+                totalPatientCounter++;
+            }
             MekHQ.triggerEvent(new PersonMedicalAssignmentEvent(doctor, patient));
 
-            // Check if the current doctor has reached their patient limit
-            if (++patientCounter == doctorCapacity) {
-                doctors.removeFirst(); // Move to the next doctor
-                patientCounter = 0; // Reset patient counter
-                doctorCapacity = 0; // Reset doctor capacity
+            // Check if the doctor has reached their patient limit
+            int remainingCapacity = remainingCapacityByDoctor.get(doctor.getId()) - 1;
+            remainingCapacityByDoctor.put(doctor.getId(), remainingCapacity);
+            if (remainingCapacity <= 0) {
+                doctors.remove(doctor);
             }
         }
     }
 
     /**
-     * Organizes the list of doctors in descending order of experience level.
+     * Finds the highest-priority doctor who can take on the given patient.
      *
-     * <p>This method sorts the doctors within the campaign, prioritizing those with the highest
-     * experience levels so that the most skilled doctors are assigned first.</p>
+     * <p>Doctors never treat themselves, so a doctor who is also the patient is passed over in favour of the next
+     * doctor in the list. Doctors with no room for patients are dropped from the list as they are found.</p>
+     *
+     * @param patient                    the patient needing a doctor
+     * @param doctors                    the available doctors, highest priority first
+     * @param remainingCapacityByDoctor  each doctor's remaining patient capacity, filled in as doctors are first
+     *                                   considered
+     * @param isDoctorsUseAdministration whether Administration affects a doctor's medical capacity
+     * @param maximumPatients            the base number of patients a doctor can handle
+     *
+     * @return the doctor to assign, or {@code null} if no doctor other than the patient has room
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static @Nullable Person findAvailableDoctor(Person patient, List<Person> doctors,
+          Map<UUID, Integer> remainingCapacityByDoctor, boolean isDoctorsUseAdministration, int maximumPatients) {
+        Iterator<Person> doctorIterator = doctors.iterator();
+        while (doctorIterator.hasNext()) {
+            Person doctor = doctorIterator.next();
+            int remainingCapacity = remainingCapacityByDoctor.computeIfAbsent(doctor.getId(),
+                  doctorId -> doctor.getDoctorMedicalCapacity(isDoctorsUseAdministration, maximumPatients));
+
+            if (remainingCapacity <= 0) {
+                doctorIterator.remove();
+                continue;
+            }
+
+            if (doctor.getId().equals(patient.getId())) {
+                continue;
+            }
+
+            if (!LocationUtils.areSameEffectiveLocation(doctor, patient)) {
+                continue;
+            }
+
+            return doctor;
+        }
+
+        return null;
+    }
+
+    /**
+     * Organizes the list of doctors so the best surgeons are assigned first.
+     *
+     * <p>Doctors are ranked by their Surgery skill, highest first. Doctors with equal Surgery skill are then ranked by
+     * their doctor experience level. Administration is not used to rank doctors, as it only affects how many
+     * patients a doctor can take, not how well they treat them.</p>
      */
     private void organizeDoctors() {
         doctors = campaign.getPlayerForce().getHumanResources().getDoctors();
-        doctors.sort((doctor1, doctor2) -> Integer.compare(getDoctorExperienceLevel(doctor2),
-              getDoctorExperienceLevel(doctor1)));
+        doctors.sort((doctor1, doctor2) -> {
+            int surgeryComparison = Integer.compare(SurgeonRanking.getSurgerySkillLevel(doctor2),
+                  SurgeonRanking.getSurgerySkillLevel(doctor1));
+            if (surgeryComparison != 0) {
+                return surgeryComparison;
+            }
+            return Integer.compare(getDoctorExperienceLevel(doctor2), getDoctorExperienceLevel(doctor1));
+        });
     }
 
     /**
-     * Organizes the list of patients in descending order of severity.
+     * Organizes the list of patients so the most deserving are assigned doctors first.
      *
-     * <p>This method sorts the patients based on their medical need. Patients with more severe
-     * injuries are given higher priority, while prisoners are treated as lower priority by artificially increasing the
-     * severity value of non-prisoners.</p>
+     * <p>Non-prisoners (free personnel and bondsmen) always come before prisoners, however minor their injuries.
+     * Within each group, patients with more severe injuries come first.</p>
+     *
+     * <p>Prisoner status must be compared on its own rather than folded into the severity score. Some injuries, such
+     * as postpartum recovery under Alternate Advanced Medical, count as zero hits, so no severity multiplier can lift
+     * those patients above an injured prisoner.</p>
      */
     private void organizePatients() {
         patients = campaign.getPlayerForce().getHumanResources().getPatients();
-        patients.sort((patient1, patient2) -> Integer.compare(getSeverity(patient2), getSeverity(patient1)));
-    }
-
-    /**
-     * Calculates the severity of a patient's injuries.
-     *
-     * <p>This method evaluates the severity of a patient's condition based on their injuries or
-     * health status. Priority is given to patients who need fixing, with the severity based on the number of injuries.
-     * Non-Prisoners are treated as higher priority, with their severity score multiplied by a factor of 10.</p>
-     *
-     * @param patient the {@link Person} to calculate the severity for
-     *
-     * @return the severity score of the patient’s medical condition
-     */
-    private int getSeverity(Person patient) {
-        int severity = patient.getNonPermanentInjurySeverity();
-
-        if (patient.getPrisonerStatus().isFreeOrBondsman()) {
-            severity *= 10; // Prioritize Non-Prisoners
-        }
-
-        return severity;
+        patients.sort(Comparator.comparing((Person patient) -> !patient.getPrisonerStatus().isFreeOrBondsman())
+                            .thenComparing(Person::getNonPermanentInjurySeverity, Comparator.reverseOrder()));
     }
 
     /**

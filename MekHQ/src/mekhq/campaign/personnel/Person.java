@@ -116,12 +116,15 @@ import megamek.common.options.OptionsConstants;
 import megamek.common.options.PilotOptions;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.*;
+import megamek.common.util.fileUtils.AbstractDirectory;
 import megamek.logging.MMLogger;
+import mekhq.MHQStaticDirectoryManager;
 import mekhq.MekHQ;
 import mekhq.Utilities;
 import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ExtraData;
+import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.LocalPersonnel;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
@@ -135,6 +138,7 @@ import mekhq.campaign.location.AcademyCampusLocation;
 import mekhq.campaign.location.ILocatable;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.location.LocationNode;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.LogEntry;
 import mekhq.campaign.log.LogEntryFactory;
 import mekhq.campaign.log.LogEntryType;
@@ -144,6 +148,7 @@ import mekhq.campaign.log.ServiceLogger;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PodSpace;
 import mekhq.campaign.parts.Refit;
+import mekhq.campaign.parts.SparePartTechSkills;
 import mekhq.campaign.personnel.education.Academy;
 import mekhq.campaign.personnel.enums.*;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
@@ -185,7 +190,9 @@ import mekhq.campaign.randomEvents.personalities.PersonalityTraitType;
 import mekhq.campaign.randomEvents.personalities.Reasoning;
 import mekhq.campaign.randomEvents.personalities.Social;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
+import mekhq.campaign.storyArc.StoryPortrait;
 import mekhq.campaign.unit.Unit;
+import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
 import mekhq.campaign.universe.Planet;
@@ -278,6 +285,7 @@ public class Person implements ILocatable {
     private int fatigue;
     private int permanentFatigue;
     private Boolean isRecoveringFromFatigue;
+    private boolean isOnFatigueLeave;
 
     private Skills skills;
     private PersonnelOptions options;
@@ -317,14 +325,14 @@ public class Person implements ILocatable {
     private Phenotype phenotype;
     private String bloodname;
     /**
-     * The Bloodname House this warrior was bred from. Every trueborn has one; only those who win a
-     * Trial of Bloodright earn the right to carry its name, which is what {@link #bloodname} records.
+     * The Bloodname House this warrior was bred from. Every trueborn has one; only those who win a Trial of Bloodright
+     * earn the right to carry its name, which is what {@link #bloodname} records.
      */
     private String bloodhouse;
 
     /**
-     * How this warrior's genetic legacy is used in their Clan's breeding program. Only a Bloodnamed
-     * trueborn's legacy is ever in use, and the role does not follow from the warrior's own sex.
+     * How this warrior's genetic legacy is used in their Clan's breeding program. Only a Bloodnamed trueborn's legacy
+     * is ever in use, and the role does not follow from the warrior's own sex.
      */
     private GeneticLegacyRole geneticLegacyRole;
     private Faction originFaction;
@@ -333,6 +341,8 @@ public class Person implements ILocatable {
 
     // assignments
     private Unit unit;
+    private UUID lastAssignedUnitId;
+    private CrewSeat lastAssignedCrewSeat;
     private UUID doctorId;
     private List<Unit> techUnits;
 
@@ -356,6 +366,8 @@ public class Person implements ILocatable {
     private boolean engineer;
     public static final int PRIMARY_ROLE_SUPPORT_TIME = 480;
     public static final int PRIMARY_ROLE_OVERTIME_SUPPORT_TIME = 240;
+    public static final int SECONDARY_ROLE_SUPPORT_TIME = 240;
+    public static final int SECONDARY_ROLE_OVERTIME_SUPPORT_TIME = 120;
 
     // region Advanced Medical
     private List<Injury> injuries;
@@ -488,6 +500,12 @@ public class Person implements ILocatable {
     private transient boolean hasUnresolvedLegacyNaturalAptitudeGunnery;
     private transient boolean hasUnresolvedLegacyNaturalAptitudePiloting;
 
+    // Compatibility: the Transport Negotiator SPA was removed once transport pay covered the real jump cost
+    private static final String LEGACY_TRANSPORT_NEGOTIATOR = "unofficial_transport_negotiator";
+    static final int LEGACY_TRANSPORT_NEGOTIATOR_XP_COST = 100;
+
+    private transient boolean hasUnloggedTransportNegotiatorRefund;
+
     // initializes the AtB ransom values
     static {
         MEKWARRIOR_AERO_RANSOM_VALUES = new HashMap<>();
@@ -593,6 +611,8 @@ public class Person implements ILocatable {
         setManeiDominiRankDirect(ManeiDominiRank.NONE);
         nTasks = 0;
         doctorId = null;
+        lastAssignedUnitId = null;
+        lastAssignedCrewSeat = null;
         salary = Money.of(-1);
         totalEarnings = Money.of(0);
         status = PersonnelStatus.ACTIVE;
@@ -623,6 +643,7 @@ public class Person implements ILocatable {
         fatigue = 0;
         permanentFatigue = 0;
         isRecoveringFromFatigue = false;
+        isOnFatigueLeave = false;
         skills = new Skills();
         options = new PersonnelOptions();
         techUnits = new ArrayList<>();
@@ -740,8 +761,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The Bloodname House this warrior descends from, which every trueborn has whether or not they
-     * have won the right to use its name.
+     * The Bloodname House this warrior descends from, which every trueborn has whether or not they have won the right
+     * to use its name.
      *
      * <p>Unlike {@link #getBloodname()} this does not form part of the warrior's name. A warrior of the
      * Ward House is not called Ward until they win a Trial of Bloodright.</p>
@@ -757,9 +778,6 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @return {@code true} if this person descends from a recorded Bloodname House
-     */
-    /**
      * @return how this warrior's legacy is used in the breeding program; never {@code null}
      */
     public GeneticLegacyRole getGeneticLegacyRole() {
@@ -767,13 +785,15 @@ public class Person implements ILocatable {
     }
 
     /**
-     * @param geneticLegacyRole the role to record; {@code null} is stored as
-     *                          {@link GeneticLegacyRole#NONE}
+     * @param geneticLegacyRole the role to record; {@code null} is stored as {@link GeneticLegacyRole#NONE}
      */
     public void setGeneticLegacyRole(final @Nullable GeneticLegacyRole geneticLegacyRole) {
         this.geneticLegacyRole = (geneticLegacyRole == null) ? GeneticLegacyRole.NONE : geneticLegacyRole;
     }
 
+    /**
+     * @return {@code true} if this person descends from a recorded Bloodname House
+     */
     public boolean hasBloodhouse() {
         return (bloodhouse != null) && !bloodhouse.isBlank();
     }
@@ -840,9 +860,15 @@ public class Person implements ILocatable {
                 setLastRankChangeDate(null);
                 if (log) {
                     if (isPrisoner) {
-                        ServiceLogger.madePrisoner(this, campaign.getLocalDate(), campaign.getPlayerForce().getName(), "");
+                        ServiceLogger.madePrisoner(this,
+                              campaign.getLocalDate(),
+                              campaign.getPlayerForce().getName(),
+                              "");
                     } else {
-                        ServiceLogger.madeBondsman(this, campaign.getLocalDate(), campaign.getPlayerForce().getName(), "");
+                        ServiceLogger.madeBondsman(this,
+                              campaign.getLocalDate(),
+                              campaign.getPlayerForce().getName(),
+                              "");
                     }
                 }
                 break;
@@ -1148,15 +1174,16 @@ public class Person implements ILocatable {
     /**
      * Retrieves the portrait image for a given entity, with optional fallback behavior.
      *
-     * <p>If the portrait is absent or matches a default/placeholder filename, and {@code useOriginFactionBackup} is
-     * {@code true}, a fallback image derived from the origin faction's logo is returned instead. If the portrait is
-     * absent and no faction backup is requested, an empty {@link ImageIcon} is returned.</p>
+     * <p>If the portrait is absent, matches a default/placeholder filename or its image isn't installed, and
+     * {@code useOriginFactionBackup} is {@code true}, a fallback image derived from the origin faction's logo is
+     * returned instead. If the portrait is absent and no faction backup is requested, an empty {@link ImageIcon} is
+     * returned.</p>
      *
      * <p><b>Warning:</b> Do not attempt to manually scale the {@link ImageIcon} returned by this method, it will be
      * very blurry. Instead, use {@link #getPortraitImageIconWithFallback(boolean, Integer)}.</p>
      *
      * @param useOriginFactionBackup if {@code true}, returns the origin faction's logo as a fallback when the portrait
-     *                               is absent or set to a default/placeholder
+     *                               is absent, set to a default/placeholder or its image isn't installed
      *
      * @return the entity's portrait icon; a faction fallback icon if the portrait is default/absent and
      *       {@code useOriginFactionBackup} is {@code true}; or an empty {@link ImageIcon} if the portrait is absent and
@@ -1172,12 +1199,13 @@ public class Person implements ILocatable {
     /**
      * Retrieves the portrait image for a given entity, with optional scaling and fallback behavior.
      *
-     * <p>If the portrait is absent or matches a default/placeholder filename, and {@code useOriginFactionBackup} is
-     * {@code true}, a fallback image derived from the origin faction's logo is returned instead. If the portrait is
-     * absent and no faction backup is requested, an empty {@link ImageIcon} is returned.</p>
+     * <p>If the portrait is absent, matches a default/placeholder filename or its image isn't installed, and
+     * {@code useOriginFactionBackup} is {@code true}, a fallback image derived from the origin faction's logo is
+     * returned instead. If the portrait is absent and no faction backup is requested, an empty {@link ImageIcon} is
+     * returned.</p>
      *
      * @param useOriginFactionBackup if {@code true}, returns the origin faction's logo as a fallback when the portrait
-     *                               is absent or set to a default/placeholder
+     *                               is absent, set to a default/placeholder or its image isn't installed
      * @param targetPixelWidth       the desired width in pixels to scale the image to, or {@code null} to return the
      *                               image sized based on {@link Portrait#DEFAULT_IMAGE_WIDTH}.
      *
@@ -1190,26 +1218,66 @@ public class Person implements ILocatable {
      */
     public ImageIcon getPortraitImageIconWithFallback(boolean useOriginFactionBackup,
           @Nullable Integer targetPixelWidth) {
-        final boolean isPortraitNull = portrait == null;
-        final String portraitFileName = isPortraitNull ? NO_PORTRAIT_NAME : portrait.getFilename();
-
-        final boolean isDefaultPortrait = isPortraitNull ||
-                                                portraitFileName.equalsIgnoreCase(DEFAULT_PORTRAIT_FILENAME) ||
-                                                portraitFileName.equalsIgnoreCase(NO_PORTRAIT_NAME);
-
-        if (isDefaultPortrait && useOriginFactionBackup) {
+        if (useOriginFactionBackup && !hasPortraitImage()) {
             return targetPixelWidth == null ?
                          getFallbackPortrait(DEFAULT_IMAGE_WIDTH) :
                          getFallbackPortrait(targetPixelWidth);
         }
 
-        if (isPortraitNull) {
+        if (portrait == null) {
             return new ImageIcon();
         }
 
         return targetPixelWidth == null ?
                      portrait.getImageIcon(DEFAULT_IMAGE_WIDTH) :
                      portrait.getImageIcon(targetPixelWidth);
+    }
+
+    /**
+     * @return {@code true} when this person has no portrait of their own (none, or a default/placeholder one)
+     *
+     * @see #hasPortraitImage()
+     */
+    public boolean hasDefaultPortrait() {
+        if (portrait == null) {
+            return true;
+        }
+        String portraitFileName = portrait.getFilename();
+        return portraitFileName == null
+                     || portraitFileName.equalsIgnoreCase(DEFAULT_PORTRAIT_FILENAME)
+                     || portraitFileName.equalsIgnoreCase(NO_PORTRAIT_NAME);
+    }
+
+    /**
+     * Whether this person has a portrait of their own whose image is installed. A portrait keeps its reference when
+     * its image is missing, for example from a portrait collection that isn't installed, so it shows again once the
+     * image is back.
+     *
+     * @return {@code true} when this person has a non-default portrait and its image can be found, so
+     *       {@link #getPortraitImageIconWithFallback(boolean)} shows it instead of their origin faction's logo
+     */
+    public boolean hasPortraitImage() {
+        if (hasDefaultPortrait()) {
+            return false;
+        }
+        AbstractDirectory portraits = MHQStaticDirectoryManager.getPortraits();
+        if (portraits == null) {
+            return false;
+        }
+        String category = portrait.hasDefaultCategory() ? "" : portrait.getCategory();
+        String filename = portrait.getFilename();
+        if (containsPortrait(portraits, category, filename)) {
+            return true;
+        }
+        // Like the loaders, only story portraits also look in the user's story arc portraits
+        return (portrait instanceof StoryPortrait)
+                     && containsPortrait(MHQStaticDirectoryManager.getUserStoryPortraits(), category, filename);
+    }
+
+    private static boolean containsPortrait(@Nullable AbstractDirectory directory, String category,
+          String filename) {
+        AbstractDirectory categoryDirectory = (directory == null) ? null : directory.getCategory(category);
+        return (categoryDirectory != null) && categoryDirectory.getItems().containsKey(filename);
     }
 
     private ImageIcon getFallbackPortrait(int targetPixelWidth) {
@@ -1245,6 +1313,9 @@ public class Person implements ILocatable {
 
         // Finally, we can set the primary role
         setPrimaryRoleDirect(primaryRole);
+
+        // A retrained character no longer fits the seat they left
+        clearLastAssignedUnit();
 
         // and trigger the update event
         MekHQ.triggerEvent(new PersonChangedEvent(this));
@@ -1282,6 +1353,9 @@ public class Person implements ILocatable {
 
         // Finally, we can set the primary role
         setPrimaryRoleDirect(primaryRole);
+
+        // A retrained character no longer fits the seat they left
+        clearLastAssignedUnit();
 
         // and trigger the update event
         MekHQ.triggerEvent(new PersonChangedEvent(this));
@@ -1337,16 +1411,39 @@ public class Person implements ILocatable {
     }
 
     public String getRoleDesc() {
+        return getRoleDesc("");
+    }
+
+    /**
+     * Builds the primary and secondary role description, placing a tech specialization suffix next to the profession it
+     * belongs to rather than at the end, so a Mek Tech with a secondary profession reads
+     * {@code Mek Tech (Myomer)/Medic}.
+     *
+     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an
+     *                             empty string if there is none
+     *
+     * @return the role description with the suffix following the technician profession
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public String getRoleDesc(String specializationSuffix) {
         String role = getPrimaryRoleDesc();
+        if (getPrimaryRole().isTech()) {
+            role += specializationSuffix;
+        }
         if (!getSecondaryRole().isNone()) {
             role += '/' + getSecondaryRoleDesc();
+            if (!getPrimaryRole().isTech() && getSecondaryRole().isTech()) {
+                role += specializationSuffix;
+            }
         }
         return role;
     }
 
     /**
-     * The senior posts this person holds, abbreviated for display alongside their name - "CMO", "HT",
-     * "CA". A person may hold more than one, in which case they are comma separated.
+     * The senior posts this person holds, abbreviated for display alongside their name - "CMO", "HT", "CA". A person
+     * may hold more than one, in which case they are comma separated.
      *
      * @return the abbreviations, or an empty string if this person holds no senior post
      */
@@ -1357,9 +1454,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The senior posts this person holds, written out in full - "Chief Medical Officer", "Head
-     * Technician", "Chief Administrator". A person may hold more than one, in which case they are
-     * comma separated.
+     * The senior posts this person holds, written out in full - "Chief Medical Officer", "Head Technician", "Chief
+     * Administrator". A person may hold more than one, in which case they are comma separated.
      *
      * @return the post names, or an empty string if this person holds no senior post
      */
@@ -1370,8 +1466,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Joins the resource strings for whichever senior posts this person holds, in a fixed order so the
-     * display does not reorder itself between refreshes.
+     * Joins the resource strings for whichever senior posts this person holds, in a fixed order so the display does not
+     * reorder itself between refreshes.
      *
      * @param chiefMedicalOfficerKey resource key used when this person is the chief medical officer
      * @param headTechnicianKey      resource key used when this person is the head technician
@@ -1398,8 +1494,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The department head title for this person, built from the department their primary role names -
-     * a Mek Tech becomes "Head Mek Tech".
+     * The department head title for this person, built from the department their primary role names - a Mek Tech
+     * becomes "Head Mek Tech".
      *
      * @return the derived title, or an empty string if this person heads no department
      */
@@ -1454,6 +1550,23 @@ public class Person implements ILocatable {
      * @since 0.50.06
      */
     public String getFormatedRoleDescriptions(LocalDate today) {
+        return getFormatedRoleDescriptions(today, "");
+    }
+
+    /**
+     * As {@link #getFormatedRoleDescriptions(LocalDate)}, with a tech specialization suffix placed directly after the
+     * technician profession it applies to - the primary role if that is a tech role, otherwise the secondary role.
+     *
+     * @param today                the current in-campaign date
+     * @param specializationSuffix the specialization, already formatted with its brackets and leading space, or an
+     *                             empty string if there is none
+     *
+     * @return the formatted role description
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public String getFormatedRoleDescriptions(LocalDate today, String specializationSuffix) {
         StringBuilder description = new StringBuilder();
 
         // Add dot prefix if unemployed
@@ -1486,10 +1599,18 @@ public class Person implements ILocatable {
             description.append(primaryDesc);
         }
 
+        boolean specializationOnPrimary = primaryRole.isTech();
+        if (specializationOnPrimary) {
+            description.append(specializationSuffix);
+        }
+
         // Handle secondary role
         if (!secondaryRole.isNone()) {
             description.append(" / ");
             description.append(getSecondaryRoleDesc());
+            if (!specializationOnPrimary && secondaryRole.isTech()) {
+                description.append(specializationSuffix);
+            }
         }
 
         return description.toString();
@@ -1751,7 +1872,10 @@ public class Person implements ILocatable {
                     ServiceLogger.returnedFromLeave(this, campaign.getLocalDate());
                 } else if (getStatus().isStudent()) {
                     campaign.addReport(PERSONNEL, String.format(resources.getString("returnedFromEducation.report"),
-                          getHyperlinkedFullTitle(), getEduAcademyName(), getEduAcademyNameInSet(), getEduAcademyFaction()));
+                          getHyperlinkedFullTitle(),
+                          getEduAcademyName(),
+                          getEduAcademyNameInSet(),
+                          getEduAcademyFaction()));
                     ServiceLogger.returnedFromEducation(this, campaign.getLocalDate());
                 } else if (getStatus().isMissing()) {
                     campaign.addReport(PERSONNEL, String.format(resources.getString("returnedFromMissing.report"),
@@ -1823,6 +1947,9 @@ public class Person implements ILocatable {
         }
 
         setStatus(status);
+        // Whatever the new status, this person is no longer on the leave fatigue sent them on. Fatigue leave sets the
+        // flag again after this status change.
+        setIsOnFatigueLeave(false);
 
         if (status.isDead()) {
 
@@ -1868,14 +1995,22 @@ public class Person implements ILocatable {
             if (isPregnant() && getDueDate().isBefore(today)) {
                 campaign.getPlayerForce().getHumanResources().getProcreation().birth(campaign, getDueDate(), this);
             }
+
+            // Runs before the status change event below, so the Support Teams reconciler sees this person already
+            // seated and does not move them into a support squad instead
+            if (status.isActive()) {
+                returnToLastAssignedUnit(campaign);
+            }
         } else {
             if (!status.isInfirmaryEligible()) {
                 setDoctorId(null, campaign.getCampaignOptions().get(CampaignOption.NATURAL_HEALING_WAITING_PERIOD));
             }
 
-            // If we're assigned to a unit, remove us from it
-            if (getUnit() != null) {
-                getUnit().remove(this, true);
+            // If we're assigned to a unit, remove us from it, remembering where we were so we can return later
+            Unit currentUnit = getUnit();
+            if (currentUnit != null) {
+                rememberLastAssignedUnit(currentUnit);
+                currentUnit.remove(this, true);
             }
 
             // Clear Tech Setup
@@ -1946,6 +2081,48 @@ public class Person implements ILocatable {
         this.setEduTagAlongs(new ArrayList<>());
 
         MekHQ.triggerEvent(new PersonStatusChangedEvent(this));
+
+        // Deliberately the last step, so everything that reacts to the death still finds the prisoner on the roster
+        removeFromRosterIfDeadPrisoner(campaign);
+    }
+
+    /**
+     * Determines whether this person died while being held prisoner by the campaign. Bondsmen, and those becoming
+     * bondsmen, are not considered to be prisoners.
+     *
+     * @return {@code true} if this person is a prisoner, and is dead
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isDeadPrisoner() {
+        return getStatus().isDead() && getPrisonerStatus().isCurrentPrisoner();
+    }
+
+    /**
+     * Removes this person from the campaign roster if they are a prisoner who has died.
+     *
+     * <p>Dead prisoners have no further part to play in the campaign. Were they left on the roster, the player could
+     * still free, execute, or ransom them.</p>
+     *
+     * <p>Does nothing if this person isn't on the roster, which avoids processing the removal again should their cause
+     * of death be changed after they have already been removed.</p>
+     *
+     * @param campaign the campaign holding this person prisoner
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void removeFromRosterIfDeadPrisoner(Campaign campaign) {
+        if (!isDeadPrisoner()) {
+            return;
+        }
+
+        ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
+        if (humanResources.getPerson(getId()) == this) {
+            // The death itself has already been reported
+            humanResources.removePerson(campaign, this, false);
+        }
     }
 
     /**
@@ -1953,8 +2130,8 @@ public class Person implements ILocatable {
      * their lethal wounds if successful.
      *
      * <p>This is called automatically by {@link #changeStatus(Campaign, LocalDate, PersonnelStatus)}. Call it
-     * directly only when death has to be announced before the status is changed; in that case, if it fails, change
-     * the status with {@code canCheatDeath} set to {@code false} so a second attempt is not made.</p>
+     * directly only when death has to be announced before the status is changed; in that case, if it fails, change the
+     * status with {@code canCheatDeath} set to {@code false} so a second attempt is not made.</p>
      *
      * @param campaign     the current campaign
      * @param causeOfDeath the {@link PersonnelStatus} the person is about to die with
@@ -1983,7 +2160,7 @@ public class Person implements ILocatable {
 
             String report = getFormattedTextAt(RESOURCE_BUNDLE, "twistOfFate.escapedDeath",
                   getHyperlinkedFullTitle(),
-                  getAmazingColor(),
+                  spanOpeningWithCustomColor(getAmazingColor()),
                   CLOSING_SPAN_TAG,
                   choiceEnumeration);
 
@@ -2002,8 +2179,8 @@ public class Person implements ILocatable {
      * Determines whether this person could survive a death of the given cause through Twist of Fate.
      *
      * <p>Voluntary deaths, deaths of people who are already dead, have left the unit, or are prisoners cannot be
-     * averted. Nor can deaths where the person's unhealable (permanent) injuries would still be lethal on their
-     * own; in that case no Edge is spent.</p>
+     * averted. Nor can deaths where the person's unhealable (permanent) injuries would still be lethal on their own; in
+     * that case no Edge is spent.</p>
      *
      * @param causeOfDeath the {@link PersonnelStatus} the person is about to die with
      *
@@ -2039,8 +2216,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Heals this person's lethal wounds after they have cheated death, so that they are no longer dead by the
-     * standards of any death check.
+     * Heals this person's lethal wounds after they have cheated death, so that they are no longer dead by the standards
+     * of any death check.
      *
      * <p>Also used when a person has already cheated death, but further injuries were applied afterward (for
      * example, combat hits being converted into injuries under Advanced Medical once the scenario is resolved).</p>
@@ -2109,8 +2286,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Reduces this person's hits so that, combined with their injuries, they are below the death threshold. Hits
-     * are healed before injuries, so that no injury is healed when healing hits alone would suffice.
+     * Reduces this person's hits so that, combined with their injuries, they are below the death threshold. Hits are
+     * healed before injuries, so that no injury is healed when healing hits alone would suffice.
      */
     private boolean healExcessHits(Campaign campaign) {
         int injurySeverity = getTotalInjurySeverity() - hits;
@@ -2818,6 +2995,32 @@ public class Person implements ILocatable {
 
     public void setIsRecoveringFromFatigue(final boolean isRecoveringFromFatigue) {
         this.isRecoveringFromFatigue = isRecoveringFromFatigue;
+    }
+
+    /**
+     * Whether this person was sent on leave because their fatigue reached the campaign's leave threshold. Only this
+     * leave ends by itself once their fatigue has recovered; leave for any other reason is left alone.
+     *
+     * <p>Any change of personnel status clears this flag.</p>
+     *
+     * @return {@code true} if this person is on leave because of fatigue
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isOnFatigueLeave() {
+        return isOnFatigueLeave;
+    }
+
+    /**
+     * @param isOnFatigueLeave {@code true} if this person has just been sent on leave because of fatigue
+     *
+     * @author Illiani
+     * @see #isOnFatigueLeave()
+     * @since 0.51.01
+     */
+    public void setIsOnFatigueLeave(final boolean isOnFatigueLeave) {
+        this.isOnFatigueLeave = isOnFatigueLeave;
     }
 
     /**
@@ -3678,9 +3881,9 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Whether this person heads the department their primary role names - the head Mek Tech, the head
-     * logistics administrator, and so on. Which department is not stored: it is whichever their primary
-     * role identifies, so the two can never disagree.
+     * Whether this person heads the department their primary role names - the head Mek Tech, the head logistics
+     * administrator, and so on. Which department is not stored: it is whichever their primary role identifies, so the
+     * two can never disagree.
      *
      * @return {@code true} if this person heads their department
      */
@@ -3916,6 +4119,11 @@ public class Person implements ILocatable {
                 MHQXMLUtility.writeSimpleXMLTag(pw, indent, "unitId", getUnit().getId());
             }
 
+            if ((lastAssignedUnitId != null) && (lastAssignedCrewSeat != null)) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "lastAssignedUnitId", lastAssignedUnitId);
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "lastAssignedCrewSeat", lastAssignedCrewSeat.name());
+            }
+
             if (!salary.equals(Money.of(-1))) {
                 MHQXMLUtility.writeSimpleXMLTag(pw, indent, "salary", salary);
             }
@@ -4036,6 +4244,7 @@ public class Person implements ILocatable {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "fatigue", getFatigueDirect());
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "permanentFatigue", getPermanentFatigue());
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "isRecoveringFromFatigue", getIsRecoveringFromFatigue());
+            MHQXMLUtility.writeSimpleXMLTag(pw, indent, "isOnFatigueLeave", isOnFatigueLeave());
             for (Skill skill : skills.getSkills()) {
                 skill.writeToXML(pw, indent);
             }
@@ -4444,6 +4653,7 @@ public class Person implements ILocatable {
             String advantages = null;
             String edge = null;
             String implants = null;
+            boolean hasFatigueLeaveFlag = false;
 
             for (int x = 0; x < nl.getLength(); x++) {
                 Node wn2 = nl.item(x);
@@ -4553,6 +4763,10 @@ public class Person implements ILocatable {
                     if (!wn2.getTextContent().equals("null")) {
                         person.unit = new PersonUnitRef(UUID.fromString(wn2.getTextContent().trim()));
                     }
+                } else if (nodeName.equalsIgnoreCase("lastAssignedUnitId")) {
+                    person.lastAssignedUnitId = UUID.fromString(wn2.getTextContent().trim());
+                } else if (nodeName.equalsIgnoreCase("lastAssignedCrewSeat")) {
+                    person.lastAssignedCrewSeat = CrewSeat.parseFromString(wn2.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("status")) {
                     person.setStatus(PersonnelStatus.fromString(wn2.getTextContent().trim()));
                 } else if (nodeName.equalsIgnoreCase("prisonerStatus")) {
@@ -4589,6 +4803,9 @@ public class Person implements ILocatable {
                     person.permanentFatigue = MathUtility.parseInt(wn2.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("isRecoveringFromFatigue")) {
                     person.isRecoveringFromFatigue = Boolean.parseBoolean(wn2.getTextContent().trim());
+                } else if (nodeName.equalsIgnoreCase("isOnFatigueLeave")) {
+                    hasFatigueLeaveFlag = true;
+                    person.isOnFatigueLeave = Boolean.parseBoolean(wn2.getTextContent().trim());
                 } else if (nodeName.equalsIgnoreCase("advantages")) {
                     advantages = wn2.getTextContent();
                 } else if (nodeName.equalsIgnoreCase("edge")) {
@@ -5038,7 +5255,7 @@ public class Person implements ILocatable {
                     if (version.isLowerThan(new Version("0.50.10"))) { // <50.10 compatibility handler
                         person.performanceExamScore = parsedReasoning.getExamScore();
                     }
-                } else if ((nodeName.equalsIgnoreCase("reasoning"))) {
+                } else if (nodeName.equalsIgnoreCase("performanceExamScore")) {
                     person.performanceExamScore = MathUtility.parseInt(wn2.getTextContent().trim(), 50);
                 } else if (nodeName.equalsIgnoreCase("personalityDescription")) {
                     person.personalityDescription = wn2.getTextContent();
@@ -5139,6 +5356,13 @@ public class Person implements ILocatable {
 
             person.setFullName(); // this sets the name based on the loaded values
 
+            // <0.51.01.16 compatibility handler: older saves didn't record why someone was on leave. They returned
+            // from any leave once their fatigue had recovered, so we keep that for anyone already on leave who is
+            // still recovering from fatigue.
+            if (!hasFatigueLeaveFlag && person.getStatus().isOnLeave() && person.getIsRecoveringFromFatigue()) {
+                person.isOnFatigueLeave = true;
+            }
+
             boolean hasLegacyNaturalAptitudeGunnery = false;
             boolean hasLegacyNaturalAptitudePiloting = false;
             if ((advantages != null) && !advantages.isBlank()) {
@@ -5154,6 +5378,9 @@ public class Person implements ILocatable {
                         continue;
                     } else if (LEGACY_NATURAL_APTITUDE_PILOTING.equals(advName)) {
                         hasLegacyNaturalAptitudePiloting = true;
+                        continue;
+                    } else if (LEGACY_TRANSPORT_NEGOTIATOR.equals(advName)) {
+                        person.refundLegacyTransportNegotiator();
                         continue;
                     }
 
@@ -5432,7 +5659,9 @@ public class Person implements ILocatable {
     /** Use {@link #getSalary(CampaignOptions, boolean, LocalDate)} instead */
     @Deprecated(since = "0.51.01")
     public Money getSalary(final Campaign campaign) {
-        return getSalary(campaign.getCampaignOptions(), campaign.getPlayerForce().isClanForce(), campaign.getLocalDate());
+        return getSalary(campaign.getCampaignOptions(),
+              campaign.getPlayerForce().isClanForce(),
+              campaign.getLocalDate());
     }
 
     /**
@@ -5721,6 +5950,7 @@ public class Person implements ILocatable {
             setLastRankChangeDate(null);
         }
 
+        campaign.getPlayerForce().getHumanResources().assignRandomPortraitOnRankChange(campaign, this);
         campaign.getPlayerForce().getHumanResources().personUpdated(campaign, this);
 
         if (report) {
@@ -6007,9 +6237,9 @@ public class Person implements ILocatable {
      *
      * <ul>
      *     <li>
-     *         <b>Standard Averaging:</b> If {@code isAlternativeQualityAveraging} is {@code false}, the experience
-     *         level is determined by averaging the levels of all provided skills and converting the average to an
-     *         experience level using the first skill's type.
+     *         <b>Standard Averaging:</b> If {@code isAlternativeQualityAveraging} is {@code false}, each provided
+     *         skill is converted to an experience level using its own skill type's thresholds, and the experience
+     *         level is the average of those, rounded down.
      *     </li>
      *     <li>
      *         <b>Alternative Quality Averaging:</b> If {@code isAlternativeQualityAveraging} is {@code true}, the
@@ -6034,7 +6264,7 @@ public class Person implements ILocatable {
             // If we're not tracking skills for this profession, it always counts as REGULAR
             return EXP_REGULAR;
         }
-        int totalSkillLevel = 0;
+        int totalExperienceLevel = 0;
         boolean areAllEqual = true;
         Integer expectedExperienceLevel = null;
 
@@ -6053,14 +6283,16 @@ public class Person implements ILocatable {
                 return EXP_NONE;
             }
 
-            int individualSkillLevel = skill.getTotalSkillLevel(skillModifierData);
-            totalSkillLevel += individualSkillLevel;
+            // Each skill is graded against its own thresholds, as different skill types can use different level
+            // thresholds (e.g., Gunnery and Piloting). Averaging the raw skill levels and grading the result against
+            // a single skill's thresholds would misjudge the profession.
+            int individualExperienceLevel = skillType.getExperienceLevel(skill.getTotalSkillLevel(skillModifierData));
+            totalExperienceLevel += individualExperienceLevel;
 
             if (isAlternativeQualityAveraging) {
-                int expLevel = skill.getExperienceLevel(skillModifierData);
                 if (expectedExperienceLevel == null) {
-                    expectedExperienceLevel = expLevel;
-                } else if (!expectedExperienceLevel.equals(expLevel)) {
+                    expectedExperienceLevel = individualExperienceLevel;
+                } else if (!expectedExperienceLevel.equals(individualExperienceLevel)) {
                     areAllEqual = false;
                 }
             }
@@ -6070,25 +6302,18 @@ public class Person implements ILocatable {
             return expectedExperienceLevel;
         }
 
-        int averageSkillLevel = (int) floor((double) totalSkillLevel / skillNames.size());
-
-        Skill skill = getSkill(skillNames.getFirst());
-        if (skill == null) {
-            return EXP_NONE;
-        }
-
-        return skill.getType().getExperienceLevel(averageSkillLevel);
+        return (int) floor((double) totalExperienceLevel / skillNames.size());
     }
 
     /**
      * Retrieves the skills associated with the character's profession. The skills returned depend on whether the
      * personnel's primary or secondary role is being queried and may also vary based on the campaign's configuration
-     * settings, such as whether artillery skills are enabled. When artillery is enabled, the better of the
-     * profession's gunnery skill and Artillery is used in place of the gunnery skill.
+     * settings, such as whether artillery skills are enabled. When artillery is enabled, the better of the profession's
+     * gunnery skill and Artillery is used in place of the gunnery skill.
      *
-     * @param campaignOptions  the current {@link CampaignOptions}
-     * @param secondary a boolean indicating whether to retrieve skills for the secondary ({@code true}) or primary
-     *                  ({@code false}) profession of the character
+     * @param campaignOptions the current {@link CampaignOptions}
+     * @param secondary       a boolean indicating whether to retrieve skills for the secondary ({@code true}) or
+     *                        primary ({@code false}) profession of the character
      *
      * @return a {@link List} of skill identifiers ({@link String}) associated with the personnel's role, possibly
      *       modified by campaign settings
@@ -6393,11 +6618,11 @@ public class Person implements ILocatable {
      * with those subtypes, then adds to the result only those skills that the object is known to have (i.e., those for
      * which {@code hasSkill(skillName)} returns true).</p>
      *
-     * @param skillSubTypes the list of {@link SkillSubType} to use for filtering skills
-     *
-     * @return a {@link List} of skill names that are both of the specified subtypes and known to the object
+     * @param skillSubTypes            the list of {@link SkillSubType} to use for filtering skills
      * @param treatAllTechSkillsAsTech Whether to treat all tech skills as tech skills, instead of their individual
      *                                 classifications
+     *
+     * @return a {@link List} of skill names that are both of the specified subtypes and known to the object
      *
      * @author Illiani
      * @since 0.50.06
@@ -6594,9 +6819,9 @@ public class Person implements ILocatable {
     }
 
     /**
-     * <51.01 compatibility handler. Converts the retired Natural Aptitude SPAs into per-skill Natural Aptitudes, free of
-     * charge: the Gunnery SPA gives an aptitude in every Combat Gunnery skill the person has, and the Piloting SPA in
-     * every Combat Piloting skill. If the person has no such skill, the SPA can't be converted and is flagged so the
+     * <51.01 compatibility handler. Converts the retired Natural Aptitude SPAs into per-skill Natural Aptitudes, free
+     * of charge: the Gunnery SPA gives an aptitude in every Combat Gunnery skill the person has, and the Piloting SPA
+     * in every Combat Piloting skill. If the person has no such skill, the SPA can't be converted and is flagged so the
      * player can be told; see {@link #reportUnresolvedLegacyNaturalAptitudes(Campaign)}.
      *
      * @param hasLegacyNaturalAptitudeGunnery  whether the person had the retired Gunnery SPA
@@ -6640,8 +6865,8 @@ public class Person implements ILocatable {
 
     /**
      * pre-51.01 compatibility handler. Tells the player, with an important report, about any retired Natural Aptitude
-     * SPA this person had that couldn't be converted, so they can give the person a Natural Aptitude by hand. Each
-     * is only reported once.
+     * SPA this person had that couldn't be converted, so they can give the person a Natural Aptitude by hand. Each is
+     * only reported once.
      *
      * @param campaign the campaign to report to
      *
@@ -6657,6 +6882,29 @@ public class Person implements ILocatable {
         if (hasUnresolvedLegacyNaturalAptitudePiloting) {
             reportUnresolvedLegacyNaturalAptitude(campaign, "compatibility.naturalAptitude.piloting");
             hasUnresolvedLegacyNaturalAptitudePiloting = false;
+        }
+    }
+
+    /**
+     * Compatibility handler. Gives back the XP the person spent on the removed Transport Negotiator SPA, at its
+     * default cost. The refund is noted in their personal log by {@link #logLegacyTransportNegotiatorRefund(Campaign)}.
+     */
+    void refundLegacyTransportNegotiator() {
+        setXPDirect(getXP() + LEGACY_TRANSPORT_NEGOTIATOR_XP_COST);
+        hasUnloggedTransportNegotiatorRefund = true;
+    }
+
+    /**
+     * Compatibility handler. Notes in the person's personal log that the removed Transport Negotiator SPA was
+     * refunded (see {@link #refundLegacyTransportNegotiator()}). The note is only made once.
+     *
+     * @param campaign the campaign, for today's date
+     */
+    public void logLegacyTransportNegotiatorRefund(Campaign campaign) {
+        if (hasUnloggedTransportNegotiatorRefund) {
+            PersonalLogger.transportNegotiatorRefunded(this, LEGACY_TRANSPORT_NEGOTIATOR_XP_COST,
+                  campaign.getLocalDate());
+            hasUnloggedTransportNegotiatorRefund = false;
         }
     }
 
@@ -6805,14 +7053,11 @@ public class Person implements ILocatable {
     }
 
     /**
-     * Returns a string of all the option "codes" for this pilot, for a given group, using sep as the separator
-     */
-    /**
      * Every implant this person carries, across the groups that hold them.
      *
      * <p>The Manei Domini implants and enhanced imaging sit in separate option groups but are one
-     * thing to a reader and to the save file alike, so they are gathered here rather than at each of
-     * the two call sites that would otherwise have to remember both.</p>
+     * thing to a reader and to the save file alike, so they are gathered here rather than at each of the two call sites
+     * that would otherwise have to remember both.</p>
      *
      * @return the implants as a delimited list, empty if this person carries none
      */
@@ -6835,6 +7080,9 @@ public class Person implements ILocatable {
         return countOptions(PersonnelOptions.MD_ADVANTAGES) + countOptions(PilotOptions.EI_ADVANTAGES);
     }
 
+    /**
+     * Returns a string of all the option "codes" for this pilot, for a given group, using sep as the separator
+     */
     public String getOptionList(@Nullable String sep, final String groupKey) {
         final StringBuilder adv = new StringBuilder();
 
@@ -7352,6 +7600,120 @@ public class Person implements ILocatable {
         this.unit = unit;
     }
 
+    /**
+     * @return the id of the unit this person was crewing when they went off active duty, or {@code null} if there is
+     *       none to return to
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable UUID getLastAssignedUnitId() {
+        return lastAssignedUnitId;
+    }
+
+    /**
+     * @return the crew seat this person held in their last assigned unit, or {@code null} if there is none to return to
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable CrewSeat getLastAssignedCrewSeat() {
+        return lastAssignedCrewSeat;
+    }
+
+    /**
+     * Sets the unit and crew seat this person will try to return to when they next come back to active duty.
+     *
+     * @param lastAssignedUnitId   the id of the unit, or {@code null} to forget it
+     * @param lastAssignedCrewSeat the seat they held in it, or {@code null} to forget it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setLastAssignedUnit(final @Nullable UUID lastAssignedUnitId,
+          final @Nullable CrewSeat lastAssignedCrewSeat) {
+        this.lastAssignedUnitId = lastAssignedUnitId;
+        this.lastAssignedCrewSeat = lastAssignedCrewSeat;
+    }
+
+    /**
+     * Forgets the unit this person would return to when they next come back to active duty.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void clearLastAssignedUnit() {
+        setLastAssignedUnit(null, null);
+    }
+
+    /**
+     * Remembers the unit and seat this person is crewing, so they can return to it when they come back to active duty.
+     *
+     * @param currentUnit the unit this person is about to be removed from
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void rememberLastAssignedUnit(final Unit currentUnit) {
+        CrewSeat crewSeat = currentUnit.getCrewSeat(this);
+        if (crewSeat == null) {
+            return;
+        }
+
+        setLastAssignedUnit(currentUnit.getId(), crewSeat);
+    }
+
+    /**
+     * Returns this person to the unit and seat they held before they went off active duty, if they still can.
+     *
+     * <p>The return fails if the unit has left the campaign, is deployed, mothballed or elsewhere, or if someone
+     * else has taken the seat. The remembered unit is forgotten either way, so a failed return is never retried
+     * later.</p>
+     *
+     * @param campaign the campaign this person belongs to
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void returnToLastAssignedUnit(final Campaign campaign) {
+        final UUID unitId = lastAssignedUnitId;
+        final CrewSeat crewSeat = lastAssignedCrewSeat;
+        clearLastAssignedUnit();
+
+        if ((unitId == null) || (crewSeat == null) || (getUnit() != null)) {
+            return;
+        }
+
+        if (!getPrisonerStatus().isFreeOrBondsman()) {
+            return;
+        }
+
+        final Unit lastUnit = campaign.getUnit(unitId);
+        if (lastUnit == null) {
+            LOGGER.info("{} cannot return to their last unit {}: it is no longer in the campaign", getFullName(),
+                  unitId);
+            return;
+        }
+
+        // A refitting unit keeps its crew, so returning to one is fine; deployed, mothballed and absent units are not
+        final boolean canReturn = lastUnit.isAvailable(true)
+                                        && lastUnit.hasOpenCrewSeat(crewSeat)
+                                        && LocationUtils.areSameEffectiveLocation(lastUnit, this);
+        if (canReturn) {
+            lastUnit.addToCrewSeat(this, crewSeat);
+        }
+
+        if (lastUnit.equals(getUnit())) {
+            campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "returnedToLastUnit.report",
+                  getHyperlinkedFullTitle(), lastUnit.getHyperlinkedName()));
+        } else {
+            LOGGER.info("{} cannot return to their last unit {}: it is unavailable or the {} seat is taken",
+                  getFullName(), lastUnit.getName(), crewSeat);
+            campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "cannotReturnToLastUnit.report",
+                  getHyperlinkedFullTitle(), lastUnit.getHyperlinkedName()));
+        }
+    }
+
     public void removeTechUnit(final Unit unit) {
         techUnits.remove(unit);
     }
@@ -7469,24 +7831,24 @@ public class Person implements ILocatable {
     // endregion Chassis Familiarity
 
     public void removeAllTechJobs(final Campaign campaign) {
-        campaign.getPlayerForce().getHangar().forEachUnit(u -> {
-            if (equals(u.getTech())) {
-                u.remove(this, true);
+        // The person's jobs can be at any place, not just with the main force
+        for (Unit unit : campaign.getAllUnits()) {
+            if (equals(unit.getTech())) {
+                unit.remove(this, true);
             }
 
-            if ((u.getRefit() != null) && equals(u.getRefit().getTech())) {
-                u.getRefit().setTech(null);
+            if ((unit.getRefit() != null) && equals(unit.getRefit().getTech())) {
+                unit.getRefit().setTech(null);
             }
 
-            for (PodSpace podSpace : u.getPodSpace()) {
+            for (PodSpace podSpace : unit.getPodSpace()) {
                 if (equals(podSpace.getTech())) {
                     podSpace.cancelAssignment(true);
                 }
             }
-        });
+        }
 
-        //TODO: This won't work once we support multiple warehouse. Method separated from getWarehouse() for future
-        for (final Part part : campaign.getPlayerForce().getWarehouse().getParts()) {
+        for (final Part part : campaign.getAllParts()) {
             if (equals(part.getTech())) {
                 part.cancelAssignment(true);
             }
@@ -7818,14 +8180,11 @@ public class Person implements ILocatable {
 
         // "Use global tech skills only" campaign option: repairs are resolved with the whole-unit global technician
         // skill (Tech/Mek, Tech/Vehicle, ...) instead of the granular specialist skill, for players who prefer the
-        // classic single-skill model. Fall through to the normal specialist resolution when no global skill applies
-        // (for example a spare part with no unit), so unattached parts are never left without a skill.
-        if ((unit != null)
-                  && unit.getCampaign().getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY)) {
-            Skill globalSkill = getSkillForWorkingOn(unit);
-            if (globalSkill != null) {
-                return globalSkill;
-            }
+        // classic single-skill model. Fall through to the normal specialist resolution when the tech has no global
+        // skill that applies, so they can still work on the part with any specialist skill they do hold.
+        Skill globalSkill = getGlobalTechSkillForWorkingOn(part);
+        if (globalSkill != null) {
+            return globalSkill;
         }
 
         SkillModifierData skillModifierData = getSkillModifierData();
@@ -8037,9 +8396,7 @@ public class Person implements ILocatable {
         // "Use global tech skills only" campaign option: part repairs are resolved with the whole-unit global
         // technician skill (Tech/Mek, Tech/Vehicle, ...) rather than the granular specialist skill (see
         // getSkillForWorkingOn(IPartWork)).
-        if ((unit != null)
-                  && unit.getCampaign().getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY)
-                  && (getSkillForWorkingOn(unit) != null)) {
+        if (getGlobalTechSkillForWorkingOn(part) != null) {
             return true;
         }
 
@@ -8052,6 +8409,54 @@ public class Person implements ILocatable {
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the global technician skill this person would use on a part when the "use global tech skills only"
+     * campaign option is on.
+     *
+     * <p>A part on a unit uses the global skill for that unit's type (see {@link #getSkillForWorkingOn(Unit)}). A
+     * spare part has no unit, so the best of the global skills that fit the part's type is used (see
+     * {@link SparePartTechSkills}).</p>
+     *
+     * @param part the part to be worked on
+     *
+     * @return the global skill to use, or {@code null} if the option is off or the tech has no global skill that
+     *       applies
+     */
+    private @Nullable Skill getGlobalTechSkillForWorkingOn(final IPartWork part) {
+        final Unit unit = part.getUnit();
+        if (unit != null) {
+            return isUsingGlobalTechSkillsOnly(unit.getCampaign()) ? getSkillForWorkingOn(unit) : null;
+        }
+
+        if ((part instanceof Part sparePart) && isUsingGlobalTechSkillsOnly(sparePart.getCampaign())) {
+            return getBestSkillOf(SparePartTechSkills.getGlobalTechSkills(sparePart));
+        }
+        return null;
+    }
+
+    private static boolean isUsingGlobalTechSkillsOnly(@Nullable Campaign campaign) {
+        return (campaign != null) && campaign.getCampaignOptions().get(CampaignOption.USE_GLOBAL_TECH_SKILLS_ONLY);
+    }
+
+    /**
+     * @param skillNames the skills to choose from
+     *
+     * @return the best of the given skills this person holds, or {@code null} if they hold none
+     */
+    private @Nullable Skill getBestSkillOf(List<String> skillNames) {
+        SkillModifierData skillModifierData = getSkillModifierData();
+        Skill bestSkill = null;
+        for (String globalSkillName : skillNames) {
+            Skill candidate = getSkill(globalSkillName);
+            if ((candidate != null) && ((bestSkill == null)
+                  || (bestSkill.getFinalSkillValue(skillModifierData)
+                            > candidate.getFinalSkillValue(skillModifierData)))) {
+                bestSkill = candidate;
+            }
+        }
+        return bestSkill;
     }
 
     public @Nullable UUID getDoctorId() {
@@ -8219,8 +8624,8 @@ public class Person implements ILocatable {
     }
 
     /**
-     * The kit this person is meant to carry in their secondary slot but has not yet been issued; {@code null} once
-     * they have it or were never waiting on one.
+     * The kit this person is meant to carry in their secondary slot but has not yet been issued; {@code null} once they
+     * have it or were never waiting on one.
      *
      * @return the internal name of the awaited secondary-slot kit, or {@code null}
      *
@@ -10142,7 +10547,8 @@ public class Person implements ILocatable {
             // The berserker hurts themselves
             victims.add(this);
 
-            boolean isUseAltAdvancedMedical = campaign.getCampaignOptions().get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL);
+            boolean isUseAltAdvancedMedical = campaign.getCampaignOptions()
+                                                    .get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL);
             for (Person victim : victims) {
                 if (useAdvancedMedical) {
                     if (isUseAltAdvancedMedical) {

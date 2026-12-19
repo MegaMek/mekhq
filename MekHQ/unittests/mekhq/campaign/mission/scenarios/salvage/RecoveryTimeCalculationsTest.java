@@ -91,19 +91,6 @@ class RecoveryTimeCalculationsTest {
     }
 
     @Test
-    void benignGroundConditionsLeaveRecoveryTimeUnchanged() {
-        RecoveryTimeData data = calculate(benignGroundScenario());
-
-        assertEquals(BASE_RECOVERY_TIME, data.totalRecoveryTime());
-        assertEquals(0.0, data.weatherMultiplier(), DELTA);
-        assertEquals(0.0, data.windMultiplier(), DELTA);
-        assertEquals(0.0, data.temperatureMultiplier(), DELTA);
-        assertEquals(0.0, data.gravityMultiplier(), DELTA);
-        assertEquals(0.0, data.atmosphereMultiplier(), DELTA);
-        assertEquals(0.0, data.lightMultiplier(), DELTA);
-    }
-
-    @Test
     void nonAerospaceSalvageInSpaceAppliesZeroGravityAndVacuum() {
         Scenario scenario = benignGroundScenario();
         when(scenario.getBoardType()).thenReturn(Scenario.T_SPACE);

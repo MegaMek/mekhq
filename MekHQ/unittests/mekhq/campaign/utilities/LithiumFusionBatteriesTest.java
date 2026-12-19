@@ -45,7 +45,6 @@ import megamek.common.units.Entity;
 import megamek.common.units.Jumpship;
 import megamek.common.units.SpaceStation;
 import megamek.common.units.Warship;
-import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.unit.Unit;
 import org.junit.jupiter.api.BeforeEach;
@@ -182,22 +181,14 @@ class LithiumFusionBatteriesTest {
     }
 
     @Test
-    void transportCalculations_runWhenNotYetCalculated() {
-        when(transportCalculations.getTotalCost()).thenReturn(null);
+    void transportCalculations_runWhenEveryShipQualifies() {
         LithiumFusionBatteries.isFleetEligible(List.of(unit(workingLithiumFusionShip())), transportCalculations);
-        verify(transportCalculations).calculateJumpCostForEachDay();
-    }
-
-    @Test
-    void transportCalculations_notRerunWhenAlreadyCalculated() {
-        when(transportCalculations.getTotalCost()).thenReturn(Money.zero());
-        LithiumFusionBatteries.isFleetEligible(List.of(unit(workingLithiumFusionShip())), transportCalculations);
-        verify(transportCalculations, never()).calculateJumpCostForEachDay();
+        verify(transportCalculations).calculateRequirements();
     }
 
     @Test
     void transportCalculations_skippedWhenAShipDisqualifies() {
         LithiumFusionBatteries.isFleetEligible(List.of(unit(jumpship(false, false, true))), transportCalculations);
-        verify(transportCalculations, never()).calculateJumpCostForEachDay();
+        verify(transportCalculations, never()).calculateRequirements();
     }
 }

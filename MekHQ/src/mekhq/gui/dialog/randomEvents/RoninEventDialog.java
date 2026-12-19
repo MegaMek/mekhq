@@ -32,12 +32,20 @@
  */
 package mekhq.gui.dialog.randomEvents;
 
+import static java.lang.Math.min;
+import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 
+import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.util.List;
+import javax.swing.BorderFactory;
 import javax.swing.JPanel;
+import javax.swing.ScrollPaneConstants;
+import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
+import megamek.common.ui.FastJScrollPane;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.personnel.Person;
 import mekhq.gui.baseComponents.immersiveDialogs.ImmersiveDialogCore;
@@ -45,6 +53,11 @@ import mekhq.gui.view.PersonViewPanel;
 
 public class RoninEventDialog extends ImmersiveDialogCore {
     private static final String RESOURCE_BUNDLE = "mekhq.resources.RoninOffer";
+
+    /** The tallest the personnel record asks to be; anything beyond this scrolls instead of stretching the dialog. */
+    private static final int PERSONNEL_RECORD_PREFERRED_HEIGHT = scaleForGUI(450);
+    /** The shortest the personnel record may be squeezed to before the dialog stops shrinking. */
+    private static final int PERSONNEL_RECORD_MINIMUM_HEIGHT = scaleForGUI(200);
 
     public RoninEventDialog(Campaign campaign, Person ronin, String centerMessage, String outOfCharacterMessage) {
         super(campaign,
@@ -76,13 +89,41 @@ public class RoninEventDialog extends ImmersiveDialogCore {
         return List.of(btnAccept, btnDeclinePolite, btnDeclineNeutral, btnDeclineRude);
     }
 
+    /**
+     * Shows the ronin's full personnel record in a scroll pane, so the record keeps its natural width and scrolls
+     * vertically instead of being clipped when the dialog is smaller than the record.
+     */
     @Override
     protected JPanel buildRightSpeakerPanel(@Nullable Person speaker, Campaign campaign) {
-        JPanel speakerBox = new JPanel();
         PersonViewPanel personViewPanel = new PersonViewPanel(speaker, campaign, campaign.getGUI());
-        speakerBox.add(personViewPanel);
-        speakerBox.setAlignmentX(CENTER_ALIGNMENT);
+        Dimension recordPreferredSize = personViewPanel.getPreferredSize();
 
+        FastJScrollPane recordScrollPane = new FastJScrollPane(personViewPanel);
+        recordScrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
+        recordScrollPane.setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED);
+        recordScrollPane.setBorder(BorderFactory.createEmptyBorder());
+        recordScrollPane.getVerticalScrollBar().setUnitIncrement(scaleForGUI(16));
+
+        // Leave room for the scroll bar so it never covers the record's right-hand column
+        int recordWidth = recordPreferredSize.width + recordScrollPane.getVerticalScrollBar().getPreferredSize().width;
+        recordScrollPane.setPreferredSize(new Dimension(recordWidth,
+              min(recordPreferredSize.height, PERSONNEL_RECORD_PREFERRED_HEIGHT)));
+        // Without a minimum width the layout squeezes the record to a sliver whenever the dialog is narrower than
+        // its preferred size
+        recordScrollPane.setMinimumSize(new Dimension(recordWidth,
+              min(recordPreferredSize.height, PERSONNEL_RECORD_MINIMUM_HEIGHT)));
+
+        SwingUtilities.invokeLater(() -> recordScrollPane.getVerticalScrollBar().setValue(0));
+
+        JPanel speakerBox = new JPanel(new BorderLayout());
+        speakerBox.setOpaque(false);
+        speakerBox.add(recordScrollPane, BorderLayout.CENTER);
         return speakerBox;
+    }
+
+    /** Lets the personnel record share any extra width when the dialog is widened. */
+    @Override
+    protected double getRightSpeakerWeightX() {
+        return 1;
     }
 }

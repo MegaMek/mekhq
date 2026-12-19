@@ -53,6 +53,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConEnemyEngineersBehavior;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterest;
+import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConSupplyInterdictionBehavior;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
@@ -191,6 +192,15 @@ public final class StratConFacilityAdvisor {
     public static List<String> getHints(Campaign campaign, AbstractContract contract, StratConTrackState track,
           StratConCoords coords) {
         List<String> hints = new ArrayList<>();
+
+        // The enemy attacks your side's facilities with or without Facility Operations, so the warning always shows.
+        StratConScenario counterattack = getCounterattack(track, coords);
+        if (counterattack != null) {
+            hints.add((counterattack.getCurrentState() == ScenarioState.UNRESOLVED) ?
+                            getFormattedTextAt(RESOURCE_BUNDLE, "hint.counterattack", formatDate(getDeadline(counterattack))) :
+                            getTextAt(RESOURCE_BUNDLE, "hint.counterattack.committed"));
+        }
+
         if (!StratConFacilityOperations.isEnabled(campaign)) {
             return hints;
         }
@@ -198,13 +208,6 @@ public final class StratConFacilityAdvisor {
         // An enemy facility the player hasn't found gets no hints, so they can't give it away.
         StratConFacility facility = StratConFacilityOperations.getKnownFacility(track, coords);
         LocalDate today = campaign.getLocalDate();
-
-        StratConScenario counterattack = getCounterattack(track, coords);
-        if (counterattack != null) {
-            hints.add((counterattack.getCurrentState() == ScenarioState.UNRESOLVED) ?
-                            getFormattedTextAt(RESOURCE_BUNDLE, "hint.counterattack", formatDate(getDeadline(counterattack))) :
-                            getTextAt(RESOURCE_BUNDLE, "hint.counterattack.committed"));
-        }
 
         for (StratConFacilityOrder order : track.getFacilityOrders()) {
             if (!order.getTargetCoords().equals(coords) || (order.getOperation() == FacilityOperation.SIEGE)) {
@@ -382,12 +385,6 @@ public final class StratConFacilityAdvisor {
     }
 
     /**
-     * @return the date the player must deploy against a scenario by; its battle date if it has no deployment date
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
-    /**
      * @param campaignState the contract's StratCon campaign state, or {@code null} for the base cost
      * @param operation     an order
      *
@@ -417,6 +414,12 @@ public final class StratConFacilityAdvisor {
                      MekHQ.getMHQOptions().getDisplayFormattedDate(date);
     }
 
+    /**
+     * @return the date the player must deploy against a scenario by; its battle date if it has no deployment date
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
     public static @Nullable LocalDate getDeadline(StratConScenario scenario) {
         return (scenario.getDeploymentDate() != null) ? scenario.getDeploymentDate() : scenario.getActionDate();
     }
@@ -450,7 +453,7 @@ public final class StratConFacilityAdvisor {
         for (StratConTrackState track : campaignState.getTracks()) {
             addScenarioEvents(track, events);
             addOrderEvents(campaign, track, events);
-            addEngineerEvents(track, events);
+            addEnemyPointOfInterestEvents(track, events);
 
             for (StratConRoadCut roadCut : track.getRoadCuts()) {
                 events.add(new UpcomingEvent(roadCut.getEndDate(),
@@ -507,17 +510,25 @@ public final class StratConFacilityAdvisor {
         }
     }
 
-    private static void addEngineerEvents(StratConTrackState track, List<UpcomingEvent> events) {
+    private static void addEnemyPointOfInterestEvents(StratConTrackState track, List<UpcomingEvent> events) {
         for (StratConPointOfInterest pointOfInterest : track.getPointsOfInterest()) {
-            boolean isEngineers = StratConEnemyEngineersBehavior.TYPE_ID.equals(pointOfInterest.getTypeId());
-            if (!isEngineers || !pointOfInterest.isActive() || (pointOfInterest.getExpiryDate() == null)
+            String eventKey;
+            if (StratConEnemyEngineersBehavior.TYPE_ID.equals(pointOfInterest.getTypeId())) {
+                eventKey = "event.engineers";
+            } else if (StratConSupplyInterdictionBehavior.TYPE_ID.equals(pointOfInterest.getTypeId())) {
+                eventKey = "event.supplyInterdiction";
+            } else {
+                continue;
+            }
+
+            if (!pointOfInterest.isActive() || (pointOfInterest.getExpiryDate() == null)
                       || !pointOfInterest.isVisibleToPlayer(track)) {
                 continue;
             }
             events.add(new UpcomingEvent(pointOfInterest.getExpiryDate(),
                   track,
                   pointOfInterest.getCoords(),
-                  getTextAt(RESOURCE_BUNDLE, "event.engineers")));
+                  getTextAt(RESOURCE_BUNDLE, eventKey)));
         }
     }
 

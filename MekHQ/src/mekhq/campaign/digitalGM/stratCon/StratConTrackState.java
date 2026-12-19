@@ -50,6 +50,7 @@ import mekhq.campaign.digitalGM.stratCon.facility.FacilityOperation;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityOrder;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConRoadCut;
+import mekhq.campaign.digitalGM.stratCon.facility.StratConSupplyNetwork;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.IStratConPointOfInterestBehavior;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterest;
 import mekhq.utilities.MHQXMLUtility;
@@ -106,6 +107,13 @@ public class StratConTrackState {
     // supply lines; see StratConFacilitySupply
     private List<StratConRoadCut> roadCuts;
     private Set<StratConCoords> cutOffFacilities;
+    private StratConSupplyNetwork playerSupplyNetwork;
+    private StratConSupplyNetwork enemySupplyNetwork;
+    // whether the player's side was without any source of supply when last checked, so it is warned only once
+    private boolean playerSupplyUnsourced;
+    // whether each side with facilities here but no source of supply has been given one; done once per sector, when
+    // its contract is accepted, or on load for a sector from before supply came only from facilities on the map
+    private boolean supplySourcesChecked;
 
     // don't serialize this
     private transient Map<Integer, StratConScenario> backingScenarioMap;
@@ -148,6 +156,8 @@ public class StratConTrackState {
         facilityOrders = new ArrayList<>();
         roadCuts = new ArrayList<>();
         cutOffFacilities = new HashSet<>();
+        playerSupplyNetwork = new StratConSupplyNetwork();
+        enemySupplyNetwork = new StratConSupplyNetwork();
     }
 
     public String getDisplayableName() {
@@ -301,6 +311,8 @@ public class StratConTrackState {
      * Handles the assignment of a force to the given coordinates on this track on the given date.
      */
     public void assignForce(int forceID, StratConCoords coords, LocalDate date, boolean sticky) {
+        LocalDate currentReturnDate = getReturnDateIfDeployedTo(forceID, coords);
+
         assignedForceCoords.put(forceID, coords);
         assignedCoordForces.putIfAbsent(coords, new HashSet<>());
         assignedCoordForces.get(coords).add(forceID);
@@ -321,6 +333,48 @@ public class StratConTrackState {
         }
 
         setReturnDate(forceID, returnDate);
+        keepLaterReturnDate(forceID, currentReturnDate);
+    }
+
+    /**
+     * Gets the date a force is due to return, if it's deployed to the given coordinates on this track.
+     *
+     * @param forceID the force's ID
+     * @param coords  the coordinates to check
+     *
+     * @return the force's return date, or {@code null} if it isn't deployed to {@code coords}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable LocalDate getReturnDateIfDeployedTo(int forceID, StratConCoords coords) {
+        if (!coords.equals(assignedForceCoords.get(forceID))) {
+            return null;
+        }
+
+        return assignedForceReturnDates.get(forceID);
+    }
+
+    /**
+     * Pushes a deployed force's return date back to the given date, if that date is later. A force that was already
+     * holding a hex when it was deployed there again - caught there by a new scenario, say - stays until its earlier
+     * deployment is over, rather than coming home early.
+     *
+     * @param forceID    the deployed force's ID
+     * @param returnDate the date to keep, or {@code null} to keep the current return date
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void keepLaterReturnDate(int forceID, @Nullable LocalDate returnDate) {
+        if ((returnDate == null) || !assignedForceCoords.containsKey(forceID)) {
+            return;
+        }
+
+        LocalDate currentReturnDate = assignedForceReturnDates.get(forceID);
+        if ((currentReturnDate == null) || returnDate.isAfter(currentReturnDate)) {
+            setReturnDate(forceID, returnDate);
+        }
     }
 
     /**
@@ -810,8 +864,8 @@ public class StratConTrackState {
 
     /**
      * Clears all generated terrain, cities, roads, and hex reveals so the sector can be regenerated from scratch.
-     * Scenarios, facilities, points of interest, and assigned forces are left untouched; road cuts and the cut-off
-     * record are cleared, since they belong to the old road network.
+     * Scenarios, facilities, points of interest, and assigned forces are left untouched; road cuts, the cut-off record,
+     * and both sides' supply routes are cleared, since they belong to the old road network.
      */
     public void clearForRegeneration() {
         terrainTypes.clear();
@@ -819,9 +873,11 @@ public class StratConTrackState {
         roads.clear();
         roadExits.clear();
         revealedCoords.clear();
-        // Both are keyed to the old road network and supply picture, which no longer exist
+        // All are keyed to the old road network and supply picture, which no longer exist
         roadCuts.clear();
         cutOffFacilities.clear();
+        playerSupplyNetwork.clear();
+        enemySupplyNetwork.clear();
     }
 
     /**
@@ -840,6 +896,9 @@ public class StratConTrackState {
         revealedCoords.removeIf(this::isOutOfBounds);
         roadCuts.removeIf(roadCut -> isOutOfBounds(roadCut.getCoords()));
         cutOffFacilities.removeIf(this::isOutOfBounds);
+        // Routes that ran off the edge are laid again the next time supply is checked.
+        playerSupplyNetwork.removeHexes(this::isOutOfBounds);
+        enemySupplyNetwork.removeHexes(this::isOutOfBounds);
     }
 
     /**
@@ -942,6 +1001,81 @@ public class StratConTrackState {
 
     public void setCutOffFacilities(Set<StratConCoords> cutOffFacilities) {
         this.cutOffFacilities = (cutOffFacilities == null) ? new HashSet<>() : cutOffFacilities;
+    }
+
+    /**
+     * @return the supply routes of the player's side, which the employer's facilities share (mutable); see
+     *       {@code StratConFacilitySupply}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    @XmlElement(name = "playerSupplyNetwork")
+    public StratConSupplyNetwork getPlayerSupplyNetwork() {
+        return playerSupplyNetwork;
+    }
+
+    public void setPlayerSupplyNetwork(StratConSupplyNetwork playerSupplyNetwork) {
+        this.playerSupplyNetwork = (playerSupplyNetwork == null) ? new StratConSupplyNetwork() : playerSupplyNetwork;
+    }
+
+    /**
+     * @return the supply routes of the enemy's side (mutable); see {@code StratConFacilitySupply}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    @XmlElement(name = "enemySupplyNetwork")
+    public StratConSupplyNetwork getEnemySupplyNetwork() {
+        return enemySupplyNetwork;
+    }
+
+    public void setEnemySupplyNetwork(StratConSupplyNetwork enemySupplyNetwork) {
+        this.enemySupplyNetwork = (enemySupplyNetwork == null) ? new StratConSupplyNetwork() : enemySupplyNetwork;
+    }
+
+    /**
+     * @return {@code true} if, when supply was last checked, the player's side had facilities in this sector but no
+     *       source of supply to route them to; see {@code StratConFacilitySupply}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isPlayerSupplyUnsourced() {
+        return playerSupplyUnsourced;
+    }
+
+    public void setPlayerSupplyUnsourced(boolean playerSupplyUnsourced) {
+        this.playerSupplyUnsourced = playerSupplyUnsourced;
+    }
+
+    /**
+     * @return {@code true} once each side with facilities in this sector but no source of supply has been given one
+     *       (see {@code StratConContractInitializer#addMissingSupplySources}). This is done once, when the contract is
+     *       accepted, so a side that later loses its last source is not given another. A sector saved before this was
+     *       done has it done when loaded.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isSupplySourcesChecked() {
+        return supplySourcesChecked;
+    }
+
+    public void setSupplySourcesChecked(boolean supplySourcesChecked) {
+        this.supplySourcesChecked = supplySourcesChecked;
+    }
+
+    /**
+     * @param isPlayerSide {@code true} for the player's side, {@code false} for the enemy's
+     *
+     * @return that side's supply routes (mutable)
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public StratConSupplyNetwork getSupplyNetwork(boolean isPlayerSide) {
+        return isPlayerSide ? playerSupplyNetwork : enemySupplyNetwork;
     }
 
     /**

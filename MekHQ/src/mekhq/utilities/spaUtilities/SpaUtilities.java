@@ -216,52 +216,55 @@ public class SpaUtilities {
     }
 
     /**
-     * Gets the C-bill cost of training a person's next non-flaw SPA, covering training materials and sim pod time.
+     * Gets the cost of training a person's next non-flaw SPA, covering training materials and sim pod time.
      *
-     * @param person the person being trained
+     * @param person         the person being trained
+     * @param convertToMoney whether to convert Support Points to C-bills
      *
      * @return the cost of the person's next SPA
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public static Money getSpaTrainingCost(final Person person) {
-        return getSpaTrainingCost(countNonFlawSpas(person));
+    public static Money getSpaTrainingCost(final Person person, boolean convertToMoney) {
+        return getSpaTrainingCost(countNonFlawSpas(person), convertToMoney);
     }
 
     /**
-     * Gets the combined C-bill cost of training every non-flaw SPA a person holds, as though each had been bought in
+     * Gets the combined cost of training every non-flaw SPA a person holds, as though each had been bought in
      * turn. Used to price recruits.
      *
-     * @param person the person whose SPAs are priced
+     * @param person         the person whose SPAs are priced
+     * @param convertToMoney whether to convert Support Points to C-bills
      *
      * @return the combined cost of the person's SPAs
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public static Money getAccumulatedSpaTrainingCost(final Person person) {
+    public static Money getAccumulatedSpaTrainingCost(final Person person, boolean convertToMoney) {
         Money total = Money.zero();
         int nonFlawSpaCount = countNonFlawSpas(person);
         for (int heldSpas = 0; heldSpas < nonFlawSpaCount; heldSpas++) {
-            total = total.plus(getSpaTrainingCost(heldSpas));
+            total = total.plus(getSpaTrainingCost(heldSpas, convertToMoney));
         }
         return total;
     }
 
     /**
-     * As {@link #getSpaTrainingCost(Person)}, for callers that have already counted the person's non-flaw SPAs.
+     * As {@link #getSpaTrainingCost(Person, boolean)}, for callers that have already counted the person's non-flaw SPAs.
      *
      * @param nonFlawSpaCount the number of non-flaw SPAs the person already holds
+     * @param convertToMoney  whether to convert Support Points to C-bills
      *
      * @return the cost of the person's next SPA
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public static Money getSpaTrainingCost(final int nonFlawSpaCount) {
+    public static Money getSpaTrainingCost(final int nonFlawSpaCount, boolean convertToMoney) {
         int nextSpaIndex = Math.min(nonFlawSpaCount, SPA_TRAINING_COSTS_IN_SUPPORT_POINTS.length - 1);
         int trainingCostInSupportPoints = SPA_TRAINING_COSTS_IN_SUPPORT_POINTS[nextSpaIndex];
-        return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(trainingCostInSupportPoints);
+        return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(trainingCostInSupportPoints, convertToMoney);
     }
 }

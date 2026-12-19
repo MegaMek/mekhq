@@ -76,6 +76,8 @@ public record ForceQuartermaster(Campaign campaign) {
     public enum PartAcquisitionResult {
         PartInherentFailure,
         PlanetSpecificFailure,
+        /** No roll can reach this person's target number on this planet, so no contact roll was made. */
+        OutOfReach,
         Success
     }
 
@@ -108,6 +110,19 @@ public record ForceQuartermaster(Campaign campaign) {
      */
     private LocalWarehouse getWarehouse() {
         return campaign().getPlayerForce().getWarehouse();
+    }
+
+    /**
+     * Returns the warehouse at a unit's place, such as a base's, so its stock comes from and goes back to where the
+     * unit is.
+     *
+     * @param unit the unit
+     *
+     * @return the warehouse at the unit's place, or the main force's when the unit has none
+     */
+    public LocalWarehouse getWarehouseOf(Unit unit) {
+        LocalWarehouse unitWarehouse = unit.getWarehouse();
+        return (unitWarehouse != null) ? unitWarehouse : getWarehouse();
     }
 
     /**
@@ -571,7 +586,7 @@ public record ForceQuartermaster(Campaign campaign) {
      */
     private static boolean isAvailableAsSpareAmmo(@Nullable Part part) {
         return (part instanceof AmmoStorage)
-                     && part.isPresent()
+                     && part.isOnHand()
                      && !part.isReservedForRefit();
     }
 
@@ -583,9 +598,23 @@ public record ForceQuartermaster(Campaign campaign) {
      * @return The number of shots available of the given ammo type.
      */
     public int getAmmoAvailable(AmmoType ammoType, InfantryWeapon weaponType) {
+        return getAmmoAvailable(getWarehouse(), ammoType, weaponType);
+    }
+
+    /**
+     * Gets the amount of infantry ammo of a given type available in a warehouse, such as a base's.
+     *
+     * @param warehouse  The warehouse to count in; the main force's when {@code null}.
+     * @param ammoType   The type of ammo.
+     * @param weaponType The infantry weapon using the ammo.
+     *
+     * @return The number of shots available of the given ammo type.
+     */
+    public int getAmmoAvailable(@Nullable LocalWarehouse warehouse, AmmoType ammoType, InfantryWeapon weaponType) {
         Objects.requireNonNull(ammoType);
 
-        InfantryAmmoStorage spare = findSpareAmmo(ammoType, weaponType);
+        LocalWarehouse stock = (warehouse != null) ? warehouse : getWarehouse();
+        InfantryAmmoStorage spare = findSpareAmmo(stock, ammoType, weaponType);
         return (spare != null) ? spare.getShots() : 0;
     }
 
@@ -600,18 +629,6 @@ public record ForceQuartermaster(Campaign campaign) {
             }
             return ((InfantryAmmoStorage) part).isSameAmmoType(ammoType, weaponType);
         });
-    }
-
-    /**
-     * Finds spare infantry ammo of a given type, if any.
-     *
-     * @param ammoType   The {@code AmmoType} to search for.
-     * @param weaponType The {@code InfantryWeapon} which carries the ammo.
-     *
-     * @return The matching spare {@code InfantryAmmoStorage} part, otherwise {@code null}.
-     */
-    private @Nullable InfantryAmmoStorage findSpareAmmo(AmmoType ammoType, InfantryWeapon weaponType) {
-        return findSpareAmmo(getWarehouse(), ammoType, weaponType);
     }
 
     /**
@@ -702,7 +719,7 @@ public record ForceQuartermaster(Campaign campaign) {
 
         if (getCampaignOptions().get(CampaignOption.PAY_FOR_UNITS)) {
             double contractMultiplier = campaign().getPlayerForce().getPurchaseCostMultiplier(campaign().getActiveContracts());
-            Money cost = new Unit(en, campaign()).getBuyCost()
+            Money cost = new Unit(en, campaign()).getPurchaseCost()
                                .multipliedBy(valueMultiplier)
                                .multipliedBy(contractMultiplier);
             if (campaign().getPlayerForce()
@@ -710,7 +727,8 @@ public record ForceQuartermaster(Campaign campaign) {
                       .debit(TransactionType.UNIT_PURCHASE, campaign().getLocalDate(),
                   cost, "Purchased " + en.getShortName())) {
 
-                campaign().addNewUnit(en, false, days, quality, UnitAcquisitionType.PURCHASED);
+                Unit unit = campaign().addNewUnit(en, false, days, quality, UnitAcquisitionType.PURCHASED);
+                unit.setAmountPaid(cost);
 
                 return true;
             } else {
@@ -723,6 +741,45 @@ public record ForceQuartermaster(Campaign campaign) {
     }
 
     /**
+     * Cancels the order for a unit that has not arrived yet, refunding the campaign's cancelled order share of what was
+     * actually paid for it. A unit that cost nothing, such as a free order or salvage, refunds nothing.
+     *
+     * @param unit The unit whose order is cancelled.
+     */
+    public void cancelUnitOrder(Unit unit) {
+        Objects.requireNonNull(unit);
+
+        Money refund = getCancelledOrderRefund(unit.getAmountPaid());
+        // a unit the campaign cannot find is not cancelled, so nothing is refunded for it
+        if (campaign().removeUnit(unit.getId()) && refund.isPositive()) {
+            campaign().getPlayerForce().getFinances().credit(TransactionType.UNIT_PURCHASE, campaign().getLocalDate(),
+                  refund, getFormattedTextAt(FINANCES_RESOURCE_BUNDLE, "CancelledOrder.finances", unit.getName()));
+        }
+    }
+
+    /**
+     * Cancels the order for a stack of parts that has not arrived yet, refunding the campaign's cancelled order share
+     * of what was actually paid for it. Parts that cost nothing refund nothing.
+     *
+     * @param part The in-transit stack whose order is cancelled.
+     */
+    public void cancelPartOrder(Part part) {
+        Objects.requireNonNull(part);
+
+        Money refund = getCancelledOrderRefund(part.getAmountPaid());
+        // a stack already cancelled or merged into another is not removed, so nothing is refunded for it
+        if (getWarehouse().removePart(part) && refund.isPositive()) {
+            campaign().getPlayerForce().getFinances().credit(TransactionType.EQUIPMENT_PURCHASE,
+                  campaign().getLocalDate(), refund,
+                  getFormattedTextAt(FINANCES_RESOURCE_BUNDLE, "CancelledOrder.finances", part.getName()));
+        }
+    }
+
+    private Money getCancelledOrderRefund(Money amountPaid) {
+        return amountPaid.multipliedBy(getCampaignOptions().get(CampaignOption.CANCELLED_ORDER_REFUND_MULTIPLIER));
+    }
+
+    /**
      * Sells a unit.
      *
      * @param unit The unit to sell.
@@ -730,7 +787,7 @@ public record ForceQuartermaster(Campaign campaign) {
     public void sellUnit(Unit unit) {
         Objects.requireNonNull(unit);
 
-        Money sellValue = unit.getSellValue();
+        Money sellValue = unit.getSalePrice();
 
         // a unit the campaign cannot find is not sold, so nothing is paid for it
         if (campaign().removeUnit(unit.getId())) {
@@ -785,7 +842,7 @@ public record ForceQuartermaster(Campaign campaign) {
             return;
         }
 
-        Money cost = part.getActualValue().multipliedBy(quantity);
+        Money cost = part.getSalePrice().multipliedBy(quantity);
         String plural = "";
         if (quantity > 1) {
             plural = "s";
@@ -847,7 +904,7 @@ public record ForceQuartermaster(Campaign campaign) {
             saleProportion = 1.0;
         }
 
-        Money cost = ammo.getActualValue().multipliedBy(saleProportion);
+        Money cost = ammo.getSalePrice().multipliedBy(saleProportion);
 
         campaign().getPlayerForce().getFinances().credit(TransactionType.EQUIPMENT_SALE, campaign().getLocalDate(),
               cost, "Sale of " + shots + " " + ammo.getName());
@@ -891,7 +948,7 @@ public record ForceQuartermaster(Campaign campaign) {
             saleProportion = 1.0;
         }
 
-        Money cost = armor.getActualValue().multipliedBy(saleProportion);
+        Money cost = armor.getSalePrice().multipliedBy(saleProportion);
 
         campaign().getPlayerForce().getFinances().credit(TransactionType.EQUIPMENT_SALE, campaign().getLocalDate(),
               cost, "Sale of " + points + " " + armor.getName());
@@ -937,11 +994,13 @@ public record ForceQuartermaster(Campaign campaign) {
         // Create a new OmniPod part to hold a part of this type
         OmniPod pod = new OmniPod(unpodded, campaign());
 
+        // The part and its pod stay in the warehouse the podded part was in, which may be a base's
+        LocalWarehouse warehouse = warehouseFor(part);
         while (quantity > 0) {
             // Now when we 'de-pod' the part we add to the warehouse
             // the part itself and the OmniPod which held the part.
-            addPart(unpodded.clone(), 0);
-            addPart(pod.clone(), 0);
+            addPart(unpodded.clone(), 0, false, warehouse);
+            addPart(pod.clone(), 0, false, warehouse);
 
             part.changeQuantity(-1);
             quantity--;
@@ -1032,12 +1091,14 @@ public record ForceQuartermaster(Campaign campaign) {
 
         if (getCampaignOptions().get(CampaignOption.PAY_FOR_PARTS)) {
             double contractMultiplier = campaign().getPlayerForce().getPurchaseCostMultiplier(campaign().getActiveContracts());
-            Money cost = part.getActualValue()
+            Money cost = part.getPurchaseCost()
                                .multipliedBy(costMultiplier)
                                .multipliedBy(contractMultiplier);
 
             if (campaign().getPlayerForce().getFinances().debit(TransactionType.EQUIPMENT_PURCHASE,
                   campaign().getLocalDate(), cost, "Purchase of " + part.getName())) {
+                // recorded before adding, so a part merged into a stack already on order adds its price to the stack's
+                part.setAmountPaid(cost);
                 addPart(part, transitDays, true, target);
                 return true;
             } else {

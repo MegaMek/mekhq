@@ -32,14 +32,21 @@
  */
 package mekhq.campaign.digitalGM.stratCon.facility;
 
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.StringReader;
@@ -72,7 +79,10 @@ import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityTier;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityType;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityEffects.LocalModifiersEffect;
+import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
@@ -81,6 +91,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.MockedStatic;
 
 /**
@@ -95,6 +107,7 @@ class StratConFacilityOperationsTest {
     private static final int FORMATION_ID = 7;
     private static final StratConCoords FACILITY_COORDS = new StratConCoords(3, 3);
     private static final LocalDate TODAY = LocalDate.of(3050, 1, 1);
+    private static final Money COMBAT_PAY = Money.of(25000);
 
     private StratConCampaignState campaignState;
     private StratConTrackState track;
@@ -289,7 +302,7 @@ class StratConFacilityOperationsTest {
         @Test
         void aBatchallForbidsRaidsAndSabotageButNotAssaults() {
             placeFacility(ForceAlignment.Opposing, FacilityType.MekBase);
-            when(contract.getEnemyFaction().isClan()).thenReturn(true);
+            when(contract.getEnemyFaction().performsBatchalls()).thenReturn(true);
             when(contract.isBatchallAccepted()).thenReturn(true);
 
             assertEquals("reason.batchall", reason(FacilityOperation.RAID));
@@ -559,6 +572,67 @@ class StratConFacilityOperationsTest {
         }
 
         @Test
+        void handingAFacilityOverPaysNoCombatBonus() {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+
+            StratConFacilityOperations.resolveCapture(campaign,
+                  contract,
+                  track,
+                  FACILITY_COORDS,
+                  FacilityCaptureChoice.HAND_OVER);
+
+            verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        }
+
+        @ParameterizedTest
+        @EnumSource(FacilityCaptureChoice.class)
+        void takingAFacilityWhoseObjectivePaysTheCombatBonusPaysItOnce(FacilityCaptureChoice choice) {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+            StratConStrategicObjective objective = facilityObjective(true);
+
+            StratConFacilityOperations.resolveCapture(campaign, contract, track, FACILITY_COORDS, choice);
+            StratConRulesManager.awardFacilityObjectiveCombatBonus(campaign, contract, track, FACILITY_COORDS);
+
+            verify(campaign.getPlayerForce().getFinances(), times(1)).credit(eq(TransactionType.CONTRACT_PAYMENT),
+                  eq(TODAY),
+                  eq(COMBAT_PAY),
+                  anyString());
+            assertTrue(objective.isCombatBonusPaid());
+        }
+
+        @Test
+        void takingAnObjectiveFacilityNotMarkedToPayPaysNothing() {
+            givenCombatPay();
+            placeFacility(ForceAlignment.Allied, FacilityType.MekBase);
+            facilityObjective(false);
+
+            StratConFacilityOperations.resolveCapture(campaign,
+                  contract,
+                  track,
+                  FACILITY_COORDS,
+                  FacilityCaptureChoice.HOLD);
+
+            verify(campaign.getPlayerForce().getFinances(), never()).credit(any(), any(), any(), anyString());
+        }
+
+        private void givenCombatPay() {
+            when(contract.getContractFinanceData()).thenReturn(new ContractFinanceData(Money.zero(),
+                  Money.zero(),
+                  COMBAT_PAY));
+        }
+
+        private StratConStrategicObjective facilityObjective(boolean isCombatBonusOnCompletion) {
+            StratConStrategicObjective objective = new StratConStrategicObjective();
+            objective.setObjectiveCoords(FACILITY_COORDS);
+            objective.setObjectiveType(StrategicObjectiveType.FacilityDestruction);
+            objective.setCombatBonusOnCompletion(isCombatBonusOnCompletion);
+            track.addStrategicObjective(objective);
+            return objective;
+        }
+
+        @Test
         void razingACivilianFacilityRaisesEscalationMoreThanAMilitaryOne() {
             contract = contract(ContractObjectiveType.SABOTAGE);
             campaignState.setContractsUseSpecialMechanics(true);
@@ -721,6 +795,23 @@ class StratConFacilityOperationsTest {
             for (FacilityOperation operation : List.of(FacilityOperation.RECON,
                   FacilityOperation.RAID,
                   FacilityOperation.ASSAULT)) {
+                assertEquals("reason.scenarioUnderway", StratConFacilityOperations.getUnavailableReasonKey(campaign,
+                      contract,
+                      track,
+                      FACILITY_COORDS,
+                      operation), operation.name());
+            }
+        }
+
+        @Test
+        void yourOwnFacilityCannotBeBuiltUpWhileAFightIsUnderWayThere() {
+            StratConFacility facility = placeFacility(ForceAlignment.Player, FacilityType.MekBase);
+            facility.setGarrison(0);
+            StratConScenario scenario = new StratConScenario();
+            scenario.setCoords(FACILITY_COORDS);
+            track.getScenarios().put(FACILITY_COORDS, scenario);
+
+            for (FacilityOperation operation : List.of(FacilityOperation.FORTIFY, FacilityOperation.REINFORCE)) {
                 assertEquals("reason.scenarioUnderway", StratConFacilityOperations.getUnavailableReasonKey(campaign,
                       contract,
                       track,
@@ -1194,6 +1285,45 @@ class StratConFacilityOperationsTest {
                                             .getValue();
 
             assertTrue(loaded.isPlayerBuilt());
+        }
+    }
+
+    @Nested
+    class FightStakes {
+        @Test
+        void eachFightSaysWhatItDecides() {
+            StratConFacility enemyFacility = StratConTestData.facility(ForceAlignment.Opposing, FacilityType.MekBase);
+            StratConFacility ownFacility = StratConTestData.facility(ForceAlignment.Player, FacilityType.MekBase);
+
+            assertEquals(stakes("stakes.assault", enemyFacility),
+                  StratConFacilityOperations.getStakesText(enemyFacility, FacilityOperation.ASSAULT, false));
+            assertEquals(stakes("stakes.assault", enemyFacility),
+                  StratConFacilityOperations.getStakesText(enemyFacility, null, false),
+                  "an unordered fight on an enemy facility is an assault");
+            assertEquals(stakes("stakes.raid", enemyFacility),
+                  StratConFacilityOperations.getStakesText(enemyFacility, FacilityOperation.RAID, false));
+            assertEquals(stakes("stakes.escape", enemyFacility),
+                  StratConFacilityOperations.getStakesText(enemyFacility, FacilityOperation.RECON, false));
+            assertEquals(stakes("stakes.escape", enemyFacility),
+                  StratConFacilityOperations.getStakesText(enemyFacility, FacilityOperation.SABOTAGE, false));
+            assertEquals(stakes("stakes.defend", ownFacility),
+                  StratConFacilityOperations.getStakesText(ownFacility, null, false));
+            assertEquals(stakes("stakes.counterattack", ownFacility),
+                  StratConFacilityOperations.getStakesText(ownFacility, null, true));
+        }
+
+        @Test
+        void aFightIsNamedForItsFacilityAndOrder() {
+            StratConFacility facility = StratConTestData.facility(ForceAlignment.Opposing, FacilityType.MekBase);
+
+            assertEquals(facility.getDisplayableName() + " - Assault",
+                  StratConFacilityOperations.getFightName(facility, FacilityOperation.ASSAULT));
+            assertEquals(facility.getDisplayableName() + " - Defense",
+                  StratConFacilityOperations.getFightName(facility, null));
+        }
+
+        private String stakes(String key, StratConFacility facility) {
+            return getFormattedTextAt(StratConFacilityOperations.RESOURCE_BUNDLE, key, facility.getDisplayableName());
         }
     }
 }

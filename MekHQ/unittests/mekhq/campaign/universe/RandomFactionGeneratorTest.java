@@ -42,7 +42,6 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
@@ -53,7 +52,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import megamek.common.compute.Compute;
 import megamek.common.util.weightedMaps.WeightedIntMap;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.mission.contract.contractGeneration.targetFinder.EnemySelectionProfile;
@@ -65,7 +63,6 @@ import mekhq.campaign.universe.factionHints.FactionHints;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.MockedStatic;
 
 public class RandomFactionGeneratorTest {
 
@@ -917,42 +914,16 @@ public class RandomFactionGeneratorTest {
     }
 
     /**
-     * RAIDERS (cadre duty): a rear-area posting is harassed by irregulars - pirates or rebels - never by a peer state's
-     * line regiments.
+     * EMPLOYER (cadre duty): a training cadre spars against the employer's own trainees, so the enemy is always the
+     * employer itself.
      */
     @Test
-    public void testGetRandomEnemyProfileRaidersReturnsPiratesOrRebels() {
-        Faction pirates = createTestFaction(Faction.PIRATE_FACTION_CODE, false, false);
-        allFactions.add(pirates);
-        allFactions.add(rebelFaction);
+    public void testGetRandomEnemyProfileEmployerReturnsEmployer() {
         RandomFactionGenerator rfg = createTestRFG();
         ILocation location = createTestLocation(isFaction);
 
-        Faction enemy = rfg.getRandomEnemy(location, TEST_DATE, isFaction, EnemySelectionProfile.RAIDERS);
-
-        assertTrue(Set.of(pirates, rebelFaction).contains(enemy),
-              "A cadre-duty enemy should be an irregular force (pirates or rebels), not a peer state");
-    }
-
-    /**
-     * RAIDERS with the pirate faction itself as the employer can still pick pirates as their own enemy: rival pirate
-     * bands harassing each other's rear-area postings makes just as much sense as pirates harassing a real government
-     * (see {@code isSelfConflictingFaction}).
-     */
-    @Test
-    public void testGetRandomEnemyProfileRaidersCanPickPirateEmployerItself() {
-        Faction pirates = createTestFaction(Faction.PIRATE_FACTION_CODE, false, false);
-        allFactions.add(pirates);
-        allFactions.add(rebelFaction);
-        RandomFactionGenerator rfg = createTestRFG();
-        ILocation location = createTestLocation(pirates);
-
-        try (MockedStatic<Compute> compute = mockStatic(Compute.class)) {
-            compute.when(() -> Compute.randomInt(2)).thenReturn(1);
-
-            assertEquals(pirates, rfg.getRandomEnemy(location, TEST_DATE, pirates, EnemySelectionProfile.RAIDERS),
-                  "A pirate employer's rear-area harassers should be able to be pirates as well as rebels");
-        }
+        assertEquals(isFaction, rfg.getRandomEnemy(location, TEST_DATE, isFaction, EnemySelectionProfile.EMPLOYER),
+              "A cadre-duty enemy should always be the employer itself");
     }
 
     /**

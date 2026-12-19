@@ -94,10 +94,10 @@ public class DocTableModel extends DataTableModel<Person> {
         if (campaign.getPlayerForce().getHumanResources().requiresAdditionalMedics()) {
             toReturn.append("</font><font color='")
                   .append(ReportingUtilities.getNegativeColor()).append("'>, ")
-                  .append(campaign.getMedicsPerDoctor())
+                  .append(campaign.getMedicsPerDoctor(doctor))
                   .append(" medics</font><font><br/>");
         } else {
-            toReturn.append(String.format(", %d medics<br />", campaign.getMedicsPerDoctor()));
+            toReturn.append(String.format(", %d medics<br />", campaign.getMedicsPerDoctor(doctor)));
         }
 
         toReturn.append(String.format("%d patient(s)</font></html>",

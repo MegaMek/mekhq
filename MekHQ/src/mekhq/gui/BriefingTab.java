@@ -33,6 +33,7 @@
 package mekhq.gui;
 
 import static megamek.client.ratgenerator.ForceDescriptor.RATING_5;
+import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.campaign.digitalGM.stratCon.StratConRulesManager.generateDailyScenariosForTrack;
 import static mekhq.campaign.force.Formation.NO_ASSIGNED_SCENARIO;
 import static mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory.getPlanetOwnerAlignment;
@@ -41,19 +42,16 @@ import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
 import static mekhq.utilities.MHQInternationalization.getText;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
-import java.awt.BorderLayout;
-import java.awt.Color;
-import java.awt.Component;
-import java.awt.Dimension;
-import java.awt.Font;
-import java.awt.GridBagConstraints;
-import java.awt.GridBagLayout;
-import java.awt.GridLayout;
-import java.awt.Insets;
+import java.awt.*;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.List;
 import javax.swing.*;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
 import javax.swing.table.TableRowSorter;
 
@@ -65,6 +63,7 @@ import megamek.client.generator.TeamLoadOutGenerator;
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.codeUtilities.ObjectUtility;
 import megamek.common.containers.MunitionTree;
+import megamek.common.equipment.AmmoMounted;
 import megamek.common.event.Subscribe;
 import megamek.common.game.Game;
 import megamek.common.options.OptionsConstants;
@@ -81,6 +80,7 @@ import mekhq.campaign.autoResolve.AutoResolveMethod;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.digitalGM.stratCon.StratConScenario;
+import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.digitalGM.stratCon.gm.MaplessStratCon;
 import mekhq.campaign.events.DeploymentChangedEvent;
 import mekhq.campaign.events.GMModeEvent;
@@ -97,6 +97,7 @@ import mekhq.campaign.events.scenarios.ScenarioResolvedEvent;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenario;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory;
@@ -121,6 +122,7 @@ import mekhq.gui.dialog.camOpsSalvage.SalvageOperationPlanner;
 import mekhq.gui.dialog.factionStanding.manualMissionDialogs.ManualMissionDialog;
 import mekhq.gui.dialog.factionStanding.manualMissionDialogs.SimulateMissionDialog;
 import mekhq.gui.dialog.markets.contractMarket.ContractEditorDialog;
+import mekhq.gui.dialog.markets.contractMarket.ShellContractDialog;
 import mekhq.gui.enums.MHQTabType;
 import mekhq.gui.model.ScenarioTableModel;
 import mekhq.gui.panels.TutorialHyperlinkPanel;
@@ -145,6 +147,8 @@ public final class BriefingTab extends CampaignGuiTab {
     private static final int BRIEFING_COLUMN_PADDING = 4;
     private static final int BRIEFING_SPLIT_DIVIDER_SIZE = 10;
     private static final int SCENARIO_TABLE_ROW_HEIGHT = 24;
+    private static final int SCENARIO_TABLE_CELL_PADDING = 12;
+    private static final String LAST_SCENARIO_COLUMN_CHOSEN_WIDTH = "mekhq.briefing.lastScenarioColumnChosenWidth";
 
     private final MekHQ app;
 
@@ -573,6 +577,7 @@ public final class BriefingTab extends CampaignGuiTab {
             }
             column.setCellRenderer(model.getRenderer());
         }
+        fitScenarioDateColumn(table);
 
         ScenarioTableMouseAdapter.connect(getCampaignGui(), table, model);
 
@@ -583,6 +588,35 @@ public final class BriefingTab extends CampaignGuiTab {
         });
 
         return table;
+    }
+
+    /**
+     * Widens the date column so that its sorted header and a date in the player's chosen display format fit without
+     * truncation. Dates are measured in bold because priority scenarios render bold, and every day of the year is
+     * measured because formats that spell out the month or weekday vary in width.
+     */
+    private static void fitScenarioDateColumn(JTable table) {
+        TableColumn column = table.getColumnModel().getColumn(ScenarioTableModel.COL_DATE);
+        FontMetrics metrics = table.getFontMetrics(table.getFont().deriveFont(Font.BOLD));
+        int contentWidth = 0;
+        LocalDate endDate = LocalDate.of(3001, 1, 1);
+        for (LocalDate date = LocalDate.of(3000, 1, 1); date.isBefore(endDate); date = date.plusDays(1)) {
+            String text = MekHQ.getMHQOptions().getDisplayFormattedDate(date);
+            contentWidth = Math.max(contentWidth, metrics.stringWidth(text));
+        }
+
+        int headerWidth = 0;
+        JTableHeader header = table.getTableHeader();
+        if (header != null) {
+            TableCellRenderer headerRenderer = (column.getHeaderRenderer() != null)
+                  ? column.getHeaderRenderer()
+                  : header.getDefaultRenderer();
+            headerWidth = headerRenderer.getTableCellRendererComponent(table, column.getHeaderValue(), false, false,
+                  -1, ScenarioTableModel.COL_DATE).getPreferredSize().width;
+        }
+
+        int fittedWidth = Math.max(contentWidth + scaleForGUI(SCENARIO_TABLE_CELL_PADDING), headerWidth);
+        column.setPreferredWidth(Math.max(column.getPreferredWidth(), fittedWidth));
     }
 
     /**
@@ -697,12 +731,46 @@ public final class BriefingTab extends CampaignGuiTab {
                 updateLastScenarioColumnWidth(table, tableScrollPane);
             }
         });
+        if (table.getTableHeader() != null) {
+            // The fit is skipped while a column is being dragged, so re-fit once the drag ends. The press is captured
+            // after the header UI has picked the column to resize; the re-fit is deferred so it runs after the header
+            // UI has cleared that column on release.
+            table.getTableHeader().addMouseListener(new MouseAdapter() {
+                private TableColumn resizedColumn;
+                private int widthAtPress;
+
+                @Override
+                public void mousePressed(MouseEvent evt) {
+                    resizedColumn = table.getTableHeader().getResizingColumn();
+                    widthAtPress = (resizedColumn == null) ? 0 : resizedColumn.getWidth();
+                }
+
+                @Override
+                public void mouseReleased(MouseEvent evt) {
+                    int lastColumnIndex = table.getColumnCount() - 1;
+                    if ((resizedColumn != null) && (lastColumnIndex >= 0)
+                          && (resizedColumn == table.getColumnModel().getColumn(lastColumnIndex))
+                          && (resizedColumn.getWidth() != widthAtPress)) {
+                        table.putClientProperty(LAST_SCENARIO_COLUMN_CHOSEN_WIDTH, resizedColumn.getWidth());
+                    }
+                    resizedColumn = null;
+                    SwingUtilities.invokeLater(() -> updateLastScenarioColumnWidth(table, tableScrollPane));
+                }
+            });
+        }
         SwingUtilities.invokeLater(() -> updateLastScenarioColumnWidth(table, tableScrollPane));
     }
 
     private void updateLastScenarioColumnWidth(JTable table, JScrollPane tableScrollPane) {
         int lastColumnIndex = table.getColumnCount() - 1;
         if (lastColumnIndex < 0) {
+            return;
+        }
+
+        // While the player drags a column edge, JTable keeps the table width fixed until the drag ends and gives any
+        // width difference back to the dragged column. Refitting the last column mid-drag (e.g. when the horizontal
+        // scrollbar toggles and resizes the viewport) therefore undoes the drag, so the dragged column cannot grow.
+        if ((table.getTableHeader() != null) && (table.getTableHeader().getResizingColumn() != null)) {
             return;
         }
 
@@ -713,7 +781,12 @@ public final class BriefingTab extends CampaignGuiTab {
 
         TableColumn lastColumn = table.getColumnModel().getColumn(lastColumnIndex);
         int availableWidth = tableScrollPane.getViewport().getExtentSize().width - fixedWidth;
-        int preferredWidth = Math.max(lastColumn.getMinWidth(), availableWidth);
+        // Fill any leftover space, but keep a width the player dragged the last column to, even when that needs a
+        // horizontal scrollbar.
+        int chosenWidth = (table.getClientProperty(LAST_SCENARIO_COLUMN_CHOSEN_WIDTH) instanceof Integer width)
+              ? width
+              : 0;
+        int preferredWidth = Math.max(lastColumn.getMinWidth(), Math.max(chosenWidth, availableWidth));
         if (lastColumn.getPreferredWidth() != preferredWidth) {
             lastColumn.setPreferredWidth(preferredWidth);
             table.revalidate();
@@ -837,7 +910,12 @@ public final class BriefingTab extends CampaignGuiTab {
             return;
         }
 
-        new ContractEditorDialog(getCampaign(), mission);
+        // Shell contracts are edited through the same basics they were created with, rather than the full GM editor
+        if (mission instanceof ShellContract shellContract) {
+            new ShellContractDialog(getFrame(), getCampaign(), shellContract);
+        } else {
+            new ContractEditorDialog(getCampaign(), mission);
+        }
 
         MekHQ.triggerEvent(new MissionChangedEvent(mission));
     }
@@ -959,7 +1037,10 @@ public final class BriefingTab extends CampaignGuiTab {
 
         StratConCampaignState campaignState = contract.getStratConCampaignState();
         if (campaignState != null) {
-            generateDailyScenariosForTrack(getCampaign(), campaignState, contract, 1);
+            // One scenario, in a random sector
+            List<StratConTrackState> scenarioSectors = new ArrayList<>();
+            scenarioSectors.add(null);
+            generateDailyScenariosForTrack(getCampaign(), campaignState, contract, scenarioSectors);
             this.refreshAll(); // We need to refresh otherwise the scenario won't show up in the GUI
             return;
         }
@@ -1073,9 +1154,17 @@ public final class BriefingTab extends CampaignGuiTab {
 
     private void loadScenario() {
         Scenario scenario = getScenario();
-        if (null != scenario) {
-            getCampaignGui().getApplication().startHost(scenario, true, new ArrayList<>());
+        if (null == scenario) {
+            return;
         }
+
+        // The campaign may have been saved before the salvage operation was planned, so plan it again here or the
+        // resumed battle would end without any salvage recovery
+        if (handleSalvageAssignments(scenario)) {
+            return;
+        }
+
+        getCampaignGui().getApplication().startHost(scenario, true, new ArrayList<>());
     }
 
     /**
@@ -1103,7 +1192,8 @@ public final class BriefingTab extends CampaignGuiTab {
     }
 
     /**
-     * Plans the salvage operation for the supplied scenario before it is started or auto-resolved.
+     * Plans the salvage operation for the supplied scenario before it is started, resumed from a saved game, or
+     * resolved.
      *
      * <p>If the campaign's salvage system uses salvage operations and the contract allows salvage, the salvage
      * operation planner is shown, where the player picks the salvage teams and the techs who go with them. Nothing
@@ -1790,6 +1880,12 @@ public final class BriefingTab extends CampaignGuiTab {
             }
         }
 
+        // Reconfiguring reloads every bin, which would undo ammo already spent by scenario modifiers (e.g. the
+        // low-ammunition modifier added for low enemy morale), so remember how full each bin was beforehand.
+        List<Entity> reconfiguredEntities = new ArrayList<>(alliedEntities);
+        botTeamMappings.values().forEach(reconfiguredEntities::addAll);
+        Map<AmmoMounted, Double> depletedBinFillFractions = captureDepletedBinFillFractions(reconfiguredEntities);
+
         // Configure generated units with appropriate munitions (for BV calculations)
         TeamLoadOutGenerator tlg = new TeamLoadOutGenerator(cGame);
 
@@ -1832,6 +1928,58 @@ public final class BriefingTab extends CampaignGuiTab {
         MunitionTree mt = TeamLoadOutGenerator.generateMunitionTree(rp, alliedEntities, "");
         tlg.reconfigureEntities(alliedEntities, allyFactionCodes.get(0), mt, rp, null);
 
+        restoreDepletedBinFillFractions(depletedBinFillFractions);
+    }
+
+    /**
+     * Records how full each partially spent ammo bin is, so the depletion can be reapplied after the bins have been
+     * reloaded by the munitions autoconfiguration.
+     *
+     * @param entities the units whose ammo bins should be recorded
+     *
+     * @return the fill fraction (0 to 1) of every bin that is not full, keyed by the bin itself
+     */
+    private static Map<AmmoMounted, Double> captureDepletedBinFillFractions(List<Entity> entities) {
+        Map<AmmoMounted, Double> depletedBinFillFractions = new IdentityHashMap<>();
+        for (Entity entity : entities) {
+            for (AmmoMounted ammoBin : entity.getAmmo()) {
+                int maximumShots = getMaximumShots(entity, ammoBin);
+                if ((maximumShots > 0) && (ammoBin.getBaseShotsLeft() < maximumShots)) {
+                    depletedBinFillFractions.put(ammoBin, (double) ammoBin.getBaseShotsLeft() / maximumShots);
+                }
+            }
+        }
+        return depletedBinFillFractions;
+    }
+
+    /**
+     * Reapplies previously recorded bin fill fractions to bins that may have been reloaded since. A bin is never
+     * raised above its current count, so any lower fill the autoconfiguration chose (e.g. for pirates) is kept.
+     *
+     * @param depletedBinFillFractions the fill fraction of each depleted bin, from
+     *                                 {@link #captureDepletedBinFillFractions(List)}
+     */
+    private static void restoreDepletedBinFillFractions(Map<AmmoMounted, Double> depletedBinFillFractions) {
+        for (Map.Entry<AmmoMounted, Double> binFillFraction : depletedBinFillFractions.entrySet()) {
+            AmmoMounted ammoBin = binFillFraction.getKey();
+            int maximumShots = getMaximumShots(ammoBin.getEntity(), ammoBin);
+            int depletedShots = (int) Math.round(binFillFraction.getValue() * maximumShots);
+            ammoBin.setShotsLeft(Math.min(ammoBin.getBaseShotsLeft(), depletedShots));
+        }
+    }
+
+    /**
+     * @return how many shots the bin holds when full, using the same rules as the munitions autoconfiguration
+     */
+    private static int getMaximumShots(Entity entity, AmmoMounted ammoBin) {
+        if (entity.isBattleArmor() || entity.isProtoMek()) {
+            return ammoBin.getOriginalShots();
+        }
+        if (ammoBin.getLocation() == Entity.LOC_NONE) {
+            // One-shot launcher
+            return 1;
+        }
+        return ammoBin.getType().getShots();
     }
 
     private void joinScenario() {

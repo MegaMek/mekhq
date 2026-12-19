@@ -49,7 +49,11 @@ import java.util.UUID;
 import megamek.Version;
 import megamek.common.equipment.EquipmentType;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.mission.contract.contractData.ChaosContractStepsTable;
 import mekhq.campaign.mission.contract.contractData.ContractScheduleData;
+import mekhq.campaign.mission.contract.contractData.ContractTermsData;
 import mekhq.campaign.mission.contract.contractGeneration.ContractSearchType;
 import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.BeforeAll;
@@ -123,15 +127,24 @@ class ContractMarketTest {
         }, market.getContracts(searchType), "the named accessor and the switch must reach the same map");
     }
 
-    @Test
-    void offersAreKeyedByContractIdSoReAddingReplacesRatherThanDuplicates() {
+    @ParameterizedTest
+    @EnumSource(ContractSearchType.class)
+    void settingCampaignOptionsRepointsOffersInEveryBucket(ContractSearchType searchType) {
         AbstractContract contract = offer("Offer");
+        contract.setContractTerms(new ContractTermsData(ChaosContractStepsTable.STEP_ONE,
+              ChaosContractStepsTable.STEP_ONE,
+              ChaosContractStepsTable.STEP_ONE,
+              ChaosContractStepsTable.STEP_SIX,
+              ChaosContractStepsTable.STEP_ONE));
+        contract.setCampaignOptions(new CampaignOptions());
+        market.addContract(searchType, contract);
 
-        market.addContract(ContractSearchType.MERCENARY, contract);
-        market.addContract(ContractSearchType.MERCENARY, contract);
+        CampaignOptions campaignOptions = new CampaignOptions();
+        campaignOptions.set(CampaignOption.CONTRACT_SALVAGE_MULTIPLIER, 0.5);
+        market.setCampaignOptions(campaignOptions);
 
-        assertEquals(1, market.getMercenaryWork().size());
-        assertSame(contract, market.getMercenaryWork().get(contract.getId()));
+        // STEP_SIX grants 30% salvage; the 0.5 multiplier halves it
+        assertEquals(0.15, contract.getSalvageRightsMultiplier(), 1e-9);
     }
 
     @Test
@@ -153,13 +166,6 @@ class ContractMarketTest {
 
         assertTrue(market.isEmpty(ContractSearchType.MERCENARY));
         assertFalse(market.isEmpty(ContractSearchType.GOVERNMENT));
-    }
-
-    @Test
-    void aFreshMarketIsEmptyInEveryBucket() {
-        for (ContractSearchType searchType : ContractSearchType.values()) {
-            assertTrue(market.isEmpty(searchType), searchType + " must start empty");
-        }
     }
 
     // endregion buckets

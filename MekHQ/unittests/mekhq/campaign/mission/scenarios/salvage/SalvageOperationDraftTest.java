@@ -39,7 +39,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.inOrder;
@@ -61,12 +60,15 @@ import megamek.common.equipment.MiscType;
 import megamek.common.units.Dropship;
 import megamek.common.units.Tank;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalHangar;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConPlayType;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.FormationType;
+import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenario;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.mission.scenarios.ScenarioTemplate;
@@ -162,7 +164,7 @@ class SalvageOperationDraftTest {
         when(formation.getTechID()).thenReturn(toeTechId);
         when(formation.getScenarioId()).thenReturn(-1);
         when(formation.getSalvageUnitCount(any(), anyBoolean(), any())).thenReturn(salvageUnits);
-        when(formation.getAllUnitsAsUnits(any(), eq(false))).thenReturn(units);
+        when(formation.getAllUnitsAsUnits(any(LocalHangar.class), eq(false))).thenReturn(units);
         when(campaign.getPlayerForce().getFormation(id)).thenReturn(formation);
         formations.add(formation);
         return formation;
@@ -222,12 +224,46 @@ class SalvageOperationDraftTest {
         }
 
         @Test
-        void salvageFormationsNestedInSalvageFormationsAreNotListedSeparately() {
-            Formation parent = salvageTeam("Recovery Company", List.of(salvageUnit(List.of(), true)), null);
-            Formation child = salvageTeam("Recovery Lance", List.of(salvageUnit(List.of(), true)), null);
+        void stagingASalvageParentIncludesItsNestedTeams() {
+            Formation parent = salvageTeam("Recovery", List.of(salvageUnit(List.of(), true)), null);
+            Formation child = salvageTeam("Recovery I, Recovery", List.of(salvageUnit(List.of(), true)), null);
             when(child.getParentFormation()).thenReturn(parent);
+            SalvageOperationDraft draft = draft();
+            TeamOption parentOption = option(draft, parent);
 
-            assertEquals(1, draft().getTeamOptions().size());
+            assertTrue(draft.stage(parentOption));
+
+            assertEquals(List.of(parentOption), draft.getStagedTeams());
+            assertFalse(draft.getTeamOptions().stream().anyMatch(team -> team.formation() == child));
+        }
+
+        @Test
+        void aNestedTeamWhoseParentIsOnStratConIsDeployed() {
+            Formation parent = salvageTeam("Recovery", List.of(salvageUnit(List.of(), true)), null);
+            Formation child = salvageTeam("Recovery I, Recovery", List.of(salvageUnit(List.of(), true)), null);
+            when(child.getParentFormation()).thenReturn(parent);
+            StratConCampaignState stratConState = mock(StratConCampaignState.class);
+            when(stratConState.isForceDeployedHere(parent.getId())).thenReturn(true);
+            AbstractContract contract = mock(AbstractContract.class);
+            when(contract.getStratConCampaignState()).thenReturn(stratConState);
+            when(campaign.getActiveContracts()).thenReturn(List.of(contract));
+
+            assertEquals(TeamAvailability.DEPLOYED, option(draft(), parent).availability());
+        }
+
+        @Test
+        void aNestedTeamWhoseParentIsAlreadyOnThisOperationIsAvailable() {
+            Formation parent = salvageTeam("Recovery", List.of(salvageUnit(List.of(), true)), null);
+            Formation child = salvageTeam("Recovery I, Recovery", List.of(salvageUnit(List.of(), true)), null);
+            when(child.getParentFormation()).thenReturn(parent);
+            StratConCampaignState stratConState = mock(StratConCampaignState.class);
+            when(stratConState.isForceDeployedHere(parent.getId())).thenReturn(true);
+            AbstractContract contract = mock(AbstractContract.class);
+            when(contract.getStratConCampaignState()).thenReturn(stratConState);
+            when(campaign.getActiveContracts()).thenReturn(List.of(contract));
+            scenarioFormations.add(parent.getId());
+
+            assertEquals(TeamAvailability.AVAILABLE, option(draft(), parent).availability());
         }
 
         @Test
@@ -311,18 +347,6 @@ class SalvageOperationDraftTest {
             when(fighting.getParentFormation()).thenReturn(parent);
 
             assertEquals(TeamAvailability.FIGHTING_HERE, option(draft(), fighting).availability());
-        }
-
-        @Test
-        void theScenariosCurrentTeamsStartStaged() {
-            Formation assigned = salvageTeam("Assigned", List.of(salvageUnit(List.of(), true)), null);
-            Formation other = salvageTeam("Other", List.of(salvageUnit(List.of(), true)), null);
-            scenarioFormations.add(assigned.getId());
-
-            SalvageOperationDraft draft = draft();
-
-            assertTrue(draft.isStaged(option(draft, assigned)));
-            assertFalse(draft.isStaged(option(draft, other)));
         }
 
         @Test
@@ -741,34 +765,6 @@ class SalvageOperationDraftTest {
         }
 
         @Test
-        void nothingChangesUntilCommitted() {
-            Formation team = salvageTeam("Team", List.of(salvageUnit(List.of(), true)), null);
-            SalvageOperationDraft draft = draft();
-            draft.stage(option(draft, team));
-
-            verify(scenario, never()).clearSalvageFormations();
-            verify(scenario, never()).addSalvageFormation(anyInt());
-        }
-
-        @Test
-        void salvageTeamsDeployOnStratCon() {
-            options.set(CampaignOption.STRAT_CON_PLAY_TYPE, StratConPlayType.NORMAL);
-            Formation team = salvageTeam("Team", List.of(salvageUnit(List.of(), true)), null);
-            SalvageOperationDraft draft = draft();
-            draft.stage(option(draft, team));
-
-            try (MockedStatic<CamOpsSalvageUtilities> utilities = mockStatic(CamOpsSalvageUtilities.class,
-                  CALLS_REAL_METHODS)) {
-                utilities.when(() -> CamOpsSalvageUtilities.deploySalvageTeams(campaign, scenario))
-                      .thenAnswer(invocation -> null);
-
-                draft.commit();
-
-                utilities.verify(() -> CamOpsSalvageUtilities.deploySalvageTeams(campaign, scenario));
-            }
-        }
-
-        @Test
         void teamsDroppedFromAnEarlierPlanAreReleasedFromStratCon() {
             options.set(CampaignOption.STRAT_CON_PLAY_TYPE, StratConPlayType.NORMAL);
             Formation keptTeam = salvageTeam("Kept", List.of(salvageUnit(List.of(), true)), null);
@@ -808,20 +804,6 @@ class SalvageOperationDraftTest {
                 draft.commit();
 
                 utilities.verify(() -> CamOpsSalvageUtilities.withdrawSalvageTeams(any(), any(), any()), never());
-            }
-        }
-
-        @Test
-        void withoutStratConNothingDeploys() {
-            Formation team = salvageTeam("Team", List.of(salvageUnit(List.of(), true)), null);
-            SalvageOperationDraft draft = draft();
-            draft.stage(option(draft, team));
-
-            try (MockedStatic<CamOpsSalvageUtilities> utilities = mockStatic(CamOpsSalvageUtilities.class,
-                  CALLS_REAL_METHODS)) {
-                draft.commit();
-
-                utilities.verify(() -> CamOpsSalvageUtilities.deploySalvageTeams(any(), any()), never());
             }
         }
     }

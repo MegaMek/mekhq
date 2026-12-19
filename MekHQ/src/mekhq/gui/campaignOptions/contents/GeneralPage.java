@@ -35,12 +35,14 @@ package mekhq.gui.campaignOptions.contents;
 import static megamek.client.ui.WrapLayout.wordWrap;
 import static megamek.client.ui.util.FlatLafStyleBuilder.setFontScaling;
 import static megamek.common.options.OptionsConstants.ALLOWED_YEAR;
-import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.MILESTONE_BEFORE_METADATA;
+import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
+import static mekhq.campaign.universe.Faction.TORTUGA_DOMINIONS_FACTION_CODE;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.campaignOptionsLegendEntries;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.formatBadges;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.getCampaignOptionsResourceBundle;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.getMetadata;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.processWrapSize;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.BorderLayout;
@@ -71,6 +73,7 @@ import mekhq.campaign.icons.StandardFormationIcon;
 import mekhq.campaign.personnel.backgrounds.BackgroundsController;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
+import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.universe.StartingLocationChoice;
 import mekhq.campaign.universe.enums.StartingLocationMode;
 import mekhq.gui.baseComponents.AbstractMHQTabbedPane;
@@ -222,11 +225,10 @@ public class GeneralPage {
         // Campaign faction
         lblFaction = new CampaignOptionsLabel("Faction");
         comboFaction.setSelectedItem(new FactionDisplay(campaign.getPlayerForce().getFaction(), campaign.getLocalDate()));
-        comboFaction.setToolTipText(String.format("<html>%s</html>",
-              getTextAt(getCampaignOptionsResourceBundle(), "lblFaction.tooltip")));
+        comboFaction.setToolTipText(wordWrap(getTextAt(getCampaignOptionsResourceBundle(), "lblFaction.tooltip")));
 
         // Randomize faction
-        btnRandomFaction = createButton("RandomFaction", getMetadata(MILESTONE_BEFORE_METADATA));
+        btnRandomFaction = createButton("RandomFaction", getMetadata(new Version("0.50.07")));
         btnRandomFaction.addActionListener(event -> {
             FactionDisplay randomFaction = pickRandomFaction();
             if (randomFaction != null) {
@@ -241,7 +243,7 @@ public class GeneralPage {
         btnDate.addActionListener(this::btnDateActionPerformed);
 
         // Randomize starting date
-        btnRandomDate = createButton("RandomDate", getMetadata(MILESTONE_BEFORE_METADATA));
+        btnRandomDate = createButton("RandomDate", getMetadata(new Version("0.50.07")));
         btnRandomDate.addActionListener(event -> {
             LocalDate randomDate = DateUtilities.getRandomDateBetween(RANDOM_DATE_EARLIEST, RANDOM_DATE_LATEST);
             setDate(randomDate);
@@ -255,11 +257,11 @@ public class GeneralPage {
 
         // Starting location
         lblStartingLocation = new CampaignOptionsLabel("StartingLocation",
-              getMetadata(new Version(0, 51, 1)));
+              getMetadata(new Version("0.51.01.1")));
         lblStartingLocationFaction = new CampaignOptionsLabel("StartingLocationFaction",
-              getMetadata(new Version(0, 51, 1)));
+              getMetadata(new Version("0.51.01.1")));
         lblStartingWorld = new CampaignOptionsLabel("StartingWorld",
-              getMetadata(new Version(0, 51, 1)));
+              getMetadata(new Version("0.51.01.1")));
         comboStartingLocation.setRenderer(new DefaultListCellRenderer() {
             @Override
             public Component getListCellRendererComponent(JList<?> list, Object value, int index,
@@ -435,7 +437,7 @@ public class GeneralPage {
               new String[] { getTextAt(getCampaignOptionsResourceBundle(), "startingWorld.factionCapital"),
                              getTextAt(getCampaignOptionsResourceBundle(), "startingWorld.randomHiringHall") });
         chkIncludeDeepPeriphery = new CampaignOptionsCheckBox("IncludeDeepPeriphery",
-              getMetadata(new Version(0, 51, 1)));
+              getMetadata(new Version("0.51.01.1")));
     }
 
     /**
@@ -511,6 +513,11 @@ public class GeneralPage {
             if (startingFactionDisplay != null) {
                 comboStartingLocationFaction.setSelectedItem(startingFactionDisplay);
             }
+        }
+
+        // The mercenary capital can move over time, so refresh its label for the new date
+        if (comboStartingLocation != null) {
+            comboStartingLocation.repaint();
         }
     }
 
@@ -661,12 +668,51 @@ public class GeneralPage {
      * @return the localized label
      */
     private String getStartingLocationModeLabel(StartingLocationMode locationMode) {
-        if ((locationMode == StartingLocationMode.MERCENARY_CAPITAL) && getFaction().isPirate()) {
-            return getTextAt(getCampaignOptionsResourceBundle(),
-                  "lblStartingLocationMode.MERCENARY_CAPITAL.pirate.text");
+        if (locationMode == StartingLocationMode.MERCENARY_CAPITAL) {
+            boolean isPirate = getFaction().isPirate();
+            String modeLabel = isPirate
+                                     ? getTextAt(getCampaignOptionsResourceBundle(),
+                                           "lblStartingLocationMode.MERCENARY_CAPITAL.pirate.text")
+                                     : getTextAt(getCampaignOptionsResourceBundle(),
+                                           "lblStartingLocationMode.MERCENARY_CAPITAL.text");
+            String capitalName = getMercenaryCapitalName(isPirate);
+            if (capitalName == null) {
+                return modeLabel;
+            }
+            return getFormattedTextAt(getCampaignOptionsResourceBundle(),
+                  "lblStartingLocationMode.withCapital.text", modeLabel, capitalName);
         }
         return getTextAt(getCampaignOptionsResourceBundle(),
                 "lblStartingLocationMode." + locationMode.name() + ".text");
+    }
+
+    /**
+     * Looks up the name of the system a mercenary or pirate campaign would start on when using the mercenary-capital
+     * (or pirate-haven) option, mirroring the faction choice made when the campaign is created: the Mercenary faction
+     * for mercenaries, and the Tortuga Dominions for pirates (or the default faction if the Dominions are not active
+     * on the start date).
+     *
+     * @param isPirate {@code true} to look up the pirate haven rather than the mercenary capital
+     *
+     * @return the capital system's name on the selected start date, or {@code null} if it cannot be determined
+     */
+    private @Nullable String getMercenaryCapitalName(boolean isPirate) {
+        if (date == null) {
+            return null;
+        }
+
+        Factions factions = Factions.getInstance();
+        Faction capitalFaction = factions.getFaction(isPirate ? TORTUGA_DOMINIONS_FACTION_CODE
+                                                           : MERCENARY_FACTION_CODE);
+        if (isPirate && ((capitalFaction == null) || !capitalFaction.validIn(date))) {
+            capitalFaction = factions.getDefaultFaction();
+        }
+        if (capitalFaction == null) {
+            return null;
+        }
+
+        PlanetarySystem capitalSystem = capitalFaction.getStartingPlanet(campaign, date);
+        return (capitalSystem != null) ? capitalSystem.getName(date) : null;
     }
 
     /**
@@ -707,7 +753,9 @@ public class GeneralPage {
         boolean isStartUp = (mode == CampaignOptionsDialogMode.STARTUP)
                                   || (mode == CampaignOptionsDialogMode.STARTUP_ABRIDGED);
         Faction selectedFaction = getFaction();
-        boolean isMercenaryOrPirate = selectedFaction.isMercenary() || selectedFaction.isPirate();
+        // The Bandit Caste always starts at its capital, so the mercenary/pirate starting-location controls don't apply
+        boolean isBanditCaste = selectedFaction.isBanditCaste();
+        boolean isMercenaryOrPirate = selectedFaction.isMercenary() || (selectedFaction.isPirate() && !isBanditCaste);
 
         // The capital-vs-hiring-hall choice applies to every campaign
         lblStartingWorld.setVisible(isStartUp);

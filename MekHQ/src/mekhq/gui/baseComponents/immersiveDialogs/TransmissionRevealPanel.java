@@ -40,12 +40,21 @@ import java.awt.BorderLayout;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Transparency;
 import java.awt.event.HierarchyEvent;
+import java.awt.geom.AffineTransform;
+import java.awt.image.BufferedImage;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 
-/** Reveals a transmission screen from a horizontal center line, like a CRT powering on. */
+/**
+ * Reveals a transmission screen from a horizontal center line, like a CRT powering on.
+ *
+ * <p>The content is rendered once into an off-screen snapshot when the reveal starts, and each animation frame only
+ * copies the visible band of that snapshot. Re-painting the live content (HTML message, buttons) on every frame is far
+ * too expensive to sustain at animation frame rates.</p>
+ */
 final class TransmissionRevealPanel extends JPanel {
     private static final int FRAME_DELAY = 16;
     private static final int START_DELAY = 160;
@@ -55,6 +64,11 @@ final class TransmissionRevealPanel extends JPanel {
 
     private long animationStartNanos;
     private double revealProgress;
+    private BufferedImage contentSnapshot;
+    private int snapshotWidth;
+    private int snapshotHeight;
+    private double snapshotScaleX;
+    private double snapshotScaleY;
 
     TransmissionRevealPanel(JComponent content) {
         super(new BorderLayout());
@@ -78,6 +92,7 @@ final class TransmissionRevealPanel extends JPanel {
     @Override
     public void removeNotify() {
         animationTimer.stop();
+        releaseContentSnapshot();
         super.removeNotify();
     }
 
@@ -105,7 +120,14 @@ final class TransmissionRevealPanel extends JPanel {
 
         Graphics2D contentGraphics = (Graphics2D) graphics.create();
         contentGraphics.clipRect(0, revealTop, getWidth(), visibleHeight);
-        super.paintChildren(contentGraphics);
+        BufferedImage snapshot = getContentSnapshot(contentGraphics);
+        if (snapshot == null) {
+            super.paintChildren(contentGraphics);
+        } else {
+            // Undo the device scale the snapshot was rendered at, so the copy maps 1:1 onto device pixels
+            contentGraphics.drawImage(snapshot,
+                  AffineTransform.getScaleInstance(1.0 / snapshotScaleX, 1.0 / snapshotScaleY), null);
+        }
         contentGraphics.dispose();
 
         paintApertureEdges(graphics, revealTop, revealBottom);
@@ -114,11 +136,64 @@ final class TransmissionRevealPanel extends JPanel {
     void completeReveal() {
         animationTimer.stop();
         revealProgress = 1.0;
+        releaseContentSnapshot();
         repaint();
+    }
+
+    /**
+     * Returns a snapshot of the content at the destination's device scale, rendering it on first use or when the panel
+     * size or device scale has changed.
+     *
+     * @return the snapshot, or {@code null} if the panel has no area to render
+     */
+    private BufferedImage getContentSnapshot(Graphics2D destinationGraphics) {
+        int width = getWidth();
+        int height = getHeight();
+        if ((width <= 0) || (height <= 0)) {
+            return null;
+        }
+
+        AffineTransform deviceTransform = destinationGraphics.getTransform();
+        double scaleX = Math.max(1.0, Math.abs(deviceTransform.getScaleX()));
+        double scaleY = Math.max(1.0, Math.abs(deviceTransform.getScaleY()));
+        boolean snapshotIsCurrent = (contentSnapshot != null) &&
+                                          (snapshotWidth == width) &&
+                                          (snapshotHeight == height) &&
+                                          (snapshotScaleX == scaleX) &&
+                                          (snapshotScaleY == scaleY);
+        if (snapshotIsCurrent) {
+            return contentSnapshot;
+        }
+
+        releaseContentSnapshot();
+        int imageWidth = (int) Math.ceil(width * scaleX);
+        int imageHeight = (int) Math.ceil(height * scaleY);
+        BufferedImage snapshot = destinationGraphics.getDeviceConfiguration()
+                                       .createCompatibleImage(imageWidth, imageHeight, Transparency.TRANSLUCENT);
+        Graphics2D snapshotGraphics = snapshot.createGraphics();
+        snapshotGraphics.scale(scaleX, scaleY);
+        snapshotGraphics.setClip(0, 0, width, height);
+        super.paintChildren(snapshotGraphics);
+        snapshotGraphics.dispose();
+
+        contentSnapshot = snapshot;
+        snapshotWidth = width;
+        snapshotHeight = height;
+        snapshotScaleX = scaleX;
+        snapshotScaleY = scaleY;
+        return contentSnapshot;
+    }
+
+    private void releaseContentSnapshot() {
+        if (contentSnapshot != null) {
+            contentSnapshot.flush();
+            contentSnapshot = null;
+        }
     }
 
     private void startAnimation() {
         if (revealProgress < 1.0) {
+            releaseContentSnapshot();
             revealProgress = 0;
             animationStartNanos = 0;
             animationTimer.restart();

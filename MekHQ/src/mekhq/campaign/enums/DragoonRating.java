@@ -67,6 +67,25 @@ public enum DragoonRating {
     }
 
     /**
+     * @return the ratings a contract's employer or enemy force can carry, {@code F} through {@code A}. {@code A*} is a
+     *       scenario-level quality only; a contract never rates a force above {@code A}.
+     */
+    public static DragoonRating[] contractRatings() {
+        return new DragoonRating[] { DRAGOON_F, DRAGOON_D, DRAGOON_C, DRAGOON_B, DRAGOON_A };
+    }
+
+    /**
+     * Clamps a contract force's equipment rating onto the contract scale, {@code F} through {@code A}.
+     *
+     * @param rating the integer rating to clamp
+     *
+     * @return {@code rating}, lowered to {@link #DRAGOON_A} or raised to {@link #DRAGOON_F} if it falls outside them
+     */
+    public static int clampToContractRating(int rating) {
+        return Math.clamp(rating, DRAGOON_F.rating, DRAGOON_A.rating);
+    }
+
+    /**
      * Returns the DragoonRating that matches the given integer rating.
      *
      * @param rating the integer rating to look up

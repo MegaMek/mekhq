@@ -152,7 +152,7 @@ public class MissingBattleArmorSuit extends MissingPart {
      * usual same-part check, which compares prices, never counted a bought suit and the repair showed none in transit.
      */
     @Override
-    protected PartInventory getReplacementInventory() {
+    public PartInventory getReplacementInventory() {
         PartInventory inventory = super.getReplacementInventory();
         LocalWarehouse warehouse = getWarehouse();
         if (warehouse == null) {
@@ -164,10 +164,12 @@ public class MissingBattleArmorSuit extends MissingPart {
             if (!spare.isSpare() || !isAcceptableReplacement(spare, false)) {
                 continue;
             }
-            if (spare.isPresent()) {
+            if (spare.isOnHand()) {
                 suitsOnHand += spare.getTotalQuantity();
             } else {
                 suitsInTransit += spare.getTotalQuantity();
+                // Without this the repair line had no arrival day and said the suits were due today
+                inventory.recordArrival(spare.getDaysToArrival());
             }
         }
         inventory.setSupply(suitsOnHand);
@@ -356,13 +358,16 @@ public class MissingBattleArmorSuit extends MissingPart {
     }
 
     @Override
-    public Part findReplacement(boolean refit) {
+    public @Nullable Part findReplacement(boolean refit, @Nullable LocalWarehouse warehouse) {
         //check to see if we already have a replacement assigned
         if (hasReplacementPart()) {
             return getReplacementPart();
         }
+        if (warehouse == null) {
+            return null;
+        }
         // don't just return with the first part if it is damaged
-        return getWarehouse().streamSpareParts()
+        return warehouse.streamSpareParts()
                      .filter(MissingPart::isAvailableAsReplacement)
                      .reduce(null, (bestPart, part) -> {
                          if (isAcceptableReplacement(part, refit)) {

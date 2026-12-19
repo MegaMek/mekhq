@@ -36,7 +36,6 @@ package mekhq.campaign.location;
 import java.util.ArrayList;
 
 import jakarta.annotation.Nullable;
-import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.AbstractMobileLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.LocalHangar;
@@ -117,7 +116,8 @@ public interface IPlace extends ILocation {
     /**
      * Returns a {@link PartInventory} counting spare parts that match {@code part} in this place's warehouse.
      *
-     * <p>Supply counts present spares; transit counts non-present spares. The ordered count is zero here;
+     * <p>Supply counts spares on hand; transit counts spares still being delivered or on their way from another place,
+     * noting when the first and last deliveries arrive. The ordered count is zero here;
      * {@link mekhq.campaign.Campaign#getPartInventory} wraps this result to add the main force's shopping-list
      * orders.</p>
      */
@@ -134,10 +134,14 @@ public interface IPlace extends ILocation {
                 continue;
             }
             if (part.isSamePartType(warehousePart)) {
-                if (warehousePart.isPresent()) {
+                if (warehousePart.isOnHand()) {
                     localSupplyCount += warehousePart.getTotalQuantity();
                 } else {
                     countInTransit += warehousePart.getTotalQuantity();
+                    // A spare on its way from another place has no delivery countdown to report
+                    if (!warehousePart.isPresent()) {
+                        inventory.recordArrival(warehousePart.getDaysToArrival());
+                    }
                 }
             }
         }
@@ -172,9 +176,9 @@ public interface IPlace extends ILocation {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         if (campaignOptions.get(CampaignOption.USE_RANDOM_DISEASES) && campaignOptions.get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL)) {
             if (!isSilentProcessing) {
-                Inoculations.triggerInoculationPrompt(campaign, false);
-            } else if (getParentLocation() instanceof AbstractLocation loc) {
-                Inoculations.autoInoculateAll(campaign, loc);
+                Inoculations.triggerInoculationPrompt(campaign, this, false);
+            } else {
+                Inoculations.autoInoculateAll(campaign, this);
             }
         }
     }

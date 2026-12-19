@@ -32,7 +32,6 @@
  */
 package mekhq.campaign.mission.contract.contractGeneration;
 
-import static mekhq.campaign.universe.Faction.PIRATE_FACTION_CODE;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 import static mekhq.utilities.ReportingUtilities.CLOSING_SPAN_TAG;
@@ -58,6 +57,7 @@ import mekhq.campaign.force.Detachment;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ContractMarket;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationDifficulty.PlayerForceStrength;
 import mekhq.campaign.mission.contract.utilities.PityContracts;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
@@ -244,7 +244,7 @@ public final class ChaosContractMarketAvailability {
         final HiringHallLevel level = campaign.getSystemHiringHallLevel();
         final Faction playerFaction = campaign.getPlayerForce().getFaction();
         final boolean governmentForce = isGovernmentFaction(playerFaction);
-        final boolean pirateForce = playerFaction.getShortName().equals(PIRATE_FACTION_CODE);
+        final boolean pirateForce = playerFaction.isPirateOrBanditCaste();
         final boolean uninhabited = isUninhabitedSystem(campaign);
 
         // The Networker SPA (senior-most Admin) grants one extra offer slot for the force's primary line of work.
@@ -284,7 +284,7 @@ public final class ChaosContractMarketAvailability {
 
     /** A government campaign is any player force that is neither a mercenary command nor the pirate band. */
     static boolean isGovernmentFaction(final Faction faction) {
-        return !faction.isMercenary() && !faction.getShortName().equals(PIRATE_FACTION_CODE);
+        return !faction.isMercenary() && !faction.isPirateOrBanditCaste();
     }
 
     /**
@@ -307,7 +307,7 @@ public final class ChaosContractMarketAvailability {
      * mercenary.
      */
     private static ContractSearchType primarySearchType(final Faction faction) {
-        if (faction.getShortName().equals(PIRATE_FACTION_CODE)) {
+        if (faction.isPirateOrBanditCaste()) {
             return ContractSearchType.PIRATE;
         }
         if (isGovernmentFaction(faction)) {
@@ -363,11 +363,23 @@ public final class ChaosContractMarketAvailability {
         final Map<ContractSearchType, OfferRoll> rolls = rollMonthlyOffers(campaign);
         final ContractMarket market = campaign.getPlayerForce().getContractMarket();
 
+        // Every offer this month is rated against the same force, so it is measured once, and only if there are
+        // offers to rate.
+        PlayerForceStrength playerForceStrength = null;
         for (final ContractSearchType type : ContractSearchType.values()) {
             final Map<UUID, AbstractContract> offers = market.getContracts(type);
             offers.clear();
             final int count = offerCount(rolls, type);
-            for (final AbstractContract contract : generateOffers(campaign, count, false, type)) {
+            if (count <= 0) {
+                continue;
+            }
+
+            if (playerForceStrength == null) {
+                playerForceStrength = ChaosContractDeterminationDifficulty.measurePlayerForce(campaign);
+            }
+
+            for (final AbstractContract contract : generateOffers(campaign, count, false, type,
+                  playerForceStrength)) {
                 offers.put(contract.getId(), contract);
             }
         }
@@ -496,9 +508,28 @@ public final class ChaosContractMarketAvailability {
      */
     public static List<AbstractContract> generateOffers(final Campaign campaign, final int count, final boolean isGM,
           final ContractSearchType searchType) {
+        if (count <= 0) {
+            return new ArrayList<>();
+        }
+
+        return generateOffers(campaign, count, isGM, searchType,
+              ChaosContractDeterminationDifficulty.measurePlayerForce(campaign));
+    }
+
+    /**
+     * As {@link #generateOffers(Campaign, int, boolean, ContractSearchType)}, rating every offer against a player
+     * force that has already been measured.
+     *
+     * @param playerForceStrength the player's force, as {@link ChaosContractDeterminationDifficulty#measurePlayerForce}
+     *                            returns it for the campaign's current state
+     *
+     * @return the generated contracts (never {@code null}, possibly empty)
+     */
+    public static List<AbstractContract> generateOffers(final Campaign campaign, final int count, final boolean isGM,
+          final ContractSearchType searchType, final PlayerForceStrength playerForceStrength) {
         final List<AbstractContract> generated = new ArrayList<>();
         for (int i = 0; i < count; i++) {
-            final AbstractContract contract = generateOne(campaign, searchType, isGM, false);
+            final AbstractContract contract = generateOne(campaign, searchType, isGM, false, playerForceStrength);
             if (contract != null) {
                 generated.add(contract);
             }
@@ -516,12 +547,16 @@ public final class ChaosContractMarketAvailability {
      */
     public static @Nullable AbstractContract generateProvingGroundOffer(final Campaign campaign,
           final ContractSearchType searchType) {
-        return generateOne(campaign, searchType, false, true);
+        return generateOne(campaign, searchType, false, true, null);
     }
 
-    /** Assembles the generation context from the campaign and produces one contract (or {@code null}). */
+    /**
+     * Assembles the generation context from the campaign and produces one contract (or {@code null}). The offer is
+     * rated against {@code playerForceStrength}, or against a freshly measured force when that is {@code null}.
+     */
     private static @Nullable AbstractContract generateOne(final Campaign campaign,
-          final ContractSearchType searchType, final boolean isGM, final boolean provingGround) {
+          final ContractSearchType searchType, final boolean isGM, final boolean provingGround,
+          final @Nullable PlayerForceStrength playerForceStrength) {
         final CampaignOptions campaignOptions = campaign.getCampaignOptions();
         final LocalDate currentDate = campaign.getLocalDate();
         final PlayerForce playerForce = campaign.getPlayerForce();
@@ -529,14 +564,16 @@ public final class ChaosContractMarketAvailability {
         final FactionStandings factionStandings = playerForce.getFactionStandings();
         final boolean isOverridingCommandCircuitRequirements = playerForce.isOverridingCommandCircuitRequirements();
 
-        return AbstractContractGeneration.forSearchType(searchType).createContract(campaign,
-              campaignOptions,
-              currentDate,
-              detachment,
-              0,
-              factionStandings,
-              isOverridingCommandCircuitRequirements,
-              isGM,
-              provingGround);
+        return AbstractContractGeneration.forSearchType(searchType)
+                     .withPlayerForceStrength(playerForceStrength)
+                     .createContract(campaign,
+                           campaignOptions,
+                           currentDate,
+                           detachment,
+                           0,
+                           factionStandings,
+                           isOverridingCommandCircuitRequirements,
+                           isGM,
+                           provingGround);
     }
 }

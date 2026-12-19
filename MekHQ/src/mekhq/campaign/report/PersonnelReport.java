@@ -41,10 +41,10 @@ import java.util.ResourceBundle;
 
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
-import mekhq.campaign.campaignOptions.CampaignOption;
 
 /**
  * @author Jay Lawson
@@ -73,7 +73,7 @@ public class PersonnelReport extends AbstractReport {
         int countTrueborn = 0;
         Money salary = Money.zero();
 
-        for (Person person : getCampaign().getPlayerForce().getPersonnel().values()) {
+        for (Person person : getCampaign().getPlayerForce().allPersonnel()) {
             if ((!person.getPrimaryRole().isCombat()) || (!person.getPrisonerStatus().isFreeOrBondsman())) {
                 continue;
             }
@@ -208,15 +208,18 @@ public class PersonnelReport extends AbstractReport {
         Money civilianSalaries = Money.zero();
         LocalDate today = getCampaign().getLocalDate();
 
-        for (Person person : getCampaign().getPlayerForce().getPersonnel().values()) {
+        for (Person person : getCampaign().getPlayerForce().allPersonnel()) {
+            // Camp followers are counted here but must still fall through: dependents and children are camp followers
+            // too, and are tallied separately further down.
             if (person.getStatus().isCampFollower() && !person.getPrisonerStatus().isCurrentPrisoner()) {
                 campFollowers++;
-                continue;
             }
 
             // Add them to the total count
             final boolean primarySupport = person.getPrimaryRole().isSupport(true);
 
+            // Prisoners and bondsmen are not employees, so they normally carry the camp follower status rather than
+            // active. 'Active flexible' covers both.
             if (primarySupport && person.getPrisonerStatus().isFree() && person.getStatus().isActive()) {
                 countPersonByType[person.getPrimaryRole().ordinal()]++;
                 countTotal++;
@@ -224,9 +227,9 @@ public class PersonnelReport extends AbstractReport {
                     countInjured++;
                 }
                 salary = salary.plus(person.getSalary(getCampaign()));
-            } else if (person.getPrisonerStatus().isCurrentPrisoner() && person.getStatus().isActive()) {
+            } else if (person.getPrisonerStatus().isCurrentPrisoner() && person.getStatus().isActiveFlexible()) {
                 prisoners++;
-            } else if (person.getPrisonerStatus().isBondsman() && person.getStatus().isActive()) {
+            } else if (person.getPrisonerStatus().isBondsman() && person.getStatus().isActiveFlexible()) {
                 bondsmen++;
                 if (!person.getInjuries().isEmpty() || (person.getHits() > 0)) {
                     countInjured++;
@@ -327,12 +330,12 @@ public class PersonnelReport extends AbstractReport {
                                                                                + ".PersonnelReport",
                     "prisoner.text",
                     prisoners) : getFormattedTextAt("mekhq.resources"
-                                                          + ".PersonnelReport", "prisoners.text", prisoners)).append(": ")
+                                                          + ".PersonnelReport", "prisoners.text", prisoners))
               .append("\n").append((bondsmen == 1) ? getFormattedTextAt("mekhq.resources"
                                                                               + ".PersonnelReport",
                     "bondsman.text",
                     bondsmen) : getFormattedTextAt("mekhq.resources"
-                                                         + ".PersonnelReport", "bondsmen.text", bondsmen)).append(": ");
+                                                         + ".PersonnelReport", "bondsmen.text", bondsmen));
 
         return getFormattedTextAt("mekhq.resources.PersonnelReport", "secondary.support", sb.toString());
     }
@@ -345,7 +348,7 @@ public class PersonnelReport extends AbstractReport {
     public String getSecondarySupportPersonnelDetails() {
         EnumMap<PersonnelRole, Integer> countPersonByType = new EnumMap<>(PersonnelRole.class);
         int countSecondary = 0;
-        for (Person person : getCampaign().getPlayerForce().getPersonnel().values()) {
+        for (Person person : getCampaign().getPlayerForce().allPersonnel()) {
             // Add them to the total count
             final boolean secondarySupport = person.getSecondaryRole().isSupport(true);
 
@@ -376,7 +379,7 @@ public class PersonnelReport extends AbstractReport {
         EnumMap<PersonnelRole, Integer> countPersonByType = new EnumMap<>(PersonnelRole.class);
 
         int countSecondary = 0;
-        for (Person person : getCampaign().getPlayerForce().getPersonnel().values()) {
+        for (Person person : getCampaign().getPlayerForce().allPersonnel()) {
             // Add them to the total count
             final boolean secondaryCombat = person.getSecondaryRole().isCombat();
 

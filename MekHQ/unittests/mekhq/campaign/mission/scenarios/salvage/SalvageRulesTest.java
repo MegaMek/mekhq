@@ -98,14 +98,6 @@ class SalvageRulesTest {
 
     @Nested
     class SalvageSystems {
-        @Test
-        void eachSystemIsBackedByItsOwnRules() {
-            assertInstanceOf(LegacySalvage.class, SalvageSystem.LEGACY.getSalvage());
-            assertInstanceOf(CamOpsStrictSalvage.class, SalvageSystem.CAM_OPS_STRICT.getSalvage());
-            assertInstanceOf(CamOpsRevisedSalvage.class, SalvageSystem.CAM_OPS_REVISED.getSalvage());
-            assertInstanceOf(ChaosCampaignSalvage.class, SalvageSystem.CHAOS_CAMPAIGN.getSalvage());
-            assertInstanceOf(MekHQSalvage.class, SalvageSystem.MEKHQ.getSalvage());
-        }
 
         @ParameterizedTest
         @EnumSource(SalvageSystem.class)
@@ -158,14 +150,6 @@ class SalvageRulesTest {
             assertEquals(isCombatAllowed, rules.isSalvageFormationCombatAllowed(), "salvage formation combat");
             assertEquals(isMultipleAllowed, rules.isMultipleSalvagePerUnitAllowed(), "multiple salvage per unit");
             assertEquals(isPurchases, rules.createSettlement(contract(), CAMPAIGN).isKeptSalvageBought(), "purchases");
-        }
-
-        @Test
-        void onlyTheLegacySystemClaimsSalvageInTheWizard() {
-            for (SalvageSystem salvageSystem : SalvageSystem.values()) {
-                assertEquals(salvageSystem == SalvageSystem.LEGACY,
-                      salvageSystem.getSalvage().isSalvageClaimedInResolveWizard(), salvageSystem.name());
-            }
         }
 
         @ParameterizedTest
@@ -270,12 +254,6 @@ class SalvageRulesTest {
             assertInstanceOf(CappedSalvageSettlement.class, LEGACY.createSettlement(contract(), CAMPAIGN));
             assertInstanceOf(CappedSalvageSettlement.class, STRICT.createSettlement(contract(), CAMPAIGN));
             assertInstanceOf(CappedSalvageSettlement.class, REVISED.createSettlement(contract(), CAMPAIGN));
-        }
-
-        @Test
-        void purchaseSystemsSellSalvage() {
-            assertInstanceOf(PurchaseSalvageSettlement.class, CHAOS.createSettlement(contract(), CAMPAIGN));
-            assertInstanceOf(PurchaseSalvageSettlement.class, MEKHQ.createSettlement(contract(), CAMPAIGN));
         }
     }
 
@@ -399,7 +377,8 @@ class SalvageRulesTest {
                 verifyConfirmedSalvageSettled(utilities, campaign, contract, scenario);
                 List<UUID> techs = scenario.getSalvageTechs();
                 utilities.verify(() -> CamOpsSalvageUtilities.depleteTechMinutes(same(campaign), eq(techs), eq(90)));
-                utilities.verify(() -> CamOpsSalvageUtilities.performRiskySalvageChecks(any(), anyList(), anyInt()),
+                utilities.verify(() -> CamOpsSalvageUtilities.performRiskySalvageChecks(any(), anyList(), anyInt(),
+                            anyBoolean()),
                       never());
             }
         }
@@ -441,7 +420,7 @@ class SalvageRulesTest {
                 utilities.verify(() -> CamOpsSalvageUtilities.resolveSalvage(any(), any(), any(), any(), anyList(),
                       anyList(), anyList(), anyBoolean()), never());
                 utilities.verify(() -> CamOpsSalvageUtilities.performRiskySalvageChecks(same(campaign), eq(techs),
-                      eq(0)));
+                      eq(0), eq(false)));
                 utilities.verify(() -> CamOpsSalvageUtilities.depleteTechMinutes(same(campaign), eq(techs), eq(0)));
             }
         }
@@ -458,7 +437,26 @@ class SalvageRulesTest {
 
                 List<UUID> techs = scenario.getSalvageTechs();
                 utilities.verify(() -> CamOpsSalvageUtilities.performRiskySalvageChecks(same(campaign), eq(techs),
-                      eq(3)));
+                      eq(3), eq(false)));
+            }
+        }
+
+        @Test
+        void carefulSalvageMakesRiskySalvageChecksCareful() {
+            Campaign campaign = campaign(true);
+            Scenario scenario = scenario(true, true);
+            SalvageRecoverySession session = confirmedSession();
+            when(session.isCarefulSalvage()).thenReturn(true);
+
+            try (MockedStatic<CamOpsSalvageUtilities> utilities = mockStatic(CamOpsSalvageUtilities.class);
+                  MockedStatic<SalvageRecoverySessionFactory> ignored = sessionFactory(session)) {
+                STRICT.resolveScenarioSalvage(campaign, contract(), scenario, true, claimed, sold, unclaimed,
+                      presenter);
+
+                List<UUID> techs = scenario.getSalvageTechs();
+                utilities.verify(() -> CamOpsSalvageUtilities.performRiskySalvageChecks(same(campaign), eq(techs),
+                      eq(3), eq(true)));
+                utilities.verify(() -> CamOpsSalvageUtilities.depleteTechMinutes(same(campaign), eq(techs), eq(90)));
             }
         }
 

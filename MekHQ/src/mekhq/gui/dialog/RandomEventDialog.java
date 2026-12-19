@@ -83,7 +83,7 @@ public class RandomEventDialog {
     private final static String MESSAGE_SUFFIX = ".message";
 
     private final Campaign campaign;
-    private final Person activeEventParticipant;
+    private final @Nullable Person activeEventParticipant;
     private final boolean isUseAgingEffects;
     private final boolean isUseRandomPersonalities;
     private final boolean isClanCampaign;
@@ -111,8 +111,15 @@ public class RandomEventDialog {
         return followOnEventMap.get(responseIndex);
     }
 
-    public RandomEventDialog(Campaign campaign, Person activeEventParticipant, @Nullable Person passiveEventParticipant,
-          RandomEventData eventData) {
+    /**
+     * Shows the event and resolves the player's response.
+     *
+     * @param activeEventParticipant the character who responds to the event, or {@code null} if the campaign has
+     *                               nobody suitable. Responses then resolve with a plain 2d6 roll instead of a skill
+     *                               or attribute check.
+     */
+    public RandomEventDialog(Campaign campaign, @Nullable Person activeEventParticipant,
+          @Nullable Person passiveEventParticipant, RandomEventData eventData) {
         this.campaign = campaign;
         this.activeEventParticipant = activeEventParticipant;
 
@@ -144,7 +151,7 @@ public class RandomEventDialog {
         }
     }
 
-    private void resolveDialog(Campaign campaign, Person activeEventParticipant,
+    private void resolveDialog(Campaign campaign, @Nullable Person activeEventParticipant,
           @Nullable Person passiveEventParticipant,
           RandomEventData eventData) {
         triggerDialog(campaign, activeEventParticipant, passiveEventParticipant, eventData);
@@ -153,7 +160,7 @@ public class RandomEventDialog {
         reportActionCheckResults();
     }
 
-    private void triggerDialog(Campaign campaign, Person activeEventParticipant,
+    private void triggerDialog(Campaign campaign, @Nullable Person activeEventParticipant,
           @Nullable Person passiveEventParticipant,
           RandomEventData eventData) {
         String eventName = eventData.randomEventType();
@@ -193,8 +200,12 @@ public class RandomEventDialog {
                   response, responseIndex);
 
             addFollowOnEvent(response.followOnEvent(), responseIndex);
-            addSkillCheck(response.skillCheckSkill(), externalModifiers, responseIndex);
-            addAttributeCheck(response.abilityCheckType(), externalModifiers, responseIndex);
+
+            // Without a participant there's nobody to make a check, so resolveEvent falls back to a plain roll
+            if (activeEventParticipant != null) {
+                addSkillCheck(response.skillCheckSkill(), externalModifiers, responseIndex);
+                addAttributeCheck(response.abilityCheckType(), externalModifiers, responseIndex);
+            }
         }
     }
 

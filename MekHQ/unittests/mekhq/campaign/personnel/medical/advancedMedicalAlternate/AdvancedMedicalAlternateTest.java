@@ -37,6 +37,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.personnel.Injury;
@@ -181,6 +183,33 @@ class AdvancedMedicalAlternateTest {
     }
 
     @Test
+    @DisplayName("Fracture repair on an arm mends every break along it, and leaves burns and prosthetics in place")
+    void fractureRepairOnlyClearsFractures() {
+        Injury compoundFracture = AlternateInjuries.COMPOUND_FRACTURED_FOREARM.newInjury(campaign, patient,
+              BodyLocation.LEFT_FOREARM, 1);
+        Injury brokenShoulder = AlternateInjuries.FRACTURED_SHOULDER.newInjury(campaign, patient,
+              BodyLocation.LEFT_SHOULDER, 1);
+        Injury burn = AlternateInjuries.BURN_UPPER_ARM.newInjury(campaign, patient, BodyLocation.UPPER_LEFT_ARM, 1);
+        Injury prostheticHand = fitted(AlternateInjuries.PROSTHETIC_HAND, BodyLocation.LEFT_HAND);
+        List<Injury> atLocation = List.of(compoundFracture, brokenShoulder, burn, prostheticHand);
+
+        List<Injury> removed = AdvancedMedicalAlternate.getInjuriesRemovedBySurgery(ProstheticType.FRACTURE_REPAIR,
+              atLocation, atLocation);
+
+        assertEquals(List.of(compoundFracture, brokenShoulder), removed);
+    }
+
+    @Test
+    @DisplayName("Fracture repair can be performed on every limb, hand and foot, as well as the skull, jaw, ribs and "
+                       + "groin")
+    void fractureRepairReachesEveryBreakableLocation() {
+        assertEquals(Set.of(BodyLocation.SKULL, BodyLocation.JAW, BodyLocation.RIBS, BodyLocation.GROIN,
+                    BodyLocation.LEFT_ARM, BodyLocation.RIGHT_ARM, BodyLocation.LEFT_HAND, BodyLocation.RIGHT_HAND,
+                    BodyLocation.LEFT_LEG, BodyLocation.RIGHT_LEG, BodyLocation.LEFT_FOOT, BodyLocation.RIGHT_FOOT),
+              ProstheticType.FRACTURE_REPAIR.getEligibleLocations());
+    }
+
+    @Test
     @DisplayName("A replacement tolerates gaps in the location's injury list")
     void replacementSkipsNullEntries() {
         Injury burn = AlternateInjuries.BURN_UPPER_ARM.newInjury(campaign, patient, BodyLocation.UPPER_LEFT_ARM, 1);
@@ -194,4 +223,58 @@ class AdvancedMedicalAlternateTest {
         assertEquals(List.of(burn), removed);
     }
     // endregion replacements
+
+    // region prosthetic removal
+    @Test
+    @DisplayName("Removing prosthetics takes out every prosthetic at the location, but leaves wounds and cloned limbs")
+    void prostheticRemovalOnlyTakesProsthetics() {
+        Injury prostheticArm = fitted(AlternateInjuries.PROSTHETIC_ARM, BodyLocation.LEFT_ARM);
+        Injury dermalMyomer = fitted(AlternateInjuries.DERMAL_MYOMER_ARM_ARMOR, BodyLocation.LEFT_ARM);
+        Injury clonedHand = fitted(AlternateInjuries.CLONED_HAND, BodyLocation.LEFT_HAND);
+        Injury burn = AlternateInjuries.BURN_UPPER_ARM.newInjury(campaign, patient, BodyLocation.UPPER_LEFT_ARM, 1);
+        List<Injury> atLocation = List.of(prostheticArm, dermalMyomer, clonedHand, burn);
+
+        List<Injury> removed = AdvancedMedicalAlternate.getInjuriesRemovedBySurgery(ProstheticType.REMOVE_ARM,
+              atLocation, atLocation);
+
+        assertEquals(List.of(prostheticArm, dermalMyomer), removed);
+    }
+
+    @Test
+    @DisplayName("Removing a prosthetic arm leaves the arm missing")
+    void removingReplacementArmSeversArm() {
+        Injury prostheticArm = fitted(AlternateInjuries.PROSTHETIC_ARM, BodyLocation.LEFT_ARM);
+
+        assertEquals(Map.of(BodyLocation.LEFT_ARM, AlternateInjuries.SEVERED_ARM),
+              AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(List.of(prostheticArm)));
+    }
+
+    @Test
+    @DisplayName("Removing a prosthetic hand leaves only the hand missing")
+    void removingReplacementHandSeversHand() {
+        Injury prostheticHand = fitted(AlternateInjuries.PROSTHETIC_HAND, BodyLocation.LEFT_HAND);
+
+        assertEquals(Map.of(BodyLocation.LEFT_HAND, AlternateInjuries.SEVERED_HAND),
+              AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(List.of(prostheticHand)));
+    }
+
+    @Test
+    @DisplayName("Removing myomer implants from a natural arm leaves the arm in place")
+    void removingImplantsFromNaturalArmSeversNothing() {
+        List<Injury> removed = List.of(fitted(AlternateInjuries.DERMAL_MYOMER_ARM_ARMOR, BodyLocation.LEFT_ARM),
+              fitted(AlternateInjuries.ELECTIVE_MYOMER_ARM, BodyLocation.LEFT_ARM));
+
+        assertTrue(AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(removed).isEmpty());
+    }
+
+    @Test
+    @DisplayName("Removing a prosthetic arm and the prosthetic hand on it records only the arm as missing")
+    void removingArmAndHandSeversOnlyArm() {
+        List<Injury> removed = List.of(fitted(AlternateInjuries.PROSTHETIC_HAND, BodyLocation.LEFT_HAND),
+              fitted(AlternateInjuries.PROSTHETIC_ARM, BodyLocation.LEFT_ARM));
+
+        assertEquals(Map.of(BodyLocation.LEFT_ARM, AlternateInjuries.SEVERED_ARM),
+              AdvancedMedicalAlternate.getLimbsLostByProstheticRemoval(removed));
+    }
+    // endregion prosthetic removal
 }

@@ -32,7 +32,7 @@
  */
 package mekhq.gui.campaignOptions.contents;
 
-import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.MILESTONE_BEFORE_METADATA;
+import static megamek.client.ui.WrapLayout.wordWrap;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.createTipPanelUpdater;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.getCampaignOptionsResourceBundle;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.getImageDirectory;
@@ -94,6 +94,7 @@ class NameAndPortraitGenerationPage {
     private JCheckBox chkAllowDuplicatePortraits;
     private JCheckBox chkUseGenderedPortraitsOnly;
     private JCheckBox chkNoRandomPortraitsForChildren;
+    private JCheckBox chkRandomPortraitsForOfficersOnly;
     private JCheckBox chkChildPortraitsWhenComingOfAge;
 
     private boolean created;
@@ -117,22 +118,28 @@ class NameAndPortraitGenerationPage {
         personnelRoles = PersonnelRole.getCombatRoles();
         personnelRoles.addAll(PersonnelRole.getSupportRoles());
 
-        chkAssignPortraitOnRoleChange = new CampaignOptionsCheckBox("AssignPortraitOnRoleChange");
+        chkAssignPortraitOnRoleChange = new CampaignOptionsCheckBox("AssignPortraitOnRoleChange",
+              getMetadata(new Version("0.43.05")));
         chkAssignPortraitOnRoleChange.addMouseListener(createTipPanelUpdater("AssignPortraitOnRoleChange"));
 
-        chkAllowDuplicatePortraits = new CampaignOptionsCheckBox("AllowDuplicatePortraits");
+        chkAllowDuplicatePortraits = new CampaignOptionsCheckBox("AllowDuplicatePortraits",
+              getMetadata(new Version("0.50.04")));
         chkAllowDuplicatePortraits.addMouseListener(createTipPanelUpdater("AllowDuplicatePortraits"));
 
         chkUseGenderedPortraitsOnly = new CampaignOptionsCheckBox("UseGenderedPortraitsOnly",
-                getMetadata(MILESTONE_BEFORE_METADATA));
+                getMetadata(new Version("0.50.10")));
         chkUseGenderedPortraitsOnly.addMouseListener(createTipPanelUpdater("UseGenderedPortraitsOnly"));
 
         chkNoRandomPortraitsForChildren = new CampaignOptionsCheckBox("NoRandomPortraitsForChildren",
-                getMetadata(new Version(0, 51, 0)));
+                getMetadata(new Version("0.51.00")));
         chkNoRandomPortraitsForChildren.addMouseListener(createTipPanelUpdater("NoRandomPortraitsForChildren"));
 
+        chkRandomPortraitsForOfficersOnly = new CampaignOptionsCheckBox("RandomPortraitsForOfficersOnly",
+                getMetadata(new Version("0.51.01.8")));
+        chkRandomPortraitsForOfficersOnly.addMouseListener(createTipPanelUpdater("RandomPortraitsForOfficersOnly"));
+
         chkChildPortraitsWhenComingOfAge = new CampaignOptionsCheckBox("ChildPortraitsWhenComingOfAge",
-                getMetadata(new Version(0, 51, 0)));
+                getMetadata(new Version("0.51.00")));
         chkChildPortraitsWhenComingOfAge.addMouseListener(createTipPanelUpdater("ChildPortraitsWhenComingOfAge"));
 
         chkUseOriginFactionForNames = new CampaignOptionsCheckBox("UseOriginFactionForNames");
@@ -196,6 +203,7 @@ class NameAndPortraitGenerationPage {
             chkAllowDuplicatePortraits,
             chkUseGenderedPortraitsOnly,
             chkNoRandomPortraitsForChildren);
+        panel.addCheckBox(chkRandomPortraitsForOfficersOnly);
         panel.addCheckBox(chkChildPortraitsWhenComingOfAge);
 
         return panel;
@@ -287,7 +295,7 @@ class NameAndPortraitGenerationPage {
     private @Nonnull JButton createPortraitAssignmentButton(String name) {
         JButton button = new JButton(getTextAt(getCampaignOptionsResourceBundle(), "lbl" + name + ".text"));
         button.setName("btn" + name);
-        button.setToolTipText(getTextAt(getCampaignOptionsResourceBundle(), "lbl" + name + ".tooltip"));
+        button.setToolTipText(wordWrap(getTextAt(getCampaignOptionsResourceBundle(), "lbl" + name + ".tooltip")));
         setSmallSizeVariant(button);
         return button;
     }
@@ -310,6 +318,7 @@ class NameAndPortraitGenerationPage {
         chkAllowDuplicatePortraits.setSelected(model.allowDuplicatePortraits);
         chkUseGenderedPortraitsOnly.setSelected(model.useGenderedPortraitsOnly);
         chkNoRandomPortraitsForChildren.setSelected(model.noRandomPortraitsForChildren);
+        chkRandomPortraitsForOfficersOnly.setSelected(model.randomPortraitsForOfficersOnly);
         chkChildPortraitsWhenComingOfAge.setSelected(model.childPortraitsWhenComingOfAge);
 
         int portraitCount = Math.min(chkUsePortrait.length, model.usePortraitForRole.length);
@@ -359,6 +368,7 @@ class NameAndPortraitGenerationPage {
         model.allowDuplicatePortraits = chkAllowDuplicatePortraits.isSelected();
         model.useGenderedPortraitsOnly = chkUseGenderedPortraitsOnly.isSelected();
         model.noRandomPortraitsForChildren = chkNoRandomPortraitsForChildren.isSelected();
+        model.randomPortraitsForOfficersOnly = chkRandomPortraitsForOfficersOnly.isSelected();
         model.childPortraitsWhenComingOfAge = chkChildPortraitsWhenComingOfAge.isSelected();
 
         int portraitCount = Math.min(chkUsePortrait.length, model.usePortraitForRole.length);

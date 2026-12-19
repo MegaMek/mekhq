@@ -59,7 +59,7 @@ public final class RepairLocationCheck {
     /**
      * @return the unit the task is on, or the task itself for a spare in a warehouse
      */
-    private static ILocation findWorkSite(IPartWork partWork) {
+    public static ILocation findWorkSite(IPartWork partWork) {
         if ((partWork instanceof Part part) && (part.getUnit() != null)) {
             return part.getUnit();
         }

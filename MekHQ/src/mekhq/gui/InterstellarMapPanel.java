@@ -37,6 +37,7 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveBioweapons;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.CanonicalDiseaseType.getAllActiveDiseases;
 import static mekhq.campaign.universe.Faction.MERCENARY_FACTION_CODE;
+import static mekhq.gui.baseComponents.hud.HudStyle.wholePointFont;
 
 import java.awt.*;
 import java.awt.MultipleGradientPaint.CycleMethod;
@@ -298,6 +299,7 @@ public class InterstellarMapPanel extends JPanel {
     private static final Color HPG_RANGE_RING_COLOR = new Color(0, 100, 50);
     private static final int GRID_TARGET_SPACING = 96;
     private static final long MAX_CACHED_RENDER_LAYER_PIXELS = 16_777_216L;
+    private static final int STAR_MAP_EXPORT_SIZE = 8192;
     private static final int RETAINED_CARTOGRAPHY_MAX_OVERSCAN = 1024;
     private static final ExecutorService RETAINED_TERRITORY_RENDERER =
           Executors.newSingleThreadExecutor(runnable -> {
@@ -1237,7 +1239,8 @@ public class InterstellarMapPanel extends JPanel {
               && (Math.abs(transform.getScaleX() - pixelScale) < 0.000_001)
               && (Math.abs(transform.getScaleY() - pixelScale) < 0.000_001)) {
             graphics.setTransform(AffineTransform.getTranslateInstance(
-                  Math.rint(transform.getTranslateX()), Math.rint(transform.getTranslateY())));
+                  roundDeviceTranslation(transform.getTranslateX()),
+                  roundDeviceTranslation(transform.getTranslateY())));
         } else {
             graphics.scale(1.0 / pixelScale, 1.0 / pixelScale);
         }
@@ -2097,32 +2100,14 @@ public class InterstellarMapPanel extends JPanel {
                     item = new JMenuItem(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "map.context.save.text"));
                     item.setEnabled(true);
                     item.addActionListener(evt -> {
-                        final int imgSize = 8192;
-                        BufferedImage img = new BufferedImage(imgSize, imgSize, BufferedImage.TYPE_INT_RGB);
-                        Graphics g = img.createGraphics();
-                        int originalWidth = getWidth();
-                        int originalHeight = getHeight();
-                        double originalX = conf.centerX;
-                        double originalY = conf.centerY;
                         try {
                             Optional<File> file = FileDialogs.saveStarMap(hqView.getFrame());
                             if (file.isPresent()) {
-                                prepareStaticCartography();
-                                clearRenderLayerCaches();
-                                mapPanel.setSize(imgSize, imgSize);
-                                conf.centerX += (imgSize - originalWidth) / conf.scale / 2.0;
-                                conf.centerY += (imgSize - originalHeight) / conf.scale / 2.0;
-                                mapPanel.print(g);
-                                ImageIO.write(img, "png", file.get());
+                                ImageIO.write(renderStarMapImage(STAR_MAP_EXPORT_SIZE), "png", file.get());
                             }
                         } catch (Exception ex) {
                             LOGGER.error("", ex);
                         }
-                        conf.centerX = originalX;
-                        conf.centerY = originalY;
-                        clearRenderLayerCaches();
-                        g.dispose();
-                        mapPanel.repaint();
                     });
                     popup.add(item);
                     JMenu menuGM = new JMenu(MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "map.context.gm.text"));
@@ -2293,8 +2278,7 @@ public class InterstellarMapPanel extends JPanel {
                 currentLocationRingCenter = null;
                 currentLocationCharging = false;
                     g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                    RenderViewKey renderViewKey = RenderViewKey.create(getWidth(), getHeight(), conf.centerX,
-                        conf.centerY, conf.scale, pixelScale);
+                    RenderViewKey renderViewKey = getMapCanvasViewKey(pixelScale);
                 double size = getSystemMarkerSize();
 
                     final Stroke thick = new BasicStroke(1.35f, BasicStroke.CAP_ROUND,
@@ -3023,7 +3007,7 @@ public class InterstellarMapPanel extends JPanel {
           reachabilityControl.add(Box.createHorizontalGlue());
           JLabel hopLabel = new JLabel(hopLabelText);
           hopLabel.setForeground(LAYER_CONTROL_TEXT);
-          hopLabel.setFont(hopLabel.getFont().deriveFont(Font.PLAIN, hopLabel.getFont().getSize2D() * 0.78f));
+          hopLabel.setFont(wholePointFont(hopLabel.getFont(), Font.PLAIN, 0.78f));
           hopLabel.setLabelFor(reachabilityHops);
           reachabilityControl.add(hopLabel);
           reachabilityControl.add(Box.createRigidArea(new Dimension(UIUtil.scaleForGUI(4), 0)));
@@ -3914,11 +3898,13 @@ public class InterstellarMapPanel extends JPanel {
         mapLegendDialog = dialog;
 
         dialog.pack();
-        Rectangle availableBounds = getMapLegendDialogBounds(owner);
+        // The map panel is hidden while the planetary system view is displayed, so fall back to the component that
+        // opened the dialog for screen placement
+        Component relativeTo = mapPanel.isShowing() ? mapPanel : invoker;
+        Rectangle availableBounds = getMapLegendDialogBounds(owner, relativeTo);
         Dimension packedSize = dialog.getSize();
         dialog.setSize(Math.min(packedSize.width, availableBounds.width),
               Math.min(packedSize.height, availableBounds.height));
-        Component relativeTo = mapPanel.isShowing() ? mapPanel : owner;
         dialog.setLocationRelativeTo(relativeTo);
         constrainToBounds(dialog, availableBounds);
         dialog.setVisible(true);
@@ -3946,8 +3932,8 @@ public class InterstellarMapPanel extends JPanel {
         });
     }
 
-    private Rectangle getMapLegendDialogBounds(@Nullable Window owner) {
-        Rectangle bounds = getUsableScreenBounds(mapPanel);
+    private static Rectangle getMapLegendDialogBounds(@Nullable Window owner, Component screenReference) {
+        Rectangle bounds = getUsableScreenBounds(screenReference);
         if ((owner != null) && owner.isShowing()) {
             Rectangle ownerBounds = bounds.intersection(owner.getBounds());
             if (!ownerBounds.isEmpty()) {
@@ -3979,6 +3965,12 @@ public class InterstellarMapPanel extends JPanel {
 
     private static Rectangle getUsableScreenBounds(Component component) {
         GraphicsConfiguration configuration = component.getGraphicsConfiguration();
+        if (configuration == null) {
+            // Components that are not part of a displayed hierarchy have no graphics configuration
+            configuration = GraphicsEnvironment.getLocalGraphicsEnvironment()
+                  .getDefaultScreenDevice()
+                  .getDefaultConfiguration();
+        }
         Rectangle usableScreen = new Rectangle(configuration.getBounds());
         Insets screenInsets = Toolkit.getDefaultToolkit().getScreenInsets(configuration);
         usableScreen.x += screenInsets.left;
@@ -4460,7 +4452,7 @@ public class InterstellarMapPanel extends JPanel {
         JLabel label = new JLabel(text);
         label.setOpaque(false);
         label.setForeground(PLANNED_ROUTE_COLOR);
-        label.setFont(label.getFont().deriveFont(Font.BOLD, label.getFont().getSize2D() * 0.85f));
+        label.setFont(wholePointFont(label.getFont(), Font.BOLD, 0.85f));
         label.setBorder(BorderFactory.createEmptyBorder(0, UIUtil.scaleForGUI(2), UIUtil.scaleForGUI(3), 0));
         label.setAlignmentX(Component.LEFT_ALIGNMENT);
         return (label);
@@ -5737,9 +5729,20 @@ public class InterstellarMapPanel extends JPanel {
         double pixelScale = devicePixelScale(transform);
         if ((pixelScale == transform.getScaleX()) && (pixelScale == transform.getScaleY())) {
             graphics.setTransform(new AffineTransform(pixelScale, 0.0, 0.0, pixelScale,
-                  Math.rint(transform.getTranslateX()), Math.rint(transform.getTranslateY())));
+                  roundDeviceTranslation(transform.getTranslateX()),
+                  roundDeviceTranslation(transform.getTranslateY())));
         }
         return pixelScale;
+    }
+
+    /**
+     * Rounds a device-space translation to a whole pixel, always rounding halves up. Swing paints small repaint
+     * regions into buffers at other integer offsets, which keep the same fractional part but change the integer
+     * part. {@link Math#rint} rounds halves to the even neighbour, so it could shift a partial repaint one physical
+     * pixel away from the surrounding map at 150% display scaling and leave jagged seams behind animations.
+     */
+    static double roundDeviceTranslation(double translation) {
+        return Math.floor(translation + 0.5);
     }
 
     static boolean canCacheRenderLayer(int width, int height) {
@@ -9365,25 +9368,73 @@ public class InterstellarMapPanel extends JPanel {
     /**
      * Computes the map-coordinate from the screen coordinate system
      */
-    private double scr2mapX(double x) {
-        return (x - getWidth() / 2.0) / conf.scale - conf.centerX;
+    double scr2mapX(double x) {
+        return (x - getMapViewportWidth() / 2.0) / conf.scale - conf.centerX;
     }
 
-    private double map2scrX(double x) {
-        return getWidth() / 2.0 + (x + conf.centerX) * conf.scale;
+    double map2scrX(double x) {
+        return getMapViewportWidth() / 2.0 + (x + conf.centerX) * conf.scale;
     }
 
-    private double scr2mapY(double y) {
-        return (getHeight() / 2.0 - y) / conf.scale + conf.centerY;
+    double scr2mapY(double y) {
+        return (getMapViewportHeight() / 2.0 - y) / conf.scale + conf.centerY;
     }
 
-    private double map2scrY(double y) {
-        return getHeight() / 2.0 - (y - conf.centerY) * conf.scale;
+    double map2scrY(double y) {
+        return getMapViewportHeight() / 2.0 - (y - conf.centerY) * conf.scale;
+    }
+
+    /**
+     * The map canvas normally fills this panel, but the image export resizes only the canvas, so every projection
+     * must use the canvas size to stay aligned with the layers it paints.
+     */
+    private int getMapViewportWidth() {
+        return (mapPanel == null) ? getWidth() : mapPanel.getWidth();
+    }
+
+    private int getMapViewportHeight() {
+        return (mapPanel == null) ? getHeight() : mapPanel.getHeight();
+    }
+
+    /** The view the map canvas paints its territory, background and culling bounds from. */
+    RenderViewKey getMapCanvasViewKey(double pixelScale) {
+        return RenderViewKey.create(getMapViewportWidth(), getMapViewportHeight(), conf.centerX, conf.centerY,
+              conf.scale, pixelScale);
+    }
+
+    /** Renders the map into a square image centered on the current view, at the current zoom. */
+    private BufferedImage renderStarMapImage(int imageSize) {
+        BufferedImage image = new BufferedImage(imageSize, imageSize, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            withExportCanvas(imageSize, () -> mapPanel.print(graphics));
+        } finally {
+            graphics.dispose();
+        }
+        return image;
+    }
+
+    /**
+     * Enlarges only the map canvas to a square of the given size, keeping the camera where it is, runs the export
+     * painting, then restores the canvas.
+     */
+    void withExportCanvas(int imageSize, Runnable exportPainter) {
+        Dimension originalSize = mapPanel.getSize();
+        try {
+            prepareStaticCartography();
+            clearRenderLayerCaches();
+            mapPanel.setSize(imageSize, imageSize);
+            exportPainter.run();
+        } finally {
+            mapPanel.setSize(originalSize);
+            clearRenderLayerCaches();
+            mapPanel.repaint();
+        }
     }
 
     private AffineTransform getMap2ScrTransform() {
         AffineTransform transform = new AffineTransform();
-        transform.translate(getWidth() / 2.0, getHeight() / 2.0);
+        transform.translate(getMapViewportWidth() / 2.0, getMapViewportHeight() / 2.0);
         transform.scale(conf.scale, -conf.scale);
         transform.translate(conf.centerX, -conf.centerY);
         return transform;
@@ -9565,10 +9616,18 @@ public class InterstellarMapPanel extends JPanel {
             return false;
         }
         if (hideEmpty) {
-            // Filter out "empty" systems
-            return (renderData != null) && !renderData.empty();
+            // Empty systems stay selectable while on a route, since the map still draws them as waypoints
+            boolean systemEmpty = (renderData == null) || renderData.empty();
+            return shouldRenderSystem(true, systemEmpty, false,
+                  isOnRoute(system, jumpPath, getActiveJumpPath()));
         }
         return true;
+    }
+
+    static boolean isOnRoute(PlanetarySystem system, @Nullable JumpPath proposedPath,
+          @Nullable JumpPath activePath) {
+        return ((proposedPath != null) && proposedPath.contains(system))
+              || ((activePath != null) && activePath.contains(system));
     }
 
     /**
@@ -9652,11 +9711,11 @@ public class InterstellarMapPanel extends JPanel {
     }
 
     private double zoomCenterX(double scale) {
-        return (zoomAnchorScreenX - getWidth() / 2.0) / scale - zoomAnchorMapX;
+        return (zoomAnchorScreenX - getMapViewportWidth() / 2.0) / scale - zoomAnchorMapX;
     }
 
     private double zoomCenterY(double scale) {
-        return zoomAnchorMapY - (getHeight() / 2.0 - zoomAnchorScreenY) / scale;
+        return zoomAnchorMapY - (getMapViewportHeight() / 2.0 - zoomAnchorScreenY) / scale;
     }
 
     private void cancelZoomAnimation() {

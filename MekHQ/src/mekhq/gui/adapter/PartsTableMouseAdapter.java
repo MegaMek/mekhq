@@ -55,8 +55,6 @@ import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.events.parts.PartChangedEvent;
 import mekhq.campaign.events.parts.PartModeChangedEvent;
-import mekhq.campaign.finances.Money;
-import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.parts.AmmoStorage;
 import mekhq.campaign.parts.Armor;
 import mekhq.campaign.parts.Part;
@@ -125,22 +123,11 @@ public class PartsTableMouseAdapter extends JPopupMenuAdapter {
                 gui.getCampaign().getQuartermaster().sellPart(selectedPart, q);
             }
         } else if (command.equalsIgnoreCase("CANCEL_ORDER")) {
-            Money refundAmount = Money.zero();
             for (Part p : parts) {
                 if (null != p) {
-                    refundAmount = refundAmount.plus(p.getActualValue()
-                                                           .multipliedBy(p.getQuantity())
-                                                           .multipliedBy(gui.getCampaign()
-                                                                               .getCampaignOptions()
-                                                                               .get(CampaignOption.CANCELLED_ORDER_REFUND_MULTIPLIER)));
-                    gui.getCampaign().getPlayerForce().getWarehouse().removePart(p);
+                    gui.getCampaign().getQuartermaster().cancelPartOrder(p);
                 }
             }
-            gui.getCampaign().getPlayerForce().getFinances()
-                  .credit(TransactionType.EQUIPMENT_PURCHASE,
-                        gui.getCampaign().getLocalDate(),
-                        refundAmount,
-                        "refund for cancelled equipment sale");
         } else if (command.equalsIgnoreCase("ARRIVE")) {
             List<Part> arrivedParts = new ArrayList<>();
             for (Part p : parts) {

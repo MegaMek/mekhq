@@ -38,6 +38,9 @@ import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.campaign.mission.resupplyAndCaches.ResupplyUtilities.estimateCargoRequirements;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
+import static mekhq.utilities.ReportingUtilities.CLOSING_SPAN_TAG;
+import static mekhq.utilities.ReportingUtilities.getNegativeColor;
+import static mekhq.utilities.ReportingUtilities.spanOpeningWithCustomColor;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -56,6 +59,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 
 import megamek.client.ui.util.UIUtil;
 import mekhq.MekHQ;
@@ -65,8 +69,12 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.contract.utilities.ContractScore;
+import mekhq.campaign.mission.contract.utilities.MHQMorale;
+import mekhq.campaign.mission.contract.utilities.MHQMorale.PerformanceOutcome;
+import mekhq.campaign.mission.contract.utilities.MHQMorale.PerformanceTally;
 import mekhq.campaign.mission.contract.utilities.SalvageUtilities;
 import mekhq.campaign.universe.Factions;
 import mekhq.campaign.universe.Planet;
@@ -74,7 +82,7 @@ import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.utilities.glossary.GlossaryEntry;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.baseComponents.JScrollablePanel;
-import mekhq.gui.dialog.glossary.GlossaryEntryDialog;
+import mekhq.gui.dialog.glossary.GlossaryConsole;
 import mekhq.gui.utilities.BriefingStyle;
 import mekhq.gui.utilities.MarkdownRenderer;
 import org.apache.commons.lang3.StringUtils;
@@ -219,12 +227,26 @@ public class MissionViewPanel extends JScrollablePanel {
         // === Dashboard: all gauges grouped together, most important first ===
         // Enemy morale (always shown for AtB contracts).
         final MoraleBar.MoraleDisplay moraleDisplay = MoraleBar.getMoraleDisplay(mission);
-        MoraleBar moraleBar = new MoraleBar(mission.getMoraleLevel(), moraleDisplay.label());
+        MoraleBar moraleBar = new MoraleBar(moraleDisplay.barLevel(), moraleDisplay.label());
         moraleBar.setToolTipText(wordWrap(moraleDisplay.tooltip()));
         addGaugeRow(moraleBar, y++);
 
+        // The victory and defeat points the next morale check will weigh, so players can see what their battles earn
+        if (isBattleRecordShown(campaign.getLocalDate(), mission)) {
+            JLabel lblBattleRecord = new JLabel(getTextAt(RESOURCE_BUNDLE, "lblBattleRecord.text"));
+            lblBattleRecord.setName("lblBattleRecord");
+            JLabel txtBattleRecord = new JLabel(getBattleRecordText(campaign.getLocalDate(), mission));
+            txtBattleRecord.setName("txtBattleRecord");
+            // Formatted (with no arguments) so the bundle's escaped apostrophes come out as single ones
+            final String battleRecordTooltip = wordWrap(getFormattedTextAt(RESOURCE_BUNDLE,
+                  "lblBattleRecord.tooltip"));
+            lblBattleRecord.setToolTipText(battleRecordTooltip);
+            txtBattleRecord.setToolTipText(battleRecordTooltip);
+            addStatRow(lblBattleRecord, txtBattleRecord, y++);
+        }
+
         final boolean useStratCon = campaign.getCampaignOptions().isUseStratCon();
-        if (useStratCon) {
+        if (isStratConPointsShown(useStratCon, mission)) {
             // Victory points gauge, or a text fallback when there is no positive target.
             int currentScore = ContractScore.getContractScore(campaign.getCampaignOptions().isUseStratConMaplessMode(),
                   mission);
@@ -265,9 +287,11 @@ public class MissionViewPanel extends JScrollablePanel {
 
         // Contract timeline: a neutral progress gauge from start to end with a marker for today, shown once the
         // contract is active and the player has landed at the destination. Contracts that have not started yet, are
-        // still in transit, or have been completed keep the compact dates row instead.
+        // still in transit, have been completed, or are open-ended keep the compact dates row instead.
         final String startLabel = MekHQ.getMHQOptions().getDisplayFormattedDate(mission.getStartDate());
-        final String endLabel = MekHQ.getMHQOptions().getDisplayFormattedDate(mission.getEndingDate());
+        final String endLabel = (mission.getEndingDate() == null)
+                                      ? getTextAt(RESOURCE_BUNDLE, "lblDates.openEnded.text")
+                                      : MekHQ.getMHQOptions().getDisplayFormattedDate(mission.getEndingDate());
         if (shouldShowContractTimeline(campaign, mission)) {
             final String todayLabel = MekHQ.getMHQOptions().getDisplayFormattedDate(campaign.getLocalDate());
             addGaugeRow(ContractMeterBar.timeline(mission.getStartDate(), mission.getEndingDate(),
@@ -318,6 +342,12 @@ public class MissionViewPanel extends JScrollablePanel {
         txtCommand.setText(mission.getCommandRights().toString());
         txtCommand.setToolTipText(wordWrap(mission.getCommandRights().getToolTipText()));
         addStatRow(lblCommand, txtCommand, y++);
+
+        JLabel lblStraightSupport = new JLabel(getTextAt(RESOURCE_BUNDLE, "lblSupport.text"));
+        lblStraightSupport.setName("lblStraightSupport");
+        JLabel txtStraightSupport = new JLabel((int) round(mission.getSupportMultiplier() * 100) + "%");
+        txtStraightSupport.setName("txtStraightSupport");
+        addStatRow(lblStraightSupport, txtStraightSupport, y++);
 
         lblBLC.setName("lblBLC");
         lblBLC.setText(getTextAt(RESOURCE_BUNDLE, "lblBLC.text"));
@@ -386,6 +416,61 @@ public class MissionViewPanel extends JScrollablePanel {
         pnlStats.add(verticalGlue, gridBagConstraints);
     }
 
+    /**
+     * Whether the briefing room shows the contract's battle record: only while the record still feeds a monthly morale
+     * check. That is an active contract that is not peaceful (a garrison between raids has no morale check coming) and
+     * is not a shell contract (which runs no morale checks).
+     *
+     * @param today    the current date
+     * @param contract the contract on show
+     *
+     * @return {@code true} if the battle record should be shown
+     */
+    static boolean isBattleRecordShown(LocalDate today, AbstractContract contract) {
+        return !(contract instanceof ShellContract) && contract.isActiveOn(today) && !contract.isPeaceful();
+    }
+
+    /**
+     * Whether the briefing room shows the contract's victory point and support point gauges. Both figures live in the
+     * StratCon campaign state, which is discarded when a contract concludes; without it they would be recomputed from
+     * fallbacks that do not reflect what happened during the contract, so they are only shown while the state exists.
+     *
+     * @param useStratCon whether the campaign uses StratCon
+     * @param contract    the contract on show
+     *
+     * @return {@code true} if the victory point and support point gauges should be shown
+     */
+    static boolean isStratConPointsShown(boolean useStratCon, AbstractContract contract) {
+        return useStratCon && (contract.getStratConCampaignState() != null);
+    }
+
+    /**
+     * Builds the battle record shown in the briefing room: the rating the next morale check would give, followed by
+     * the victory and defeat points behind it, for example "Victory (6-4)". While the enemy's morale would cost the
+     * employer a monthly setback at that check (see {@link MHQMorale#isSetbackDue}), a warning follows.
+     *
+     * @param today    the current date
+     * @param contract the contract on show
+     *
+     * @return the battle record text
+     */
+    static String getBattleRecordText(LocalDate today, AbstractContract contract) {
+        final PerformanceTally tally = MHQMorale.getPerformanceTally(today, contract);
+        final PerformanceOutcome outcome = tally.outcome();
+        final String setbackWarning = MHQMorale.isSetbackDue(contract)
+                                            ? getFormattedTextAt(RESOURCE_BUNDLE, "txtBattleRecord.setback",
+                                                    spanOpeningWithCustomColor(getNegativeColor()),
+                                                    CLOSING_SPAN_TAG)
+                                            : "";
+        return getFormattedTextAt(RESOURCE_BUNDLE, "txtBattleRecord.text",
+              spanOpeningWithCustomColor(outcome.getColor()),
+              outcome.getLabel(),
+              CLOSING_SPAN_TAG,
+              tally.victoryPoints(),
+              tally.defeatPoints(),
+              setbackWarning);
+    }
+
     static boolean shouldShowContractTimeline(Campaign campaign, AbstractContract contract) {
         final AbstractLocation currentLocation = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
         if (currentLocation == ILocation.NO_LOCATION) {
@@ -394,13 +479,18 @@ public class MissionViewPanel extends JScrollablePanel {
 
         final PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
         final PlanetarySystem contractSystem = contract.getTargetSystem();
-        return contract.isActiveOn(campaign.getLocalDate()) &&
+        // An open-ended contract has no end date to measure progress against
+        return contract.isActiveOn(campaign.getLocalDate()) && (contract.getEndingDate() != null) &&
                      (currentLocation != null) && currentLocation.isOnPlanet() &&
                      (currentSystem != null) && (contractSystem != null) &&
                      currentSystem.getId().equals(contractSystem.getId());
     }
 
     static String contractTimelineFallbackTooltip(Campaign campaign, AbstractContract contract) {
+        if (contract.getEndingDate() == null) {
+            return wordWrap(getTextAt(RESOURCE_BUNDLE, "contractTimelineBar.openEnded.tooltip"));
+        }
+
         final String contractLocation = contract.getTargetSystemName(campaign.getLocalDate());
         final String currentLocation = currentLocationDescription(campaign);
         return wordWrap(getFormattedTextAt(RESOURCE_BUNDLE, "contractTimelineBar.fallback.tooltip", contractLocation,
@@ -498,7 +588,7 @@ public class MissionViewPanel extends JScrollablePanel {
         label.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                new GlossaryEntryDialog(null, glossaryEntry);
+                GlossaryConsole.showEntry(SwingUtilities.getWindowAncestor(e.getComponent()), glossaryEntry);
             }
         });
         return label;

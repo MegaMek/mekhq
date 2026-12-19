@@ -88,6 +88,7 @@ import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
 import megamek.common.weapons.bayWeapons.BayWeapon;
 import megamek.logging.MMLogger;
+import megamek.release.ReleaseChannel;
 import mekhq.MHQConstants;
 import mekhq.MekHQ;
 import mekhq.NullEntityException;
@@ -97,6 +98,7 @@ import mekhq.campaign.base.PlayerBase;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.campaignOptions.CampaignOptionsUnmarshaller;
+import mekhq.campaign.digitalGM.stratCon.StratConContractInitializer;
 import mekhq.campaign.enums.CampaignTransportType;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.force.CombatTeam;
@@ -109,6 +111,7 @@ import mekhq.campaign.location.AcademyCampusLocation;
 import mekhq.campaign.location.ILocation;
 import mekhq.campaign.location.LocationNode;
 import mekhq.campaign.location.LocationUtils;
+import mekhq.campaign.location.TransportLinksAcrossPlaces;
 import mekhq.campaign.market.ForceShoppingList;
 import mekhq.campaign.market.RequestedStockLevels;
 import mekhq.campaign.mission.contract.AbstractContract;
@@ -121,6 +124,8 @@ import mekhq.campaign.mission.utilities.MissionCompletionManager;
 import mekhq.campaign.parts.AmmoStorage;
 import mekhq.campaign.parts.EnginePart;
 import mekhq.campaign.parts.Part;
+import mekhq.campaign.parts.PlainBarArmorSale;
+import mekhq.campaign.parts.RefitOrderedWeightRepair;
 import mekhq.campaign.parts.ReservedSpares;
 import mekhq.campaign.parts.SVArmor;
 import mekhq.campaign.parts.enums.PartQuality;
@@ -156,6 +161,7 @@ import mekhq.campaign.personnel.skills.SkillDeprecationTool;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.personnel.skills.TechnicianSkills;
 import mekhq.campaign.personnel.skills.enums.SkillAttribute;
+import mekhq.campaign.personnel.training.TrainingPresets;
 import mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionTracker;
 import mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionTracker.LegacyRelinkResult;
 import mekhq.campaign.reputation.camOpsReputation.ForceReputationController;
@@ -327,10 +333,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                     playerForce.getHumanResources().setAsTechPool(size);
                 } else if (nodeName.equalsIgnoreCase("astechPoolMinutes")) {
                     int minutes = parseInt(childNode.getTextContent().trim());
-                    playerForce.getHumanResources().setAsTechPoolMinutes(minutes);
+                    playerForce.getHumanResources().setSavedAsTechPoolMinutes(minutes);
                 } else if (nodeName.equalsIgnoreCase("astechPoolOvertime")) {
                     int overtime = parseInt(childNode.getTextContent().trim());
-                    playerForce.getHumanResources().setAsTechPoolOvertime(overtime);
+                    playerForce.getHumanResources().setSavedAsTechPoolOvertime(overtime);
                 } else if (nodeName.equalsIgnoreCase("medicPool")) {
                     int size = parseInt(childNode.getTextContent().trim());
                     playerForce.getHumanResources().setMedicPool(size);
@@ -409,6 +415,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // the player about any that couldn't be
         for (Person person : campaign.getPlayerForce().getHumanResources().getPersonnel()) {
             person.reportUnresolvedLegacyNaturalAptitudes(campaign);
+            // The removed Transport Negotiator SPA was refunded as each person loaded
+            person.logLegacyTransportNegotiatorRefund(campaign);
         }
 
         // <51.01 compatibility handler: technicians from before the granular Tech/... skills existed carry only their
@@ -457,7 +465,7 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // Phase 1: scan for persons that need migration. All per-person logging here is DEBUG
         // so post-refactor saves (where everyone is skipped) produce no INFO noise.
         List<Person> toMigrate = new ArrayList<>();
-        for (Person person : campaign.getPlayerForce().getPersonnel().values()) {
+        for (Person person : campaign.getPlayerForce().allPersonnel()) {
             EducationStage stage = person.getEduEducationStage();
             if (stage != EducationStage.JOURNEY_TO_CAMPUS
                       && stage != EducationStage.JOURNEY_FROM_CAMPUS
@@ -725,6 +733,27 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         }
     }
 
+    /**
+     * Removes any dead prisoners still on the roster.
+     *
+     * <p>Prisoners are removed from the roster when they die, but earlier versions left them there, where the player
+     * could still free, execute, or ransom them.</p>
+     *
+     * @param campaign the campaign that has just been loaded
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static void removeDeadPrisoners(Campaign campaign) {
+        ForceHumanResources humanResources = campaign.getPlayerForce().getHumanResources();
+        List<Person> deadPrisoners = humanResources.getPersonnel().stream().filter(Person::isDeadPrisoner).toList();
+
+        for (Person prisoner : deadPrisoners) {
+            LOGGER.info("Removing dead prisoner from the roster: {}", prisoner.getFullTitle());
+            humanResources.removePerson(campaign, prisoner);
+        }
+    }
+
     private static void cleanupGhostKills(Campaign retVal) {
         // check for kills with missing person references
         List<Kill> ghostKills = new ArrayList<>();
@@ -780,6 +809,12 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         if (!result.succeeded()) {
             LOGGER.warn(result.getMessage());
         }
+
+        for (CampaignTransportType campaignTransportType : CampaignTransportType.values()) {
+            if (unit.hasTransportedUnits(campaignTransportType)) {
+                campaign.updateTransportInTransports(campaignTransportType, unit);
+            }
+        }
     }
 
     private static void processPlayerBaseNodes(Campaign campaign, Node wn, Version version) {
@@ -805,7 +840,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                         }
                     }
                     base.drainPendingBaseWarehouseParts();
-                    base.drainPendingBaseHangarUnits();
+                    // The base's units are already in its hangar; they still need registering like the main force's
+                    for (Unit unit : base.drainPendingBaseHangarUnits()) {
+                        campaign.registerPlacedUnit(unit);
+                    }
                 }
             }
         }
@@ -1121,9 +1159,9 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         return travelLocation.isInTransit();
     }
 
-    /** Searches campaign hangar then all base hangars for a unit by UUID. */
+    /** Searches every detachment's hangar, then all base hangars, for a unit by UUID. */
     private static @Nullable Unit findUnitAnywhere(Campaign campaign, UUID unitId) {
-        Unit unit = campaign.getPlayerForce().getHangar().getUnit(unitId);
+        Unit unit = campaign.getPlayerForce().findUnit(unitId);
         if (unit != null) {
             return unit;
         }
@@ -1735,14 +1773,6 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
     }
 
     /**
-     * Processes a custom unit in a campaign.
-     *
-     * @param retVal The {@see Campaign} being parsed.
-     * @param wn     The current XML element representing a custom unit.
-     *
-     * @return A value indicating whether a new custom unit file was added to disk.
-     */
-    /**
      * Keeps an existing campaign on its original CamOps reputation instead of silently switching it to Chaos
      * Reputation.
      *
@@ -1801,6 +1831,14 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         return false;
     }
 
+    /**
+     * Processes a custom unit in a campaign.
+     *
+     * @param retVal The {@see Campaign} being parsed.
+     * @param wn     The current XML element representing a custom unit.
+     *
+     * @return A value indicating whether a new custom unit file was added to disk.
+     */
     private static boolean processCustom(Campaign retVal, Node wn) {
         String sCustomsDir = "data" +
                                    File.separator +
@@ -2007,11 +2045,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
     private static void processUnitNodes(Campaign retVal, Node wn, Version version) {
         LOGGER.info("Loading Unit Nodes from XML...");
 
-        NodeList wList = wn.getChildNodes();
-
-        // Okay, lets iterate through the children, eh?
-        for (int x = 0; x < wList.getLength(); x++) {
-            Node wn2 = wList.item(x);
+        // Walk the siblings rather than indexing getChildNodes(): each child's own NodeList can take this list's
+        // shared Xerces cache, after which every getLength() and item(x) re-walks the list from the start, making
+        // a large campaign's load quadratic in the number of units
+        for (Node wn2 = wn.getFirstChild(); wn2 != null; wn2 = wn2.getNextSibling()) {
 
             // If it's not an element node, we ignore it.
             if (wn2.getNodeType() != Node.ELEMENT_NODE) {
@@ -2036,12 +2073,11 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
     private static void processPartNodes(Campaign retVal, Node wn, Version version) {
         LOGGER.info("Loading Part Nodes from XML...");
 
-        NodeList wList = wn.getChildNodes();
-
-        // Okay, lets iterate through the children, eh?
+        // Walk the siblings rather than indexing getChildNodes(): each child's own NodeList can take this list's
+        // shared Xerces cache, after which every getLength() and item(x) re-walks the list from the start, making
+        // a large campaign's load quadratic in the number of parts
         List<Part> parts = new ArrayList<>();
-        for (int x = 0; x < wList.getLength(); x++) {
-            Node wn2 = wList.item(x);
+        for (Node wn2 = wn.getFirstChild(); wn2 != null; wn2 = wn2.getNextSibling()) {
 
             // If it's not an element node, we ignore it.
             if (wn2.getNodeType() != Node.ELEMENT_NODE) {
@@ -2113,7 +2149,7 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // Cleanup problems with techs and units
         for (Person tech : retVal.getPlayerForce()
                                  .getHumanResources()
-                                 .getTechs(retVal.getPlayerForce().getHangar().getUnits(),
+                                 .getTechs(retVal.getPlayerForce().allUnits(),
                                        retVal.getCampaignOptions(),
                                        retVal.getPlayerForce().isClanForce(),
                                        retVal.getLocalDate())) {
@@ -2178,6 +2214,17 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
     }
 
     /**
+     * Reads the release channel of the build that wrote a save from its root {@code campaign} element.
+     *
+     * @param campaignElement the save's root element
+     *
+     * @return the channel, or {@code null} for a save written by a development build or before channels were saved
+     */
+    public static @Nullable ReleaseChannel parseVersionChannel(Element campaignElement) {
+        return ReleaseChannel.fromKey(campaignElement.getAttribute("channel"));
+    }
+
+    /**
      * Designed to create a campaign object from an input stream containing an XML structure.
      *
      * @return The created Campaign object, or null if there was a problem.
@@ -2225,6 +2272,7 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
 
         // Assuming there is no upgrade path, we set version and continue parsing the campaign.
         campaign.setVersion(version);
+        campaign.setVersionChannel(parseVersionChannel(campaignEle));
 
         // Indicates whether new units were written to disk while
         // loading the Campaign file. If so, we need to kick back off loading
@@ -2356,6 +2404,9 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                     campaign.getPlayerForce().setHumanResources(humanResources);
                 } else if (nodeName.equalsIgnoreCase("roleplay")) {
                     campaign.setRoleplay(Roleplay.generateInstanceFromXML(workingNode));
+                } else if (nodeName.equalsIgnoreCase("trainingPresets")) {
+                    campaign.setTrainingPresets(TrainingPresets.generateInstanceFromXML(workingNode,
+                          campaign.getCampaignOptions()));
                 } else if (nodeName.equalsIgnoreCase("parts")) {
                     processPartNodes(campaign, workingNode, version);
                 } else if (nodeName.equalsIgnoreCase("personnel")) {
@@ -2451,8 +2502,6 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // Fixup any ghost kills
         cleanupGhostKills(campaign);
 
-        migrateDerivedImplantProsthetics(campaign, version);
-
         // Update the Personnel Modules
         final AbstractDivorce divorce = options.get(CampaignOption.RANDOM_DIVORCE_METHOD).getMethod(options);
         campaign.getPlayerForce().getHumanResources().setDivorce(divorce);
@@ -2475,7 +2524,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                 Unit u = campaign.getUnit(uid);
                 if (null != u) {
                     u.setFormationId(f.getId());
-                    if (f.isDeployed()) {
+                    // A unit away from the main force stayed behind when its formation deployed.
+                    if (f.isDeployed() && !LocationUtils.isAwayFromMainForce(u, campaign)) {
                         u.setScenarioId(f.getScenarioId());
                     }
                 }
@@ -2509,7 +2559,7 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         timestamp = System.currentTimeMillis();
 
         // Okay, Units, need their pilot references fixed.
-        campaign.getPlayerForce().getHangar().forEachUnit(unit -> {
+        campaign.getPlayerForce().allUnits().forEach(unit -> {
             // Also, the unit should have its campaign set.
             unit.setCampaign(campaign);
             unit.fixReferences(campaign);
@@ -2616,7 +2666,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
             resolveRolePerformability(person, campaign);
         }
 
-        campaign.getPlayerForce().getHangar().forEachUnit(unit -> {
+        // Units kept at a base need their C3 ids and crews put right too
+        for (Unit unit : campaign.getAllUnits()) {
             // Some units have been incorrectly assigned a null C3UUID as a string. This
             // should
             // correct that by setting a new C3UUID
@@ -2629,7 +2680,7 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
 
             // This needs to be down here so that it can factor in any changes made to personnel prior to this point.
             unit.resetPilotAndEntity();
-        });
+        }
         campaign.getPlayerForce().refreshNetworks(campaign.getGame());
 
         LOGGER.info("[Campaign Load] C3 networks refreshed in {}ms", System.currentTimeMillis() - timestamp);
@@ -2641,11 +2692,12 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         }
 
         // ok, once we are sure that campaign has been set for all units, we can
-        // now go through and initializeParts and run diagnostics
+        // now go through and initializeParts and run diagnostics. Units kept at a base are checked the same way.
         List<Unit> removeUnits = new ArrayList<>();
-        campaign.getPlayerForce().getHangar().forEachUnit(unit -> {
+        for (Unit unit : campaign.getAllUnits()) {
             // just in case parts are missing (i.e. because they weren't tracked
-            // in previous versions)
+            // in previous versions). Must be true so that any parts initializeParts creates are registered with the
+            // quartermaster and assigned real ids. Otherwise, they'll break on the next load.
             unit.initializeParts(true);
             unit.runDiagnostic(false);
             if (!unit.isRepairable()) {
@@ -2662,24 +2714,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
             for (String report : reports) {
                 campaign.addReport(GENERAL, report);
             }
-        });
+        }
 
         for (Unit unit : removeUnits) {
             campaign.removeUnit(unit.getId());
-        }
-
-        for (PlayerBase base : campaign.getCampaignLocationManager().getPlayerBases()) {
-            base.getBaseHangar().forEachUnit(unit -> {
-                // Must be true so that any parts initializeParts creates are registered with the quartermaster and
-                // assigned real ids. Otherwise, they'll break on the next load.
-                unit.initializeParts(true);
-                unit.runDiagnostic(false);
-
-                List<String> reports = unit.checkForOverCrewing();
-                for (String report : reports) {
-                    campaign.addReport(GENERAL, report);
-                }
-            });
         }
 
         // Units an older version left with duplicate or scattered parts, at a base or after a move, are put right
@@ -2687,6 +2725,12 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
 
         // Spares reserved by tasks on units that have since left the campaign are freed
         ReservedSpares.releaseOrphanedReservations(campaign);
+
+        // Spare support vehicle armor an older version kept as plain armor is sold, as nothing can use it now
+        PlainBarArmorSale.sellPlainBarArmor(campaign);
+
+        // Parts an older version ordered ahead for a refit at the old design's weight get the new design's weight
+        RefitOrderedWeightRepair.repair(campaign);
 
         LOGGER.info("[Campaign Load] Units initialized in {}ms", System.currentTimeMillis() - timestamp);
         timestamp = System.currentTimeMillis();
@@ -2755,8 +2799,22 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
 
         // Build a new, clean warehouse from the current parts
         LocalWarehouse warehouse = new LocalWarehouse();
+        // Only spares merge, and only into spares, but every merge scans the whole warehouse for a match. Adding the
+        // spares first, in their usual order, keeps each scan to the spares added so far instead of every part fitted
+        // to a unit as well, which on a large campaign cut minutes of quadratic work from loading. The fitted parts
+        // are added afterwards, where they never merge.
+        List<Part> partsInMergeOrder = new ArrayList<>();
+        List<Part> fittedParts = new ArrayList<>();
         //TODO: This won't work once we support multiple warehouse. Method separated from getWarehouse() for future
         for (Part part : campaign.getPlayerForce().getWarehouse().getParts()) {
+            if (part.isSpare()) {
+                partsInMergeOrder.add(part);
+            } else {
+                fittedParts.add(part);
+            }
+        }
+        partsInMergeOrder.addAll(fittedParts);
+        for (Part part : partsInMergeOrder) {
             // Remove empty AmmoStorage entries that shouldn't exist (see #7414)
             if (part instanceof AmmoStorage ammoStorage && ammoStorage.getShots() <= 0 && part.isSpare()) {
                 LOGGER.info("Discarding empty AmmoStorage: {}", part.getName());
@@ -2840,6 +2898,8 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
 
         migrateLegacyEducationTravel(campaign);
         reconnectPersonsToTravelLocations(campaign);
+        // Older versions kept transport links between units at different places; now everyone is placed, release them
+        TransportLinksAcrossPlaces.release(campaign, campaign.getAllUnits());
         relinkLegacyMissions(campaign, legacyMissionIdMap, pendingMissionRelinks);
         resolvePlayerNegotiators(campaign);
         // Settle the remaining balance of any legacy contracts closed out on load; deferred to here so the force is
@@ -2847,6 +2907,13 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         LegacyContractConverter.settlePendingLegacyContracts(campaign);
         // Free any forces stranded on the scenarios of contracts whose completion was interrupted in earlier versions.
         MissionCompletionManager.releaseCompletedContractDeployments(campaign);
+        // Has to come after everyone has been reconnected to their location, so nobody is reconnected after removal
+        removeDeadPrisoners(campaign);
+        // Older saves kept the AsTech time left; now everyone is placed, it can be turned back into the time spent today
+        campaign.getPlayerForce().getHumanResources().settleSavedAsTechTime(campaign);
+        // Sectors saved while supply could still come in by road from beyond the sector may leave a side with
+        // facilities but nowhere on the map for their supply to start from; give each such side a source.
+        StratConContractInitializer.addMissingSupplySourcesOnLoad(campaign);
         LOGGER.info("Load of campaign file complete!");
 
         return campaign;

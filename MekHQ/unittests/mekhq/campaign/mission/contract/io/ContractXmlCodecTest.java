@@ -55,14 +55,18 @@ import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.icons.Camouflage;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.enums.DragoonRating;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosActOfPiracy;
 import mekhq.campaign.mission.contract.ChaosContract;
 import mekhq.campaign.mission.contract.ChaosGameWorlds;
+import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.contract.contractData.*;
 import mekhq.campaign.mission.contract.contractGeneration.ChaosEmployerType;
 import mekhq.campaign.mission.contract.contractGeneration.negotiationsAndNPCs.TermFunding;
+import mekhq.campaign.mission.contract.utilities.ShellContractFactory;
+import mekhq.campaign.mission.contract.utilities.ShellContractFactory.ShellContractDetails;
 import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -132,14 +136,14 @@ class ContractXmlCodecTest {
               null,
               null,
               SkillLevel.VETERAN,
-              5,
+              DragoonRating.DRAGOON_A.getRating(),
               new Camouflage(Camouflage.COLOUR_CAMOUFLAGE, "Blue"),
               PlayerColour.BLUE));
         contract.setEnemyData(new EnemyData("DC",
               "MERC",
               "Draconis Combine",
               SkillLevel.ELITE,
-              7,
+              DragoonRating.DRAGOON_B.getRating(),
               null,
               new Camouflage(Camouflage.COLOUR_CAMOUFLAGE, "Red"),
               PlayerColour.RED,
@@ -157,9 +161,7 @@ class ContractXmlCodecTest {
         contract.setScheduleData(new ContractScheduleData(START, START.plusMonths(6), 6));
         contract.setSystemsTargetData(new SystemsTargetData("Galatea", "Galatea 3"));
         contract.setRentedFacilitiesData(new RentedFacilitiesData(8, 3, 5));
-        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING,
-              START.plusDays(20),
-              Money.of(90_000)));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, true, Money.of(90_000)));
         contract.setNegotiationData(new NegotiationData(3,
               1,
               2,
@@ -233,39 +235,39 @@ class ContractXmlCodecTest {
     }
 
     @Test
-    void anUnsetRoutedPayoutStaysUnsetAcrossARoundTrip() throws Exception {
+    void anUnsetFinalPayoutStaysUnsetAcrossARoundTrip() throws Exception {
         AbstractContract contract = fullyPopulatedContract();
         contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING));
 
         AbstractContract reloaded = reparse(write(contract));
 
-        assertNull(reloaded.getRoutPayout(), "an unset payout must not come back as a payout that overrides escrow");
+        assertNull(reloaded.getFinalPayout(), "an unset payout must not come back as a payout that overrides escrow");
     }
 
     @Test
     void aDeliberateZeroPayoutSurvivesARoundTrip() throws Exception {
         AbstractContract contract = fullyPopulatedContract();
-        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, null, Money.zero()));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, false, Money.zero()));
 
         AbstractContract reloaded = reparse(write(contract));
 
-        assertEquals(Money.zero(), reloaded.getRoutPayout(), "a zero payout must still block the remaining escrow");
+        assertEquals(Money.zero(), reloaded.getFinalPayout(), "a zero payout must still block the remaining escrow");
     }
 
     /**
-     * Saves written before the routed payout became nullable stored a zero payout on every contract, under the
+     * Saves written before the final payout became nullable stored a zero payout on every contract, under the
      * {@code routedPayout} tag, to mean "not set". Reading that back as a real zero would wipe the remaining escrow of
      * any contract completed before its end date.
      */
     @Test
     void aZeroRoutedPayoutFromAnOlderSaveIsReadAsUnset() throws Exception {
         AbstractContract contract = fullyPopulatedContract();
-        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, null, Money.zero()));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, false, Money.zero()));
         String legacyXml = write(contract).replace("finalPayout>", "routedPayout>");
 
         AbstractContract reloaded = reparse(legacyXml);
 
-        assertNull(reloaded.getRoutPayout());
+        assertNull(reloaded.getFinalPayout());
     }
 
     @Test
@@ -275,7 +277,181 @@ class ContractXmlCodecTest {
 
         AbstractContract reloaded = reparse(legacyXml);
 
-        assertEquals(Money.of(90_000), reloaded.getRoutPayout());
+        assertEquals(Money.of(90_000), reloaded.getFinalPayout());
+    }
+
+    @Test
+    void theLegacyRoutedMoraleLevelIsReadAsScattered() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.SCATTERED));
+        String legacyXml = write(contract).replace("<moraleLevel>SCATTERED</moraleLevel>",
+              "<moraleLevel>ROUTED</moraleLevel>");
+
+        AbstractContract reloaded = reparse(legacyXml);
+
+        assertEquals(ContractMoraleLevel.SCATTERED, reloaded.getMoraleLevel());
+    }
+
+    /**
+     * Writes a contract with the given player objective as a save from before the raid model would: routed, with a
+     * rout end date.
+     */
+    private String legacyRoutedXml(ContractObjectiveType objectiveType) throws Exception {
+        return legacyRoutedXml(objectiveType, "3051-02-01");
+    }
+
+    /**
+     * As {@link #legacyRoutedXml(ContractObjectiveType)}, with the given rout end date. The contract starts on
+     * {@link #START}.
+     */
+    private String legacyRoutedXml(ContractObjectiveType objectiveType, String routEndDate) throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setObjectiveData(new ContractObjectiveData(objectiveType, ContractObjectiveType.PLANETARY_ASSAULT));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.SCATTERED, true, null));
+        return write(contract).replace("<moraleLevel>SCATTERED</moraleLevel>", "<moraleLevel>ROUTED</moraleLevel>")
+                     .replace("<peaceful>true</peaceful>", "<routEndDate>" + routEndDate + "</routEndDate>");
+    }
+
+    @Test
+    void aLegacyGarrisonStillInTheRoutItBeganWithHasNotBeenRaided() throws Exception {
+        // The contract's first rout began on its start date and ended a whole number of months later, less a day
+        AbstractContract reloaded = reparse(legacyRoutedXml(ContractObjectiveType.GARRISON_DUTY,
+              START.plusMonths(2).minusDays(1).toString()));
+
+        assertFalse(reloaded.hasBeenRaided(), "its first raid, and any Batchall, are still to come");
+    }
+
+    @Test
+    void aLegacyGarrisonInALaterRoutEndingWithinThreeMonthsHasBeenRaided() throws Exception {
+        // A rout begun mid-month, after the enemy's first raid, can still end within three months of the start
+        AbstractContract reloaded = reparse(legacyRoutedXml(ContractObjectiveType.GARRISON_DUTY,
+              START.plusMonths(1).plusDays(14).plusMonths(1).minusDays(1).toString()));
+
+        assertTrue(reloaded.hasBeenRaided(), "the enemy came back from its first rout, bringing any Batchall then");
+    }
+
+    @Test
+    void aLegacyGarrisonInALaterRoutHasBeenRaided() throws Exception {
+        AbstractContract reloaded = reparse(legacyRoutedXml(ContractObjectiveType.RETAINER,
+              START.plusMonths(5).toString()));
+
+        assertTrue(reloaded.hasBeenRaided(), "the enemy came back from an earlier rout, bringing any Batchall then");
+    }
+
+    @Test
+    void aGarrisonWithAnActiveEnemyInASaveFromBeforeTheRaidModelHasBeenRaided() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setObjectiveData(new ContractObjectiveData(ContractObjectiveType.GARRISON_DUTY,
+              ContractObjectiveType.PLANETARY_ASSAULT));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING));
+
+        AbstractContract reloaded = parse(write(contract), new Version("0.51.00"));
+
+        assertTrue(reloaded.hasBeenRaided(), "under the old model the enemy only fights once its first rout has ended");
+    }
+
+    @Test
+    void anyOtherContractInASaveFromBeforeTheRaidModelHasNotBeenRaided() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setObjectiveData(new ContractObjectiveData(ContractObjectiveType.PLANETARY_ASSAULT,
+              ContractObjectiveType.CADRE_DUTY));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING));
+
+        AbstractContract reloaded = parse(write(contract), new Version("0.51.00"));
+
+        assertFalse(reloaded.hasBeenRaided(), "only garrison-type contracts are raided");
+    }
+
+    @Test
+    void aGarrisonWithAnActiveEnemyInAnEarlierReleaseOfTheSameVersionHasBeenRaided() throws Exception {
+        // Releases of 0.51.01 shipped before the raid model did, so the version alone cannot tell the models apart
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setObjectiveData(new ContractObjectiveData(ContractObjectiveType.GARRISON_DUTY,
+              ContractObjectiveType.PLANETARY_ASSAULT));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING));
+
+        AbstractContract reloaded = parse(write(contract), new Version("0.51.01.8"));
+
+        assertTrue(reloaded.hasBeenRaided(), "an active enemy has always raided, so its Batchall has come");
+    }
+
+    @Test
+    void aPeacefulGarrisonInACurrentSaveKeepsItsOwnRecord() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setObjectiveData(new ContractObjectiveData(ContractObjectiveType.GARRISON_DUTY,
+              ContractObjectiveType.PLANETARY_ASSAULT));
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING, true, null));
+
+        assertFalse(reparse(write(contract)).hasBeenRaided(), "the first raid, and its Batchall, are still to come");
+
+        contract.setHasBeenRaided(true);
+        assertTrue(reparse(write(contract)).hasBeenRaided(), "a garrison between raids remembers the raids before");
+    }
+
+    /**
+     * Saves from before the raid model gave a rout an end date. On a Garrison Duty contract that rout was a lull with
+     * no enemy activity, so it now reads as a peaceful spell between raids, and the enemy returns from it at Stalemate.
+     */
+    @Test
+    void aLegacyGarrisonRoutEndDateIsReadAsPeacefulAtStalemate() throws Exception {
+        AbstractContract reloaded = reparse(legacyRoutedXml(ContractObjectiveType.GARRISON_DUTY));
+
+        assertTrue(reloaded.getMoraleData().peaceful());
+        assertEquals(ContractMoraleLevel.STALEMATE, reloaded.getMoraleLevel());
+    }
+
+    @Test
+    void aLegacyRoutEndDateOnAnyOtherContractEndsTheLull() throws Exception {
+        AbstractContract reloaded = reparse(legacyRoutedXml(ContractObjectiveType.OBJECTIVE_RAID));
+
+        assertFalse(reloaded.getMoraleData().peaceful(), "only a raided garrison keeps a peaceful flag");
+        assertEquals(ContractMoraleLevel.STALEMATE, reloaded.getMoraleLevel());
+    }
+
+    @Test
+    void anEmergencyExtensionStartSurvivesARoundTrip() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setEmergencyExtensionStartDate(START.plusMonths(6).plusDays(1));
+
+        AbstractContract reloaded = reparse(write(contract));
+
+        assertEquals(START.plusMonths(6).plusDays(1), reloaded.getEmergencyExtensionStartDate());
+    }
+
+    @Test
+    void aRaidedContractStaysRaidedAcrossARoundTrip() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setHasBeenRaided(true);
+
+        assertTrue(reparse(write(contract)).hasBeenRaided());
+    }
+
+    @Test
+    void aContractNeverRaidedWritesNoRaidedTag() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+
+        String xml = write(contract);
+
+        assertFalse(xml.contains("<hasBeenRaided>"));
+        assertFalse(reparse(xml).hasBeenRaided());
+    }
+
+    @Test
+    void aContractNeverExtendedHasNoEmergencyExtensionStart() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+
+        String xml = write(contract);
+
+        assertFalse(xml.contains("<emergencyExtensionStartDate>"));
+        assertNull(reparse(xml).getEmergencyExtensionStartDate());
+    }
+
+    @Test
+    void aContractThatIsNotPeacefulWritesNoPeacefulTag() throws Exception {
+        AbstractContract contract = fullyPopulatedContract();
+        contract.setMoraleData(new MoraleData(ContractMoraleLevel.ADVANCING));
+
+        assertFalse(write(contract).contains("<peaceful>"));
     }
 
     // endregion round trip
@@ -283,7 +459,7 @@ class ContractXmlCodecTest {
     // region concrete types
 
     @ParameterizedTest
-    @ValueSource(classes = { ChaosContract.class, ChaosGameWorlds.class, ChaosActOfPiracy.class })
+    @ValueSource(classes = { ChaosContract.class, ChaosGameWorlds.class, ChaosActOfPiracy.class, ShellContract.class })
     void concreteContractTypeIsPreservedAcrossARoundTrip(Class<? extends AbstractContract> contractClass)
           throws Exception {
         AbstractContract contract = contractClass.getDeclaredConstructor().newInstance();
@@ -293,6 +469,29 @@ class ContractXmlCodecTest {
         AbstractContract reloaded = reparse(write(contract));
 
         assertInstanceOf(contractClass, reloaded, "the concrete contract type must be restored from the save");
+    }
+
+    @Test
+    void openEndedShellContractSurvivesARoundTrip() throws Exception {
+        ShellContractDetails details = new ShellContractDetails("Shell", "A holder for manual scenarios",
+              ContractObjectiveType.RECON_RAID, "FS", "FS Name", "DC", "DC Name", "Terra", "Terra", START, 4, true,
+              Money.of(25_000), ChaosContractStepsTable.STEP_FIVE, ContractCommandRights.LIAISON);
+        ShellContract contract = ShellContractFactory.create(details, null, null);
+
+        AbstractContract reloaded = reparse(write(contract));
+
+        assertInstanceOf(ShellContract.class, reloaded);
+        assertEquals(MissionStatus.ACTIVE, reloaded.getStatus());
+        assertEquals(START, reloaded.getStartDate());
+        assertNull(reloaded.getEndingDate(), "an open-ended contract must still have no end date after loading");
+        assertEquals(0, reloaded.getLengthInMonths());
+        assertTrue(reloaded.isActiveOn(START.plusYears(10)), "an open-ended contract runs until it is completed");
+        assertEquals("FS", reloaded.getEmployerFactionCode());
+        assertEquals("DC Name", reloaded.getEnemyDisplayName());
+        assertEquals("Terra", reloaded.getTargetSystemId());
+        assertEquals(Money.of(25_000), reloaded.getMonthlyPayOut());
+        assertEquals(ChaosContractStepsTable.STEP_FIVE, reloaded.getSalvageRightsStep());
+        assertEquals(ContractCommandRights.LIAISON, reloaded.getCommandRights());
     }
 
     // endregion concrete types
@@ -389,7 +588,7 @@ class ContractXmlCodecTest {
         AbstractContract reloaded = reparse(write(contract));
 
         assertEquals(3.456789, reloaded.getExactScale(), 1e-12);
-        assertEquals(4, reloaded.getScale(), "the rules-as-written Scale still rounds up");
+        assertEquals(3, reloaded.getScale(), "the whole Scale still rounds to the nearest whole number");
     }
 
     @Test
@@ -481,10 +680,14 @@ class ContractXmlCodecTest {
     }
 
     private AbstractContract parse(String contractXml) throws Exception {
+        return parse(contractXml, VERSION);
+    }
+
+    private AbstractContract parse(String contractXml, Version version) throws Exception {
         try (InputStream inputStream = new ByteArrayInputStream(contractXml.getBytes(StandardCharsets.UTF_8))) {
             Document document = MHQXMLUtility.newSafeDocumentBuilder().parse(inputStream);
             assertEquals(CONTRACT_TAG, document.getDocumentElement().getNodeName());
-            return ContractXmlCodec.readContract(document.getDocumentElement(), campaign, VERSION);
+            return ContractXmlCodec.readContract(document.getDocumentElement(), campaign, version);
         }
     }
 

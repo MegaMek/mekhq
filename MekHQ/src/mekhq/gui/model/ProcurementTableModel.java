@@ -34,6 +34,7 @@ package mekhq.gui.model;
 
 import java.awt.Component;
 import java.text.DecimalFormat;
+import java.util.List;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import javax.swing.JTable;
@@ -47,6 +48,7 @@ import mekhq.campaign.parts.Part;
 import mekhq.campaign.unit.UnitOrder;
 import mekhq.campaign.work.IAcquisitionWork;
 import mekhq.campaign.work.PlanetaryAcquisitionModifiers;
+import mekhq.campaign.work.PlanetaryAcquisitionModifiers.SearchAreaCache;
 
 /**
  * A table model for displaying acquisitions. Unlike the other table models here, this one can apply to multiple tables,
@@ -61,12 +63,14 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
 
     //region Variable Declarations
     private final Campaign campaign;
+    // made again on each refresh, so changed options or contracts show then
+    private transient SearchAreaCache searchAreaCache;
 
     public static final int COL_NAME = 0;
     public static final int COL_TYPE = 1;
     public static final int COL_COST = 2;
     public static final int COL_TOTAL_COST = 3;
-    public static final int COL_TARGET = 4;
+    public static final int COL_MODIFIERS = 4;
     public static final int COL_NEXT = 5;
     public static final int COL_QUEUE = 6;
     public static final int COL_PRIORITY = 7;
@@ -83,6 +87,12 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
         columnNames = resources.getString("ProcurementTableModel.columnNames").split(",");
     }
     //endregion Constructors
+
+    @Override
+    public void setData(List<IAcquisitionWork> data) {
+        searchAreaCache = new SearchAreaCache(campaign);
+        super.setData(data);
+    }
 
     @Override
     public int getRowCount() {
@@ -131,14 +141,8 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
                 return shoppingItem.getBuyCost().toAmountAndSymbolString();
             case COL_TOTAL_COST:
                 return shoppingItem.getTotalBuyCost().toAmountAndSymbolString();
-            case COL_TARGET:
-                TargetRoll target = PlanetaryAcquisitionModifiers.addForCurrentSystem(getCampaign(), shoppingItem,
-                      getCampaign().checkGenericAcquisition(shoppingItem)).getTargetNumber();
-                String value = target.getValueAsString();
-                if (!target.cannotSucceed() && !target.isAutomaticSuccess()) {
-                    value += "+";
-                }
-                return value;
+            case COL_MODIFIERS:
+                return formatModifiers(getAcquisitionModifiers(getCampaign(), searchAreaCache, shoppingItem));
             case COL_NEXT:
                 final int days = shoppingItem.getDaysToWait();
                 return String.format("%d %s", days, resources.getString((days == 1) ? "Day.text" : "Days.text"));
@@ -166,7 +170,7 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
     public int getColumnWidth(final int column) {
         return switch (column) {
             case COL_NAME -> 200;
-            case COL_COST, COL_TOTAL_COST, COL_TARGET, COL_NEXT -> 40;
+            case COL_COST, COL_TOTAL_COST, COL_MODIFIERS, COL_NEXT -> 40;
             default -> 15;
         };
     }
@@ -174,7 +178,7 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
     public int getAlignment(final int column) {
         return switch (column) {
             case COL_COST, COL_TOTAL_COST, COL_QUEUE -> SwingConstants.RIGHT;
-            case COL_TARGET, COL_NEXT, COL_TYPE, COL_PRIORITY -> SwingConstants.CENTER;
+            case COL_MODIFIERS, COL_NEXT, COL_TYPE, COL_PRIORITY -> SwingConstants.CENTER;
             default -> SwingConstants.LEFT;
         };
     }
@@ -184,11 +188,49 @@ public class ProcurementTableModel extends DataTableModel<IAcquisitionWork> {
     }
 
     private String getTooltipFor(final IAcquisitionWork shoppingItem, final int column) {
-        if (column == COL_TARGET) {
-            return PlanetaryAcquisitionModifiers.addForCurrentSystem(getCampaign(), shoppingItem,
-                  getCampaign().checkAcquisition(shoppingItem)).getTargetNumber().getDesc();
+        if (column == COL_MODIFIERS) {
+            String description = getAcquisitionModifiers(getCampaign(), searchAreaCache, shoppingItem).getDesc();
+            if (!description.isBlank()) {
+                return description;
+            }
         }
         return resources.getString("ProcurementTableModel.defaultToolTip.toolTipText");
+    }
+
+    /**
+     * @param campaign    the campaign
+     * @param acquisition what is being bought
+     *
+     * @return the modifiers to buying the item that do not depend on who buys it, including those of the best world in
+     *       the daily search's range when Planetary Acquisition is on
+     */
+    public static TargetRoll getAcquisitionModifiers(Campaign campaign, IAcquisitionWork acquisition) {
+        return getAcquisitionModifiers(campaign, new SearchAreaCache(campaign), acquisition);
+    }
+
+    /**
+     * As {@link #getAcquisitionModifiers(Campaign, IAcquisitionWork)}, reusing the search areas already worked out in
+     * {@code searchAreaCache}.
+     *
+     * @param campaign        the campaign
+     * @param searchAreaCache the search areas worked out so far
+     * @param acquisition     what is being bought
+     *
+     * @return the modifiers to buying the item that do not depend on who buys it
+     */
+    public static TargetRoll getAcquisitionModifiers(Campaign campaign, SearchAreaCache searchAreaCache,
+          IAcquisitionWork acquisition) {
+        return PlanetaryAcquisitionModifiers.addForSearchArea(searchAreaCache, acquisition,
+              campaign.getAcquisitionModifiers(acquisition));
+    }
+
+    /**
+     * @param modifiers the acquisition modifiers
+     *
+     * @return the signed total of the modifiers (e.g. {@code +2}), or the outcome when they settle it
+     */
+    public static String formatModifiers(TargetRoll modifiers) {
+        return modifiers.needsRoll() ? String.format("%+d", modifiers.getValue()) : modifiers.getValueAsString();
     }
 
     private Campaign getCampaign() {

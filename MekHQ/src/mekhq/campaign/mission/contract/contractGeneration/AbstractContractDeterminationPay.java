@@ -32,8 +32,6 @@
  */
 package mekhq.campaign.mission.contract.contractGeneration;
 
-import static java.lang.Math.round;
-
 import java.time.LocalDate;
 
 import jakarta.annotation.Nonnull;
@@ -41,14 +39,17 @@ import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.campaignOptions.CampaignOption;
-import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
+import mekhq.campaign.finances.ContractExpenseProjection;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules;
 import mekhq.campaign.mission.contract.contractData.ContractFinanceData;
 import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.utilities.ContractUtilities;
+import mekhq.campaign.mission.utilities.TransportCostCalculations;
 import mekhq.campaign.universe.PlanetarySystem;
+import mekhq.campaign.universe.factionStanding.FactionStandingUtilities;
 
 /**
  * Base class for the contract pay schemes: given a generated contract, each scheme decides how much the employer pays
@@ -68,6 +69,7 @@ import mekhq.campaign.universe.PlanetarySystem;
 public abstract class AbstractContractDeterminationPay {
     public final static int DEFAULT_TRANSPORT_COST_MULTIPLIER = 50; // Draconis Reach first printing pg 26
     public final static int HIRING_HALL_RETURN_MULTIPLIER = 2; // Draconis Reach first printing pg 26
+    static final double MAXIMUM_PAID_TRAVEL_SHARE_OF_CONTRACT = 1.0 / 3; // Draconis Reach first printing pg 27
 
     /**
      * The deniability premium a false flag operation pays on its retainer and combat bonus, over the going rate for the
@@ -127,19 +129,28 @@ public abstract class AbstractContractDeterminationPay {
     /** The monthly retainer the employer pays. */
     public abstract @Nonnull Money getMonthlyPay(Campaign campaign, AbstractContract contract);
 
+    /**
+     * The monthly retainer at the full rate: {@link #getMonthlyPay} before the contract's base pay multiplier. Transport
+     * pay uses it to cover the force's pay while it travels to the contract.
+     */
+    public abstract @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract);
+
     /** The per-battle combat bonus the employer pays; some schemes fold this into the monthly retainer and return zero. */
     public abstract @Nonnull Money getCombatPay(Campaign campaign, AbstractContract contract);
 
     /**
-     * The monthly retainer actually owed for this contract: the active scheme's {@link #getMonthlyPay monthly pay}, plus
-     * the false flag deniability premium. Prefer this over {@link #getMonthlyPay} wherever a contract's real retainer is
+     * The monthly retainer actually owed for this contract: the active scheme's {@link #getMonthlyPay monthly pay},
+     * scaled by the campaign's Faction Standing with the employer (if enabled), plus the false flag deniability
+     * premium. Prefer this over {@link #getMonthlyPay} wherever a contract's real retainer is
      * computed, so the premium holds on every path (generation, the GM editor, and negotiation).
      *
      * @author Illiani
      * @since 0.51.01
      */
     public @Nonnull Money getContractMonthlyPay(Campaign campaign, AbstractContract contract) {
-        return applyFalseFlagPremium(contract, getMonthlyPay(campaign, contract));
+        Money monthlyPay = getMonthlyPay(campaign, contract)
+                                 .multipliedBy(FactionStandingUtilities.getContractPayMultiplier(campaign, contract));
+        return applyFalseFlagPremium(contract, monthlyPay);
     }
 
     /**
@@ -184,36 +195,101 @@ public abstract class AbstractContractDeterminationPay {
     }
 
     /**
-     * Up-front transport compensation for the journey from the player's current location to the contract's target,
-     * derived from the contract's scale, transport terms, and jump count. Shared by every pay scheme.
+     * Up-front transport compensation for getting the force from its current location to the contract's target:
+     * {@link #getTransportPayBeforeTerms the jumps and pay while travelling}, scaled by the contract's transport terms.
+     * Shared by every pay scheme.
      */
     public @Nonnull Money getTransportPay(Campaign campaign, LocalDate currentDate, AbstractContract contract,
           AbstractLocation currentLocation) {
-        PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
+        return getTransportPayBeforeTerms(campaign, currentDate, contract, currentLocation)
+                     .multipliedBy(contract.getTransportMultiplier())
+                     .round();
+    }
 
-        JumpPath cachedJumpPath = ContractUtilities.getJumpPath(campaign, contract, currentLocation);
-        int jumpCount = cachedJumpPath == null ? 0 : cachedJumpPath.getJumps();
+    /**
+     * What the employer covers for getting the force to the contract, before the contract's transport terms are applied.
+     * Following Hot Spots: Draconis Reach (first printing pg 27), it covers two things:
+     * <ul>
+     *     <li><b>The jumps</b> &mdash; what the force will pay for the jumps there (see
+     *     {@link TransportCostCalculations}), so nothing for a force that carries itself. When the Hiring Hall caps the
+     *     job's Scale, only the share of the force the job needs (see {@link ChaosContractDeterminationPay#getJobShare})
+     *     is covered.</li>
+     *     <li><b>Pay while travelling</b> &mdash; see {@link #getTravelPay}.</li>
+     * </ul>
+     * When the force sets out from a Hiring Hall with two-way pay enabled, both are covered for the trip back too. A
+     * campaign that does not pay for transport is paid nothing.
+     *
+     * @param campaign        the campaign
+     * @param currentDate     the current date
+     * @param contract        the contract being paid
+     * @param currentLocation where the force sets out from
+     *
+     * @return the transport pay before the contract's transport terms
+     */
+    public @Nonnull Money getTransportPayBeforeTerms(Campaign campaign, LocalDate currentDate,
+          AbstractContract contract, AbstractLocation currentLocation) {
+        if (!campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
+            return Money.zero();
+        }
 
+        JumpPath jumpPath = ContractUtilities.getJumpPath(campaign, contract, currentLocation);
+        int jumpCount = (jumpPath == null) ? 0 : jumpPath.getJumps();
         if (jumpCount == 0) {
             return Money.zero();
         }
 
-        double economicScale = contract.getEconomicScale(campaign.getCampaignOptions()
-                                                               .get(CampaignOption.USE_FRACTIONAL_SCALE));
-        double transportCostInSupportPoints = DEFAULT_TRANSPORT_COST_MULTIPLIER * economicScale * jumpCount;
-
-        // Two-way pay for hiring halls: when the player sets out from a hiring hall, the employer covers the return
-        // journey too, doubling transport pay. Only applied when the campaign opts into it.
-        boolean isAtHiringHall = currentSystem.isHiringHall(currentDate);
-        boolean useTwoWayPayForHiringHalls = campaign.getCampaignOptions().get(CampaignOption.IS_USE_TWO_WAY_PAY);
-        if (isAtHiringHall && useTwoWayPayForHiringHalls) {
-            transportCostInSupportPoints *= HIRING_HALL_RETURN_MULTIPLIER;
+        Money journeyCost = campaign.getTransportCostCalculation()
+                                  .calculateJourneyCost(campaign.getCampaignOptions(), jumpCount)
+                                  .multipliedBy(ChaosContractDeterminationPay.getJobShare(campaign, contract));
+        Money oneWayPay = journeyCost.plus(getTravelPay(campaign, currentDate, contract, currentLocation));
+        if (isTwoWayTransportPay(campaign, currentDate, currentLocation)) {
+            oneWayPay = oneWayPay.multipliedBy(HIRING_HALL_RETURN_MULTIPLIER);
         }
+        return oneWayPay.round();
+    }
 
-        int roundedTransportCostInSupportPoints = (int) round(transportCostInSupportPoints
-                                                                    * contract.getTransportMultiplier());
-        return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(roundedTransportCostInSupportPoints,
-              shouldConvertSupportPoints(campaign));
+    /**
+     * The force's pay while it travels to the contract, which starts on arrival. Hot Spots: Draconis Reach (first
+     * printing pg 27) lets transport cover Base Pay for the travel time, up to one-third of the contract's length. It is
+     * paid at the {@link #getFullRateMonthlyPay full rate}, so the transport terms set how much of it the employer
+     * covers, and for the time actually spent travelling rather than whole months.
+     *
+     * @param campaign        the campaign
+     * @param currentDate     the current date
+     * @param contract        the contract being paid
+     * @param currentLocation where the force sets out from
+     *
+     * @return the pay while travelling, before the contract's transport terms
+     */
+    private Money getTravelPay(Campaign campaign, LocalDate currentDate, AbstractContract contract,
+          AbstractLocation currentLocation) {
+        PlayerForce playerForce = campaign.getPlayerForce();
+        int travelDays = ContractUtilities.getTravelDays(campaign, currentDate, contract, currentLocation,
+              playerForce.isOverridingCommandCircuitRequirements(), campaign.isGM(),
+              playerForce.getFactionStandings());
+        double travelMonths = Math.min(travelDays / ContractExpenseProjection.DAYS_PER_MONTH,
+              contract.getLengthInMonths() * MAXIMUM_PAID_TRAVEL_SHARE_OF_CONTRACT);
+        if (travelMonths <= 0) {
+            return Money.zero();
+        }
+        return getFullRateMonthlyPay(campaign, contract).multipliedBy(travelMonths);
+    }
+
+    /**
+     * Whether the employer covers the trip back as well as the trip out: the force sets out from a Hiring Hall and the
+     * campaign has {@link CampaignOption#IS_USE_TWO_WAY_PAY} enabled.
+     *
+     * @param campaign        the campaign
+     * @param currentDate     the current date
+     * @param currentLocation where the force sets out from
+     *
+     * @return {@code true} if transport is paid both ways
+     */
+    public static boolean isTwoWayTransportPay(Campaign campaign, LocalDate currentDate,
+          AbstractLocation currentLocation) {
+        PlanetarySystem currentSystem = currentLocation.getCurrentSystem();
+        return (currentSystem != null) && currentSystem.isHiringHall(currentDate)
+                     && campaign.getCampaignOptions().get(CampaignOption.IS_USE_TWO_WAY_PAY);
     }
 
     /**

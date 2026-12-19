@@ -32,7 +32,6 @@
  */
 package mekhq.gui.panels;
 
-import static mekhq.MHQConstants.LAUNCHER_NEW_PLAYER_QUICKSTART_PATH;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -47,9 +46,11 @@ import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.FilenameFilter;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
 import javax.swing.UIManager;
 
 import jakarta.annotation.Nullable;
@@ -68,6 +69,8 @@ import megamek.logging.MMLogger;
 import mekhq.MHQConstants;
 import mekhq.MekHQ;
 import mekhq.Utilities;
+import mekhq.campaign.Campaign;
+import mekhq.campaign.NewPlayerQuickstart;
 import mekhq.campaign.storyArc.StoryArc;
 import mekhq.campaign.storyArc.StoryArcStub;
 import mekhq.gui.FileDialogs;
@@ -82,8 +85,7 @@ public class StartupScreenPanel extends AbstractMHQPanel {
 
     // region Variable Declarations
     private final MekHQ app;
-    private final File lastSaveFile;
-    private final File newPlayerQuickstartFile;
+    private @Nullable File lastSaveFile;
     private BufferedImage backgroundIcon;
 
     // Save file filtering needs to avoid loading some special files
@@ -103,8 +105,6 @@ public class StartupScreenPanel extends AbstractMHQPanel {
 
         AppIcons.apply(getFrame(), "mekhq");
         this.app = app;
-        lastSaveFile = Utilities.lastFileModified(MekHQ.getCampaignsDirectory().getValue(), saveFilter);
-        newPlayerQuickstartFile = new File(LAUNCHER_NEW_PLAYER_QUICKSTART_PATH);
 
         initialize();
     }
@@ -180,21 +180,22 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         MegaMekButton btnLoadLastCampaign = new MegaMekButton(resources.getString("btnLoadLastCampaign.text"),
               UIComponents.MainMenuButton.getComp(),
               true);
-        btnLoadLastCampaign.setEnabled(lastSaveFile != null);
+        // Stays disabled until the background search for the last save finishes
+        btnLoadLastCampaign.setEnabled(false);
         btnLoadLastCampaign.addActionListener(evt -> {
             btnLoadLastCampaign.setEnabled(false);
             startCampaign(lastSaveFile);
         });
+        findLastSaveFile(btnLoadLastCampaign);
 
         MegaMekButton btnNewPlayerQuickstart = new MegaMekButton(resources.getString("btnNewPlayerQuickstart.text"),
               UIComponents.MainMenuButton.getComp(),
               true);
-        btnNewPlayerQuickstart.setEnabled(newPlayerQuickstartFile != null);
         btnNewPlayerQuickstart.addActionListener(evt -> {
             btnNewPlayerQuickstart.setEnabled(false);
 
             if (!new NewPlayerQuickstartDialog(getFrame()).wasCanceled()) {
-                startCampaign(newPlayerQuickstartFile);
+                startNewPlayerQuickstart();
             } else {
                 btnNewPlayerQuickstart.setEnabled(true);
             }
@@ -317,6 +318,35 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         // center window in screen
         getFrame().setLocationRelativeTo(null);
     }
+
+    /**
+     * Searches the campaigns directory for the most recent save off the Event Dispatch Thread, so a large campaigns
+     * directory cannot keep the startup screen from appearing, then enables the load last campaign button if a save
+     * was found.
+     *
+     * @param btnLoadLastCampaign the button to enable once the last save is found
+     */
+    private void findLastSaveFile(final MegaMekButton btnLoadLastCampaign) {
+        final String campaignsDirectory = MekHQ.getCampaignsDirectory().getValue();
+        new SwingWorker<File, Void>() {
+            @Override
+            protected File doInBackground() {
+                return Utilities.lastFileModified(campaignsDirectory, saveFilter);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    lastSaveFile = get();
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    LOGGER.error(ex, "Unable to find the last campaign save in {}", campaignsDirectory);
+                }
+                btnLoadLastCampaign.setEnabled(lastSaveFile != null);
+            }
+        }.execute();
+    }
     // endregion Initialization
 
     // region Button Actions
@@ -326,20 +356,43 @@ public class StartupScreenPanel extends AbstractMHQPanel {
 
     private void startCampaign(final @Nullable File file, @Nullable StoryArcStub storyArcStub) {
         getFrame().setVisible(false); // hide StartupScreen
-        new DataLoadingDialog(getFrame(), app, file, false, campaign -> {
+        new DataLoadingDialog(getFrame(), app, file, false,
+              campaign -> onCampaignLoaded(campaign, storyArcStub)).setVisible(true);
+    }
+
+    /**
+     * Builds a fresh New Player Quickstart campaign, rather than loading one from a file, and welcomes the player to
+     * it once it is open.
+     */
+    private void startNewPlayerQuickstart() {
+        getFrame().setVisible(false); // hide StartupScreen
+        DataLoadingDialog.newPlayerQuickstart(getFrame(), app, campaign -> {
+            onCampaignLoaded(campaign, null);
             if (campaign != null) {
-                app.activateCampaign(campaign);
-                if (storyArcStub != null) {
-                    StoryArc storyArc = storyArcStub.loadStoryArc(campaign);
-                    if (storyArc != null) {
-                        campaign.useStoryArc(storyArc, true);
-                    }
-                }
-                getFrame().dispose();
-            } else {
-                getFrame().setVisible(true); // return back to StartupScreen
+                NewPlayerQuickstart.welcome(campaign);
             }
         }).setVisible(true);
+    }
+
+    /**
+     * Opens a campaign once it has loaded, or returns to the startup screen if it did not.
+     *
+     * @param campaign     the loaded campaign, or {@code null} if loading failed or was canceled
+     * @param storyArcStub the story arc to start once the campaign is open, or {@code null} for none
+     */
+    private void onCampaignLoaded(final @Nullable Campaign campaign, final @Nullable StoryArcStub storyArcStub) {
+        if (campaign != null) {
+            app.activateCampaign(campaign);
+            if (storyArcStub != null) {
+                StoryArc storyArc = storyArcStub.loadStoryArc(campaign);
+                if (storyArc != null) {
+                    campaign.useStoryArc(storyArc, true);
+                }
+            }
+            getFrame().dispose();
+        } else {
+            getFrame().setVisible(true); // return back to StartupScreen
+        }
     }
 
     private @Nullable File selectCampaignFile() {

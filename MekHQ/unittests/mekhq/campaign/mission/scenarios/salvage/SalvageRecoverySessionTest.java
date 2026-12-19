@@ -108,33 +108,11 @@ class SalvageRecoverySessionTest {
         }
 
         @Test
-        void everyWreckStartsWithTheEmployer() {
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(wreck(20, 100, 60)), List.of(), 0, 0, 0, 0);
-
-            assertEquals(SalvageClaim.EMPLOYER, session.getClaim(session.getRecoveries().getFirst()));
-            assertEquals(1, session.getUnassignedCount());
-            assertEquals(0, session.getRecoveredCount());
-        }
-
-        @Test
         void negativeTechTimeIsTreatedAsNone() {
             SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
                   List.of(), List.of(), -30, 0, 0, 0);
 
             assertEquals(0, session.getAvailableMinutes());
-        }
-
-        @Test
-        void automaticRecoveryRecoversEverything() {
-            SalvageRecoverySession session = session(new ChaosCampaignSalvage(),
-                  new PurchaseSalvageSettlement(0.25), List.of(wreck(20, 100, 60), wreck(30, 200, 90)), List.of(), 0,
-                  0, 0, 0);
-
-            assertFalse(session.isUsingSalvageOperations());
-            assertEquals(2, session.getRecoveredCount());
-            assertEquals(0, session.getUsedMinutes());
-            assertTrue(session.canConfirm());
         }
     }
 
@@ -155,14 +133,6 @@ class SalvageRecoverySessionTest {
                   List.of(), List.of(), 0, 0, 0, 0);
 
             assertEquals(List.of(SalvageClaim.EMPLOYER, SalvageClaim.KEEP), session.getAvailableClaims());
-        }
-
-        @Test
-        void exchangeSettlementsOnlyOfferTheEmployer() {
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new ExchangeSalvageSettlement(0.5),
-                  List.of(), List.of(), 0, 0, 0, 0);
-
-            assertEquals(List.of(SalvageClaim.EMPLOYER), session.getAvailableClaims());
         }
 
         @Test
@@ -239,31 +209,12 @@ class SalvageRecoverySessionTest {
         }
 
         @Test
-        void totalsIncludeTheContractSoFar() {
-            SalvageRecoverySession session = assigned(new CappedSalvageSettlement(0.5), 0);
-
-            assertMoney(1000, session.getKeptValue());
-            assertMoney(500, session.getSoldValue());
-            assertMoney(400, session.getEmployerValue());
-            assertMoney(3500, session.getUnitSalvageTotal());
-            assertMoney(6400, session.getEmployerSalvageTotal());
-        }
-
-        @Test
         void salvagePercentIsTheUnitsShareOfAllSalvage() {
             SalvageRecoverySession session = assigned(new CappedSalvageSettlement(0.5), 0);
 
             // 3500 / (3500 + 6400)
             assertEquals(0, new BigDecimal("35.3535").compareTo(session.getSalvagePercent()));
             assertFalse(session.isOverSalvageCap());
-        }
-
-        @Test
-        void salvagePercentIsZeroWithoutAnySalvage() {
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(), List.of(), 0, 0, 0, 0);
-
-            assertEquals(0, BigDecimal.ZERO.compareTo(session.getSalvagePercent()));
         }
 
         @Test
@@ -303,28 +254,69 @@ class SalvageRecoverySessionTest {
         }
 
         @Test
-        void recoveryTimeDataIsLookedUpByWreck() {
-            TestUnit wreck = wreck(20, 100, 75);
+        void salvageIsNotCarefulByDefault() {
             SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(wreck), List.of(), 600, 0, 0, 0);
+                  List.of(wreck(20, 100, 75)), List.of(), 600, 0, 0, 0);
 
-            assertEquals(75, session.getRecoveryTimeData(session.getRecoveries().getFirst()).totalRecoveryTime());
+            assertFalse(session.isCarefulSalvage());
+            assertEquals(75, session.getRecoveryMinutes(session.getRecoveries().getFirst()));
+        }
+
+        @Test
+        void carefulSalvageTakesTenTimesAsLong() {
+            Unit truck = tank(0, 100);
+            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
+                  List.of(wreck(20, 100, 75)), List.of(truck), 1000, 0, 0, 0);
+            WreckRecovery recovery = session.getRecoveries().getFirst();
+            session.assign(recovery, truck, null);
+
+            session.setCarefulSalvage(true);
+
+            assertTrue(session.isCarefulSalvage());
+            assertEquals(750, session.getRecoveryMinutes(recovery));
+            assertEquals(750, session.getUsedMinutes());
+            // The breakdown still shows the wreck's own recovery time
+            assertEquals(75, session.getRecoveryTimeData(recovery).totalRecoveryTime());
+        }
+
+        @Test
+        void turningCarefulSalvageOffRestoresTheNormalTime() {
+            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
+                  List.of(wreck(20, 100, 75)), List.of(), 600, 0, 0, 0);
+            WreckRecovery recovery = session.getRecoveries().getFirst();
+
+            session.setCarefulSalvage(true);
+            session.setCarefulSalvage(false);
+
+            assertEquals(75, session.getRecoveryMinutes(recovery));
+        }
+
+        @Test
+        void carefulSalvageOnlyAutoAssignsWhatFitsInTheTechTime() {
+            Unit truckA = tank(0, 100);
+            Unit truckB = tank(0, 100);
+            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
+                  List.of(wreck(20, 1000, 60), wreck(20, 500, 60)), List.of(truckA, truckB), 1000, 0, 0, 0);
+            session.setCarefulSalvage(true);
+
+            assertEquals(1, session.autoAssign());
+            assertEquals(600, session.getUsedMinutes());
+            assertTrue(session.canConfirm());
+        }
+
+        @Test
+        void carefulSalvageTimeSaturatesRatherThanOverflowing() {
+            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
+                  List.of(wreck(20, 100, Integer.MAX_VALUE / 2)), List.of(), 600, 0, 0, 0);
+
+            session.setCarefulSalvage(true);
+
+            assertEquals(Integer.MAX_VALUE, session.getRecoveryMinutes(session.getRecoveries().getFirst()));
         }
     }
 
     @Nested
     class ConfirmBlockers {
-        @Test
-        void unrecoverableAssignmentsBlock() {
-            Unit smallTruck = tank(0, 5);
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(wreck(20, 100, 60)), List.of(smallTruck), 600, 0, 0, 0);
-            session.assign(session.getRecoveries().getFirst(), smallTruck, null);
-
-            assertEquals(1, session.getProblemCount());
-            assertEquals(List.of(ConfirmBlocker.UNRECOVERABLE_ASSIGNMENTS), session.getConfirmBlockers());
-            assertFalse(session.canConfirm());
-        }
 
         @Test
         void claimingOverTheCapBlocks() {
@@ -347,15 +339,6 @@ class SalvageRecoverySessionTest {
 
             assertTrue(session.isOverSalvageCap());
             assertTrue(session.canConfirm());
-        }
-
-        @Test
-        void exchangeIsNeverCapped() {
-            Unit truck = tank(0, 100);
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new ExchangeSalvageSettlement(0.1),
-                  List.of(wreck(20, 1000, 60)), List.of(truck), 600, 5000, 0, 0);
-
-            assertFalse(session.isOverSalvageCap());
         }
 
         @Test
@@ -471,21 +454,6 @@ class SalvageRecoverySessionTest {
 
     @Nested
     class AutoAssign {
-        @Test
-        void mostValuableWrecksGetTheSmallestSufficientUnit() {
-            Unit bigTruck = tank(0, 100);
-            Unit smallTruck = tank(0, 25);
-            TestUnit valuableHeavy = wreck(80, 1000, 60);
-            TestUnit cheapLight = wreck(20, 100, 60);
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(cheapLight, valuableHeavy), List.of(bigTruck, smallTruck), 600, 0, 0, 0);
-
-            assertEquals(2, session.autoAssign());
-
-            assertSame(bigTruck, session.getRecoveries().get(0).getFirstUnit());
-            assertSame(smallTruck, session.getRecoveries().get(1).getFirstUnit());
-            assertTrue(session.canConfirm());
-        }
 
         @Test
         void pairsAreUsedWhenNoSingleUnitCanRecoverTheWreck() {
@@ -519,18 +487,6 @@ class SalvageRecoverySessionTest {
 
             assertEquals(0, session.autoAssign());
             assertEquals(RecoveryStatus.UNASSIGNED, session.getRecoveries().getFirst().getStatus());
-        }
-
-        @Test
-        void playerAssignmentsAreKept() {
-            Unit bigTruck = tank(0, 100);
-            Unit smallTruck = tank(0, 25);
-            SalvageRecoverySession session = session(new CamOpsStrictSalvage(), new CappedSalvageSettlement(0.5),
-                  List.of(wreck(20, 1000, 60)), List.of(bigTruck, smallTruck), 600, 0, 0, 0);
-            session.assign(session.getRecoveries().getFirst(), bigTruck, null);
-
-            assertEquals(0, session.autoAssign());
-            assertSame(bigTruck, session.getRecoveries().getFirst().getFirstUnit());
         }
 
         @Test

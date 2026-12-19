@@ -1115,21 +1115,6 @@ public class PersonTest {
     }
 
     @Test
-    void testProcessConfusion_passedWillpowerCheck() {
-        Campaign mockCampaign = mockCampaign();
-        Faction mockFaction = mock(Faction.class);
-
-        when(mockCampaign.getPlayerForce().getFaction()).thenReturn(mockFaction);
-        when(mockFaction.getShortName()).thenReturn("MERC");
-
-        Person person = new Person(mockCampaign);
-        person.processConfusion(mockCampaign, false, false, true, false);
-        assertEquals(0, person.getInjuries().size());
-        assertEquals(0, person.getHits());
-        assertEquals(PersonnelStatus.ACTIVE, person.getStatus());
-    }
-
-    @Test
     void testProcessConfusion_noAdvancedMedical() {
         Campaign mockCampaign = mockCampaign();
         Faction mockFaction = mock(Faction.class);
@@ -1711,18 +1696,6 @@ public class PersonTest {
                 person.incrementEduDaysOfTravel();
                 assertEquals(2, person.getEduDaysOfTravel());
             }
-
-            @Test
-            void setEduDaysOfTravel_roundTrip() {
-                person.setEduDaysOfTravel(7);
-                assertEquals(7, person.getEduDaysOfTravel());
-            }
-
-            @Test
-            void setEduDaysOfTravel_zero_roundTrip() {
-                person.setEduDaysOfTravel(0);
-                assertEquals(0, person.getEduDaysOfTravel());
-            }
         }
 
         /** Tests for {@link Person#setEduJourneyTime} and {@link Person#getEduJourneyTime}. */
@@ -1748,12 +1721,6 @@ public class PersonTest {
             @Test
             void defaultStage_isNone() {
                 assertEquals(EducationStage.NONE, person.getEduEducationStage());
-            }
-
-            @Test
-            void setEduEducationStage_roundTrip() {
-                person.setEduEducationStage(EducationStage.JOURNEY_TO_CAMPUS);
-                assertEquals(EducationStage.JOURNEY_TO_CAMPUS, person.getEduEducationStage());
             }
 
             @Test

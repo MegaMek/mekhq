@@ -33,9 +33,8 @@
 package mekhq.gui.baseComponents.hud;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
-import static mekhq.gui.baseComponents.hud.HudStyle.ACCENT;
 import static mekhq.gui.baseComponents.hud.HudStyle.DIVIDER;
-import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE;
+import static mekhq.gui.baseComponents.hud.HudStyle.SELECTED_SURFACE;
 import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE_DEEP;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT_FAINT;
@@ -60,8 +59,8 @@ import jakarta.annotation.Nullable;
 
 /**
  * A board card in the style of the StratCon deployment wizard: a leading status ring, a bold name followed by a muted
- * role and small coloured tags, a muted sub-line, and an optional figure on the right. A selected card is raised to
- * the surface colour with an accent bar on its left.
+ * role and small coloured tags, a muted sub-line, and an optional figure on the right. A selected card is lit with
+ * the selected surface colour and an accent bar on its left.
  *
  * <p>A card is meant to be reused as a list cell renderer: configure it with {@link #show} for each row. A
  * {@link #sectionHeader(String) section header} renders the divider rows that caption groups of cards.</p>
@@ -173,6 +172,31 @@ public class HudCard extends JPanel {
      */
     public HudCard show(Color ringColor, boolean isRingFilled, String name, @Nullable String role, List<Tag> tags,
           String sub, @Nullable String figure, @Nullable String figureUnit, boolean isSelected) {
+        return show(ringColor, isRingFilled, name, role, tags, sub, figure, TEXT, figureUnit, isSelected);
+    }
+
+    /**
+     * Configures the card for one row, with the figure in a colour of its own, for example green for money gained and
+     * red for money spent.
+     *
+     * @param ringColor    the status ring's colour
+     * @param isRingFilled {@code true} to fill the ring with a tint of its colour
+     * @param name         the row's name
+     * @param role         a muted word or two after the name, or {@code null} for none
+     * @param tags         the tags to show after the name; any beyond four are dropped
+     * @param sub          the muted sub-line
+     * @param figure       the figure on the right, or {@code null} for none
+     * @param figureColor  the figure's colour
+     * @param figureUnit   the unit shown under the figure, or {@code null} for none
+     * @param isSelected   {@code true} if the row is selected
+     *
+     * @return this card, ready to be returned by a list cell renderer
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public HudCard show(Color ringColor, boolean isRingFilled, String name, @Nullable String role, List<Tag> tags,
+          String sub, @Nullable String figure, Color figureColor, @Nullable String figureUnit, boolean isSelected) {
         ring.setColor(ringColor, isRingFilled);
         nameLabel.setText(name);
         roleLabel.setText((role == null) ? "" : role);
@@ -188,16 +212,12 @@ public class HudCard extends JPanel {
         }
         subLabel.setText(sub);
         figureLabel.setText((figure == null) ? "" : figure);
+        figureLabel.setForeground(figureColor);
         figureUnitLabel.setText((figureUnit == null) ? "" : figureUnit);
 
         setOpaque(true);
-        setBackground(isSelected ? SURFACE : SURFACE_DEEP);
-        setBorder(BorderFactory.createCompoundBorder(
-              BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
-              BorderFactory.createCompoundBorder(
-                    BorderFactory.createMatteBorder(0, scaleForGUI(isSelected ? 3 : 0), 0, 0, ACCENT),
-                    BorderFactory.createEmptyBorder(scaleForGUI(8), scaleForGUI(isSelected ? 7 : 10), scaleForGUI(8),
-                          scaleForGUI(10)))));
+        setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
+        setBorder(Hud.selectableRowBorder(isSelected, 8, 7, 10));
         return this;
     }
 

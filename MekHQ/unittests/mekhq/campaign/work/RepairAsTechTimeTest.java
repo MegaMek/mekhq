@@ -97,7 +97,7 @@ class RepairAsTechTimeTest {
 
         assertEquals(1, actuator.getHits(), "The repair carries over to tomorrow");
         assertEquals(FULL_ASTECH_POOL_MINUTES - (MINUTES_LEFT_ON_THE_FIRST_DAY * FULL_ASTECH_TEAM),
-              humanResources.getAsTechPoolMinutes());
+              humanResources.getAsTechPoolMinutes(campaign, null));
     }
 
     @Test
@@ -112,7 +112,7 @@ class RepairAsTechTimeTest {
 
         assertEquals(0, actuator.getHits(), "The repair is finished on the second day");
         assertEquals(FULL_ASTECH_POOL_MINUTES - (ACTUATOR_REPAIR_MINUTES * FULL_ASTECH_TEAM),
-              humanResources.getAsTechPoolMinutes(), "The AsTechs are charged once for each minute of the job");
+              humanResources.getAsTechPoolMinutes(campaign, null), "The AsTechs are charged once for each minute of the job");
     }
 
     @Test
@@ -120,12 +120,11 @@ class RepairAsTechTimeTest {
         Unit leopard = scenario.withUnit(UnitFixture.LEOPARD_DROPSHIP);
         assertTrue(leopard.isSelfCrewed(), "A DropShip is repaired by its own crew");
         Part dropShipPart = PartsScenario.unitParts(leopard, Part.class).getFirst();
-        RepairAsTechTime asTechTime = new RepairAsTechTime(humanResources, campaign.isOvertimeAllowed(),
-              campaign.getCampaignOptions());
+        RepairAsTechTime asTechTime = new RepairAsTechTime(campaign);
 
         int helpers = asTechTime.chargeForMinutesWorked(dropShipPart, ACTUATOR_REPAIR_MINUTES, false);
 
         assertEquals(0, helpers);
-        assertEquals(FULL_ASTECH_POOL_MINUTES, humanResources.getAsTechPoolMinutes());
+        assertEquals(FULL_ASTECH_POOL_MINUTES, humanResources.getAsTechPoolMinutes(campaign, null));
     }
 }

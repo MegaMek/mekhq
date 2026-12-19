@@ -1544,9 +1544,23 @@ public class SkillType {
                 skillType.naturalAptitudeCost = getDefaultNaturalAptitudeCost(skillType.name);
             }
 
+            updateSkillSubType(skillType);
+
             lookupHash.put(skillType.name, skillType);
         } catch (Exception ex) {
             LOGGER.error("", ex);
+        }
+    }
+
+    /**
+     * Corrects the subtype of skills whose subtype has changed since the save or preset was written.
+     *
+     * @param skillType the freshly parsed skill type
+     */
+    private static void updateSkillSubType(SkillType skillType) {
+        // <51.01 compatibility handler
+        if (S_TECH_CYBERNETICS.equals(skillType.name) || S_MEDTECH.equals(skillType.name)) {
+            skillType.subType = UTILITY;
         }
     }
 
@@ -1601,6 +1615,8 @@ public class SkillType {
                 skillType.naturalAptitudeCost = getDefaultNaturalAptitudeCost(skillType.name);
             }
 
+            updateSkillSubType(skillType);
+
             hash.put(skillType.name, skillType);
         } catch (Exception ex) {
             LOGGER.error("", ex);
@@ -1637,7 +1653,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1671,7 +1687,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1705,7 +1721,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1739,7 +1755,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1824,7 +1840,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1841,7 +1857,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1858,7 +1874,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1875,7 +1891,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -1892,7 +1908,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -2172,7 +2188,7 @@ public class SkillType {
         return new SkillType(S_TECH_CYBERNETICS,
               9,
               false,
-              ROLEPLAY_GENERAL,
+              UTILITY,
               DEXTERITY,
               INTELLIGENCE,
               null,
@@ -2225,7 +2241,7 @@ public class SkillType {
         return new SkillType(S_MEDTECH,
               11,
               false,
-              SUPPORT,
+              UTILITY,
               INTELLIGENCE,
               NO_ATTRIBUTE,
               null,
@@ -2421,7 +2437,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -3171,7 +3187,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }
@@ -3598,7 +3614,7 @@ public class SkillType {
               5,
               6,
               7,
-              9,
+              8,
               new Integer[] { 20, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 }
         );
     }

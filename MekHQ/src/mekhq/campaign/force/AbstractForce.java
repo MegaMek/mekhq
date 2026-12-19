@@ -63,6 +63,8 @@ import megamek.common.units.Entity;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.LocalHangar;
+import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
@@ -73,6 +75,7 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.icons.StandardFormationIcon;
 import mekhq.campaign.icons.UnitIcon;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.ForceShoppingList;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.rentals.ContractRentalType;
@@ -182,7 +185,8 @@ public abstract class AbstractForce {
     public Collection<Unit> allUnits() {
         List<Unit> units = new ArrayList<>();
         for (Detachment detachment : getDetachments()) {
-            units.addAll(detachment.getHangar().getUnits());
+            // forEachUnit snapshots the hangar under its lock, so this is safe while units are added elsewhere
+            detachment.getHangar().forEachUnit((Unit unit) -> units.add(unit));
         }
         return units;
     }
@@ -194,6 +198,44 @@ public abstract class AbstractForce {
             personnel.addAll(detachment.getPersonnel().values());
         }
         return personnel;
+    }
+
+    /** The warehouse of every {@link Detachment} of this force. Multi-detachment-safe. */
+    public List<LocalWarehouse> allWarehouses() {
+        List<LocalWarehouse> warehouses = new ArrayList<>();
+        for (Detachment detachment : getDetachments()) {
+            warehouses.add(detachment.getWarehouse());
+        }
+        return warehouses;
+    }
+
+    /**
+     * Finds a unit by id in any {@link Detachment} of this force. Multi-detachment-safe.
+     *
+     * @param unitId the unit's id
+     *
+     * @return the unit, or {@code null} if no detachment of this force holds it
+     */
+    public @Nullable Unit findUnit(UUID unitId) {
+        LocalHangar hangar = findHangarHolding(unitId);
+        return (hangar == null) ? null : hangar.getUnit(unitId);
+    }
+
+    /**
+     * Finds the hangar of the {@link Detachment} of this force that holds a unit. Multi-detachment-safe.
+     *
+     * @param unitId the unit's id
+     *
+     * @return the holding detachment's hangar, or {@code null} if no detachment of this force holds the unit
+     */
+    public @Nullable LocalHangar findHangarHolding(UUID unitId) {
+        for (Detachment detachment : getDetachments()) {
+            LocalHangar hangar = detachment.getHangar();
+            if (hangar.getUnit(unitId) != null) {
+                return hangar;
+            }
+        }
+        return null;
     }
 
     /**
@@ -601,14 +643,21 @@ public abstract class AbstractForce {
 
     /**
      * Whether the force's MASH theatre capacity covers its patients assigned to doctors. Off-contract or in transit
-     * there is no cap. Takes a {@link Campaign} for the contract/location context the force does not hold.
+     * there is no cap. Takes a {@link Campaign} for the contract/location context the force does not hold. The theatres
+     * are field hospitals that travel with the main force, so only patients with the main force use them.
      */
     public boolean getMashTheatresWithinCapacity(Campaign campaign) {
         if (!campaign.isOnContractAndPlanetside()) {
             return true;
         }
 
-        return calculateMASHTheaterCapacity(campaign) >= getHumanResources().getPatientsAssignedToDoctors().size();
+        int patientsInTheatres = 0;
+        for (Person patient : getHumanResources().getPatientsAssignedToDoctors()) {
+            if (LocationUtils.isWithMainForce(patient, campaign)) {
+                patientsInTheatres++;
+            }
+        }
+        return calculateMASHTheaterCapacity(campaign) >= patientsInTheatres;
     }
 
     public int calculateMASHTheaterCapacity(Campaign campaign) {
@@ -672,9 +721,14 @@ public abstract class AbstractForce {
 
                 hasAnyUnit = true;
 
+                // Conventional fighters count as aerospace (isAerospace() is true for them), but cannot fly in space
+                if (entity.isConventionalFighter()) {
+                    continue;
+                }
+
                 if (entity.isAerospace()) {
                     hasSpaceCapable = true;
-                } else if (!entity.isConventionalFighter()) {
+                } else {
                     // A single ground unit lifts every restriction, so there is nothing more to learn.
                     return FleetAltitudeCapability.UNRESTRICTED;
                 }
@@ -925,7 +979,10 @@ public abstract class AbstractForce {
 
         if (null != formation) {
             unit.setFormationId(id);
-            unit.setScenarioId(formation.getScenarioId());
+            // A unit away from the main force doesn't join its new formation's scenario.
+            unit.setScenarioId(LocationUtils.isAwayFromMainForce(unit, campaign) ?
+                                     NO_ASSIGNED_SCENARIO :
+                                     formation.getScenarioId());
             if (null != formation.getTechID()) {
                 final UUID id1 = formation.getTechID();
                 Person formationTech = campaign.getPlayerForce().getHumanResources().getPerson(id1);
@@ -974,7 +1031,8 @@ public abstract class AbstractForce {
         formationIds.remove(formationId);
         // clear formationIds of all personnel with this formation
         for (UUID unitId : formation.getUnits()) {
-            Unit unit = requireSingleDetachment().getHangar().getUnit(unitId);
+            // Units at a base still belong to the formation, so look everywhere
+            Unit unit = campaign.getUnit(unitId);
             if (null == unit) {
                 continue;
             }
@@ -1402,18 +1460,41 @@ public abstract class AbstractForce {
     }
 
     /**
+     * @return every other unit (slaves and lance-level masters) linked to {@code master} as a C3 node. {@code master}
+     *       itself is never included, even when it is slaved to itself as a company-level master.
+     */
+    public List<Unit> getC3Nodes(Unit master) {
+        List<Unit> nodes = new ArrayList<>();
+        if ((master.getEntity() == null) || (master.getEntity().getC3UUIDAsString() == null)) {
+            return nodes;
+        }
+        String masterUUID = master.getEntity().getC3UUIDAsString();
+        for (Unit unit : allUnits()) {
+            if ((unit != master) && (unit.getEntity() != null) &&
+                      masterUUID.equals(unit.getEntity().getC3MasterIsUUIDAsString())) {
+                nodes.add(unit);
+            }
+        }
+        return nodes;
+    }
+
+    /**
      * Detaches every unit slaved to {@code master} from it, clearing their C3 master reference and refreshing networks
-     * against the supplied {@link Game}.
+     * against the supplied {@link Game}. If {@code master} is slaved to itself (a company-level master), that self-link
+     * is cleared too, leaving it as an independent master.
      */
     public void removeUnitsFromC3Master(Unit master, Game game) {
-        List<Unit> removed = new ArrayList<>();
-        for (Unit unit : allUnits()) {
-            if (null != unit.getEntity().getC3MasterIsUUIDAsString() &&
-                      unit.getEntity().getC3MasterIsUUIDAsString().equals(master.getEntity().getC3UUIDAsString())) {
-                unit.getEntity().setC3MasterIsUUIDAsString(null);
-                unit.getEntity().setC3Master(null, true);
-                removed.add(unit);
-            }
+        List<Unit> removed = getC3Nodes(master);
+        for (Unit unit : removed) {
+            unit.getEntity().setC3MasterIsUUIDAsString(null);
+            unit.getEntity().setC3Master(null, true);
+        }
+        Entity masterEntity = master.getEntity();
+        if ((masterEntity != null) && (masterEntity.getC3UUIDAsString() != null) &&
+                  masterEntity.getC3UUIDAsString().equals(masterEntity.getC3MasterIsUUIDAsString())) {
+            masterEntity.setC3MasterIsUUIDAsString(null);
+            masterEntity.setC3Master(null, true);
+            removed.add(master);
         }
         refreshNetworks(game);
         MekHQ.triggerEvent(new NetworkChangedEvent(removed));
@@ -1421,9 +1502,14 @@ public abstract class AbstractForce {
 
     /**
      * Detaches {@code u} from any C3 network it participates in (Naval C3, C3i, Nova CEWS, or a C3 master), refreshing
-     * the affected networks against the supplied {@link Game}.
+     * the affected networks against the supplied {@link Game}. A unit with a {@code null} entity has no network to
+     * leave, so nothing is changed.
      */
     public void detachUnitFromC3Networks(Unit u, Game game) {
+        Entity entity = u.getEntity();
+        if (entity == null) {
+            return;
+        }
         if (u.getEntity().hasNavalC3() && u.getEntity().calculateFreeC3Nodes() < 5) {
             Vector<Unit> removedUnits = new Vector<>();
             removedUnits.add(u);
@@ -1451,6 +1537,13 @@ public abstract class AbstractForce {
             removeUnitsFromC3Master(u, game);
             u.getEntity().setC3MasterIsUUIDAsString(null);
             u.getEntity().setC3Master(null, true);
+        }
+        // A C3 slave leaving its formation must free its master's node, or the master keeps counting it. The stored
+        // link is checked rather than hasC3S(), which is false for a damaged or shut-down slave computer.
+        if (entity.getC3MasterIsUUIDAsString() != null) {
+            entity.setC3MasterIsUUIDAsString(null);
+            entity.setC3Master(null, true);
+            refreshNetworks(game);
         }
     }
 

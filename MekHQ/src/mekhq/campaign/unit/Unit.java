@@ -71,6 +71,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.time.LocalDate;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.swing.UIManager;
@@ -101,6 +102,7 @@ import megamek.common.icons.Camouflage;
 import megamek.common.interfaces.ILocationExposureStatus;
 import megamek.common.interfaces.ITechnology;
 import megamek.common.loaders.MekSummary;
+import megamek.common.loaders.MekSummaryCache;
 import megamek.common.options.IOption;
 import megamek.common.options.IOptionGroup;
 import megamek.common.options.OptionsConstants;
@@ -124,10 +126,12 @@ import mekhq.campaign.events.persons.PersonCrewAssignmentEvent;
 import mekhq.campaign.events.persons.PersonTechAssignmentEvent;
 import mekhq.campaign.events.units.UnitArrivedEvent;
 import mekhq.campaign.events.units.UnitChangedEvent;
+import mekhq.campaign.finances.AcquisitionPriceMultipliers;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.FormationType;
 import mekhq.campaign.location.ILocatable;
+import mekhq.campaign.location.IPlace;
 import mekhq.campaign.location.LocationNode;
 import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.AssignmentLogger;
@@ -161,6 +165,7 @@ import mekhq.campaign.parts.protomeks.ProtoMekSensor;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.familiarity.Familiarity;
 import mekhq.campaign.personnel.quartermaster.ArmorKitCatalog;
 import mekhq.campaign.personnel.skills.InfantryGunnerySkills;
@@ -169,6 +174,7 @@ import mekhq.campaign.personnel.skills.SkillModifierData;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 import mekhq.campaign.unit.enums.CrewAssignmentState;
+import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.campaign.unit.enums.TransporterType;
 import mekhq.campaign.utilities.CampaignTransportUtilities;
 import mekhq.campaign.work.IAcquisitionWork;
@@ -192,6 +198,10 @@ public class Unit implements ITechnology, ILocatable {
 
     private static final String RESOURCE_BUNDLE = "mekhq.resources.Unit";
     private static final MMLogger LOGGER = MMLogger.create(Unit.class);
+    /** CamOps: peacetime fuel use is four times the fuel capacity of 'Meks, vehicles, fighters and infantry */
+    private static final double PEACETIME_FUEL_MULTIPLIER = 4.0;
+    private static final double FUEL_COST_PER_TON_HYDROGEN = 15000.0;
+    private static final double FUEL_COST_PER_TON_PETROCHEMICALS = 1000.0;
 
     public static final int SITE_IMPROVISED = 0;
     public static final int SITE_FIELD_WORKSHOP = 1;
@@ -254,6 +264,10 @@ public class Unit implements ITechnology, ILocatable {
     private Map<PersonnelRole, Integer> tempPersonnelRoleMap;
     // which person wears which battle armor suit
     private final TrooperSlots trooperSlots = new TrooperSlots();
+    // How far the combat chassis familiarity bonus moved each entity crew slot's gunnery and piloting. The entity's
+    // crew carries the bonus so MegaMek uses it; the TO&E takes it back out so players see the crew's own skills.
+    private int[] familiarityGunneryShifts = new int[0];
+    private int[] familiarityPilotingShifts = new int[0];
 
     // mothballing variables - if mothball time is not zero then
     // mothballing/activating is in progress
@@ -289,6 +303,8 @@ public class Unit implements ITechnology, ILocatable {
 
     // for delivery
     protected int daysToArrival;
+    // What the force paid for this unit while it is on order, so a cancelled order refunds only real money
+    private Money amountPaid = Money.zero();
 
     private MothballInfo mothballInfo;
 
@@ -1155,6 +1171,21 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
+     * Is the given location on the entity blown off? A blown-off limb is still owned by the unit and can be
+     * re-attached, but nothing can be installed in it until it is.
+     *
+     * @param location the location; one the entity does not have is never blown off
+     *
+     * @return {@code true} if the location is blown off
+     */
+    public boolean isLocationBlownOff(int location) {
+        if (!isLocationOnEntity(location)) {
+            return false;
+        }
+        return entity.isLocationBlownOff(location);
+    }
+
+    /**
      * @return {@code true} if the entity has the given location; {@link Entity#LOC_NONE} and numbers past its last
      *       location are not on it
      */
@@ -1359,6 +1390,9 @@ public class Unit implements ITechnology, ILocatable {
         }
         LOGGER.debug("[PartsNeeded] {}: {} has a broken hip or shoulder, so a replacement is needed", getName(),
               location.getName());
+        // The replacement is never added to this unit's parts, but the acquisition dialog lists the unit each needed
+        // part belongs to, so it must know which unit it is for.
+        replacement.setUnit(this);
         missingParts.add(replacement);
     }
 
@@ -1511,9 +1545,6 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
-     * Takes a part off this unit and out of the warehouse that keeps it, for a part the unit has no place for.
-     */
-    /**
      * @return {@code true} for a Mek built without a gyro, such as one with an Interface Cockpit, which has no gyro
      *       part to repair, replace or buy
      */
@@ -1525,6 +1556,9 @@ public class Unit implements ITechnology, ILocatable {
         return isBuiltWithoutGyro;
     }
 
+    /**
+     * Takes a part off this unit and out of the warehouse that keeps it, for a part the unit has no place for.
+     */
     private void discardPart(Part part) {
         removePart(part);
         // the warehouse that keeps the part, which need not be the unit's when an older version left it elsewhere
@@ -1658,6 +1692,10 @@ public class Unit implements ITechnology, ILocatable {
      */
     // TODO: Add support for advanced medical
     public @Nullable String checkDeployment() {
+        String locationProblem = checkDeploymentLocation();
+        if (locationProblem != null) {
+            return locationProblem;
+        }
         if (!isFunctional()) {
             return "unit is not functional";
         }
@@ -1692,10 +1730,39 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
+     * The location part of {@link #checkDeployment()}: scenarios are fought by the main force, so a unit may not deploy
+     * while it travels, while it is kept somewhere else, or while one of its crew is somewhere else.
+     *
+     * @return the reason the unit cannot deploy from where it is, or {@code null} if it is with the main force
+     */
+    private @Nullable String checkDeploymentLocation() {
+        IPlace unitPlace = getPlace();
+        // A unit with no place predates locations and is treated as being with the main force.
+        if (unitPlace == null) {
+            return null;
+        }
+        if (LocationUtils.isOnTheWay(this)) {
+            return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.inTransit");
+        }
+        if (LocationUtils.isAwayFromMainForce(this, getCampaign())) {
+            return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.awayFromForce");
+        }
+        for (Person crewMember : getCrew()) {
+            IPlace crewPlace = crewMember.getPlace();
+            if ((crewPlace != null) && (crewPlace != unitPlace)) {
+                return getFormattedTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.crewElsewhere",
+                      crewMember.getFullTitle());
+            }
+        }
+        return null;
+    }
+
+    /**
      * The armor-kit part of {@link #checkDeployment()}: when the campaign requires it, a Mek may not deploy unless every
-     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter may not
-     * deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries the
-     * neurohelmet. Conventional fighters are not affected.
+     * crew member wears one of the three MekWarrior kits (Basic, Advanced, or Clan), and an aerospace fighter or LAM
+     * may not deploy unless every crew member wears the Aerospace Fighter Pilot Kit — in both cases the kit carries
+     * the neurohelmet. LAMs fall under the aerospace requirement, not the MekWarrior one, as LAM pilots wear the
+     * aerospace kit. Conventional fighters are not affected.
      *
      * @param entity  the unit's entity
      * @param crew    the unit's crew
@@ -1707,14 +1774,16 @@ public class Unit implements ITechnology, ILocatable {
      * @since 0.51.01
      */
     static @Nullable String checkCrewArmorKits(@Nullable Entity entity, List<Person> crew, CampaignOptions options) {
-        if ((entity instanceof Mek) && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
+        boolean isLandAirMek = entity instanceof LandAirMek;
+        if ((entity instanceof Mek) && !isLandAirMek
+                  && options.get(CampaignOption.REQUIRE_MEKWARRIOR_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isMekWarriorKit(crewMember.getArmorKitName())) {
                     return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.needsMekWarriorKit");
                 }
             }
         }
-        if ((entity != null) && entity.isAerospaceFighter()
+        if ((entity != null) && (entity.isAerospaceFighter() || isLandAirMek)
                   && options.get(CampaignOption.REQUIRE_AEROSPACE_KIT_TO_DEPLOY)) {
             for (Person crewMember : crew) {
                 if (!ArmorKitCatalog.isAerospacePilotKit(crewMember.getArmorKitName())) {
@@ -2134,7 +2203,7 @@ public class Unit implements ITechnology, ILocatable {
         }
 
         // Get the "buy new" price
-        Money buyNewPrice = getBuyCost();
+        Money buyNewPrice = getPurchaseCost();
         breakdown.append(getFormattedTextAt(RESOURCE_BUNDLE, "Unit.sellBreakdown.buyNew",
               buyNewPrice.toAmountAndSymbolString())).append("<br>");
 
@@ -2160,6 +2229,13 @@ public class Unit implements ITechnology, ILocatable {
                       yearsObsolete, String.format("%.2f", obsoleteMultiplier))).append("<br>");
                 sellFor = currentWorth.multipliedBy(obsoleteMultiplier);
             }
+        }
+
+        double acquisitionMultiplier = getAcquisitionMultiplier();
+        if (acquisitionMultiplier != 1.0) {
+            breakdown.append(getFormattedTextAt(RESOURCE_BUNDLE, "Unit.sellBreakdown.acquisition",
+                  String.format("%.2f", acquisitionMultiplier))).append("<br>");
+            sellFor = sellFor.multipliedBy(acquisitionMultiplier);
         }
 
         breakdown.append("<hr>");
@@ -2409,10 +2485,11 @@ public class Unit implements ITechnology, ILocatable {
         // Add capacities from mounted equipment
         for (Mounted<?> mounted : entity.getMisc()) {
             if (mounted.getType().hasFlag(F_CARGO)) {
-                // isOperable doesn't check if the mounted location still exists, so we check
-                // for
-                // that first.
-                if (!mounted.getEntity().isLocationBad(mounted.getLocation()) && (mounted.isOperable())) {
+                // isOperable doesn't check if the mounted location still exists, so we check for that first. Cargo
+                // at LOC_NONE, such as a fighter's fuselage pod space, has no location to lose.
+                int location = mounted.getLocation();
+                boolean isLocationIntact = (location == Entity.LOC_NONE) || !entity.isLocationBad(location);
+                if (isLocationIntact && mounted.isOperable()) {
                     capacity += mounted.getTonnage();
                 }
             }
@@ -3247,6 +3324,56 @@ public class Unit implements ITechnology, ILocatable {
     // End Transport Assignments
 
     public Money getBuyCost() {
+        return calculateBuyCost();
+    }
+
+    /**
+     * @return what the campaign pays to buy this unit: its {@link #getBuyCost()} times its Campaign Operations
+     *       acquisition multiplier (see {@link AcquisitionPriceMultipliers}). The acquisition multiplier only applies
+     *       when buying or selling (see {@link #getSalePrice()}), so it never touches the unit's value once owned
+     *       (maintenance, contract pay, battle loss compensation).
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public Money getPurchaseCost() {
+        return calculateBuyCost().multipliedBy(getAcquisitionMultiplier());
+    }
+
+    /**
+     * The sale side of {@link #getPurchaseCost()}: the same whole-unit acquisition multiplier applies, so a unit sells
+     * at the same multiple of its value that it was bought at. Only actual sales use this; anything that values an
+     * owned unit (maintenance, contract pay, collateral, salvage) uses {@link #getSellValue()}.
+     *
+     * @return what the campaign receives for selling this unit: its {@link #getSellValue()} times its Campaign
+     *       Operations acquisition multiplier (see {@link AcquisitionPriceMultipliers})
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public Money getSalePrice() {
+        return getSellValue().multipliedBy(getAcquisitionMultiplier());
+    }
+
+    /**
+     * @return this unit's Campaign Operations acquisition multiplier for the campaign's current faction and year; ×1
+     *       for a unit without an entity
+     */
+    private double getAcquisitionMultiplier() {
+        if (getEntity() == null) {
+            return 1.0;
+        }
+        return AcquisitionPriceMultipliers.getUnitMultiplier(getCampaign().getCampaignOptions(),
+              getCampaign().getPlayerForce().getFaction(), getCampaign().getGameYear(), getEntity());
+    }
+
+    /**
+     * Kept apart from {@link #getBuyCost()} so {@link #getPurchaseCost()} stays correct for subclasses, such as
+     * {@link UnitOrder}, whose buy cost is their purchase cost.
+     *
+     * @return the unit's value before any acquisition multiplier
+     */
+    private Money calculateBuyCost() {
         if (isUseAlternateUnitCost()) {
             return getAlternateUnitCost();
         }
@@ -3257,7 +3384,7 @@ public class Unit implements ITechnology, ILocatable {
     /**
      * Estimates what {@link #getBuyCost()} will return for an entity that has not yet been made into a unit, such as
      * one rolled by the command generator. When the {@link CampaignOption#UNIT_COST_MODEL} values the entity by Battle
-     * Value, it is valued in its current state, exactly as {@link #getAlternateUnitCost()} values a unit.
+     * Value, it is valued by its base Battle Value, exactly as {@link #getAlternateUnitCost()} values a unit.
      *
      * @param unitEntity      the entity to price
      * @param campaignOptions the campaign options supplying the pricing rules and multipliers
@@ -3269,7 +3396,7 @@ public class Unit implements ITechnology, ILocatable {
      */
     public static Money estimateBuyCost(Entity unitEntity, CampaignOptions campaignOptions) {
         if (campaignOptions.get(CampaignOption.UNIT_COST_MODEL).isBattleValueCost(unitEntity)) {
-            return calculateAlternateUnitCost(unitEntity.calculateBattleValue(true, true, true),
+            return calculateAlternateUnitCost(getBaseBattleValue(unitEntity),
                   getUnitPriceMultiplier(unitEntity, campaignOptions), getQuirkPriceMultiplier(unitEntity),
                   campaignOptions);
         }
@@ -3319,6 +3446,46 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
+     * Estimates what {@link #getPurchaseCost()} will return for an entity that has not yet been made into a unit: its
+     * {@link #estimateBuyCost(Entity, CampaignOptions)} times its acquisition multiplier.
+     *
+     * @param unitEntity      the entity to price
+     * @param campaignOptions the campaign options supplying the pricing rules and multipliers
+     * @param faction         the buying campaign's faction, or {@code null} to treat it as neither Clan nor ComStar
+     * @param gameYear        the current year
+     *
+     * @return what the campaign would pay to buy the entity
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static Money estimatePurchaseCost(Entity unitEntity, CampaignOptions campaignOptions,
+          @Nullable mekhq.campaign.universe.Faction faction, int gameYear) {
+        return estimateBuyCost(unitEntity, campaignOptions).multipliedBy(
+              AcquisitionPriceMultipliers.getUnitMultiplier(campaignOptions, faction, gameYear, unitEntity));
+    }
+
+    /**
+     * Estimates what {@link #getPurchaseCost()} will return for a unit from its {@link MekSummary} alone: its
+     * {@link #estimateBuyCost(MekSummary, CampaignOptions)} times its acquisition multiplier.
+     *
+     * @param summary         the unit to price
+     * @param campaignOptions the campaign options supplying the pricing rules and multipliers
+     * @param faction         the buying campaign's faction, or {@code null} to treat it as neither Clan nor ComStar
+     * @param gameYear        the current year
+     *
+     * @return what the campaign would pay to buy the unit
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static Money estimatePurchaseCost(MekSummary summary, CampaignOptions campaignOptions,
+          @Nullable mekhq.campaign.universe.Faction faction, int gameYear) {
+        return estimateBuyCost(summary, campaignOptions).multipliedBy(
+              AcquisitionPriceMultipliers.getUnitMultiplier(campaignOptions, faction, gameYear, summary));
+    }
+
+    /**
      * @param unitEntity      the entity to price
      * @param campaignOptions the campaign options supplying the unit price multipliers
      *
@@ -3355,7 +3522,7 @@ public class Unit implements ITechnology, ILocatable {
      * @author Illiani
      * @since 0.51.01
      */
-    private static double getUnitPriceMultiplier(Entity unitEntity, CampaignOptions campaignOptions) {
+    public static double getUnitPriceMultiplier(Entity unitEntity, CampaignOptions campaignOptions) {
         return getUnitPriceMultiplier(unitEntity.isMixedTech(), unitEntity.isClan(), campaignOptions);
     }
 
@@ -3369,7 +3536,7 @@ public class Unit implements ITechnology, ILocatable {
      * @author Illiani
      * @since 0.51.01
      */
-    private static double getUnitPriceMultiplier(boolean isMixedTech, boolean isClan,
+    public static double getUnitPriceMultiplier(boolean isMixedTech, boolean isClan,
           CampaignOptions campaignOptions) {
         if (isMixedTech) {
             return campaignOptions.get(CampaignOption.MIXED_TECH_UNIT_PRICE_MULTIPLIER);
@@ -3390,46 +3557,86 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
-     * The unit's condition when its Battle Value was last calculated. Battle Value is expensive to work out and unit
-     * value is read constantly (unit tables, finances), so it is only recalculated when the condition changes.
+     * The design whose base Battle Value was last looked up. Unit value is read constantly (unit tables, finances), so
+     * the base Battle Value is only looked up again when the design changes, such as after a refit.
+     *
+     * @author Illiani
+     * @since 0.51.01
      */
-    private record BattleValueCondition(int totalArmor, int totalInternal, int damagedEquipment, int equipmentCount,
-          int battleValue) {}
+    private record DesignBattleValue(String designName, int battleValue) {}
 
-    private transient BattleValueCondition cachedBattleValueCondition;
+    private transient DesignBattleValue cachedDesignBattleValue;
+
+    /** Designs already reported as missing from the unit summaries, so each is only logged once. */
+    private static final Set<String> DESIGNS_MISSING_SUMMARIES = ConcurrentHashMap.newKeySet();
 
     /**
-     * @return the unit's Battle Value in its current condition, excluding pilot skill, C3, and TAG
+     * @return the unit's base Battle Value (see {@link #getBaseBattleValue(Entity)})
      *
      * @author Illiani
      * @since 0.51.01
      */
     private int getUnitBattleValue() {
         Entity unitEntity = getEntity();
-        int totalArmor = unitEntity.getTotalArmor();
-        int totalInternal = unitEntity.getTotalInternal();
-        int damagedEquipment = 0;
-        int equipmentCount = 0;
-        for (Mounted<?> mounted : unitEntity.getEquipment()) {
-            equipmentCount++;
-            if (mounted.isDestroyed() || mounted.isHit() || mounted.isMissing()) {
-                damagedEquipment++;
-            }
-        }
-
-        BattleValueCondition cached = cachedBattleValueCondition;
-        if (cached != null
-                  && cached.totalArmor() == totalArmor
-                  && cached.totalInternal() == totalInternal
-                  && cached.damagedEquipment() == damagedEquipment
-                  && cached.equipmentCount() == equipmentCount) {
+        String designName = unitEntity.getShortNameRaw();
+        DesignBattleValue cached = cachedDesignBattleValue;
+        if ((cached != null) && cached.designName().equals(designName)) {
             return cached.battleValue();
         }
 
-        int battleValue = unitEntity.calculateBattleValue(true, true, true);
-        cachedBattleValueCondition = new BattleValueCondition(totalArmor, totalInternal, damagedEquipment,
-              equipmentCount, battleValue);
-        return battleValue;
+        MekSummary summary = findDesignSummary(designName);
+        if (summary == null) {
+            // Not cached, so the base Battle Value is used as soon as the design's summary can be found
+            return unitEntity.calculateBattleValue(true, true, true);
+        }
+
+        cachedDesignBattleValue = new DesignBattleValue(designName, summary.getBV());
+        return summary.getBV();
+    }
+
+    /**
+     * Gets an entity's base Battle Value: that of its design as loaded from file, so damage, lost armor, and destroyed
+     * equipment do not lower it. Pilot skill and C3 are excluded. This is the same Battle Value the Purchase Unit
+     * dialog and the unit market price units by.
+     *
+     * <p>If the design's summary is unavailable (see {@link #findDesignSummary(String)}), the entity's Battle Value is
+     * calculated from its current state instead.</p>
+     *
+     * @param unitEntity the entity to value
+     *
+     * @return the entity's base Battle Value
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static int getBaseBattleValue(Entity unitEntity) {
+        MekSummary summary = findDesignSummary(unitEntity.getShortNameRaw());
+        return (summary == null) ? unitEntity.calculateBattleValue(true, true, true) : summary.getBV();
+    }
+
+    /**
+     * Finds a design's summary without waiting for the {@link MekSummaryCache}: while the cache is loading (at startup,
+     * or reloading after a refit or a MegaMekLab save), waiting would freeze the caller, which is often the UI.
+     *
+     * @param designName the design's raw short name
+     *
+     * @return the design's summary, or {@code null} if the cache is still loading or does not hold the design
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static @Nullable MekSummary findDesignSummary(String designName) {
+        MekSummaryCache summaryCache = MekSummaryCache.getInstance();
+        if (!summaryCache.isInitialized()) {
+            return null;
+        }
+
+        MekSummary summary = summaryCache.getMek(designName);
+        if ((summary == null) && DESIGNS_MISSING_SUMMARIES.add(designName)) {
+            LOGGER.warn("No unit summary found for {}; valuing it by its current Battle Value instead of its base "
+                              + "Battle Value.", designName);
+        }
+        return summary;
     }
 
     /**
@@ -3437,9 +3644,9 @@ public class Unit implements ITechnology, ILocatable {
      * Battle Value, converted to C-bills when support point conversion is enabled, then adjusted by the unit price
      * multiplier for the unit's tech base.
      *
-     * <p>Battle Value is calculated from the unit's current state, so damage, lost armor, and destroyed equipment
-     * lower it. Pilot skill, C3 networks, and TAG are excluded, since they depend on the crew and force rather than the
-     * unit itself.</p>
+     * <p>The unit's base Battle Value is used (see {@link #getBaseBattleValue(Entity)}), so damage, lost armor, and
+     * destroyed equipment do not lower it. Pilot skill, C3 networks, and TAG are excluded, since they depend on the
+     * crew and force rather than the unit itself.</p>
      *
      * <p>Quirks that affect a unit's traditional price, such as Good Reputation, affect this value too (see
      * {@link #getQuirkPriceMultiplier(Entity)}).</p>
@@ -3682,6 +3889,9 @@ public class Unit implements ITechnology, ILocatable {
 
         if (daysToArrival > 0) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "daysToArrival", daysToArrival);
+            if (amountPaid.isPositive()) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "amountPaid", amountPaid);
+            }
         }
 
         if (daysSinceMaintenance > 0) {
@@ -3822,6 +4032,8 @@ public class Unit implements ITechnology, ILocatable {
                     retVal.site = Integer.parseInt(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysToArrival")) {
                     retVal.daysToArrival = Integer.parseInt(wn2.getTextContent());
+                } else if (wn2.getNodeName().equalsIgnoreCase("amountPaid")) {
+                    retVal.amountPaid = Money.fromXmlString(wn2.getTextContent().trim());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysActivelyMaintained")) {
                     retVal.daysActivelyMaintained = Double.parseDouble(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("daysSinceMaintenance")) {
@@ -5972,6 +6184,9 @@ public class Unit implements ITechnology, ILocatable {
         final String gunType = SkillType.getGunnerySkillFor(entity);
         final Person commander = getCommander();
 
+        familiarityGunneryShifts = new int[crew.getSlotCount()];
+        familiarityPilotingShifts = new int[crew.getSlotCount()];
+
         if (crew.getSlotCount() > 1) {
             // Each crew member brings their own aptitudes via assignToCrewSlot; clear every slot first so temp crew
             // and empty slots don't keep a previous occupant's aptitudes
@@ -6072,6 +6287,13 @@ public class Unit implements ITechnology, ILocatable {
                 ((Tank) entity).setCommanderHit(commander.getTotalInjurySeverity() > 0);
             }
             crew.setMissing(false, 0);
+
+            // A solo pilot takes their current injuries into battle as crew hits. Crew.resetGameState() has just
+            // cleared the hits left over from the last battle, so this must run whatever the ability, Edge and
+            // implant options are, or an injured pilot would fight unhurt (and a healed one stay hurt).
+            if (usesSoloPilot()) {
+                crew.setHits(commander.getTotalInjurySeverity(), 0);
+            }
         }
     }
 
@@ -6343,12 +6565,10 @@ public class Unit implements ITechnology, ILocatable {
             }
             entity.getCrew().setOptions(cdrOptions);
 
-            if (usesSoloPilot()) {
-                if (!commander.getStatus().isActive()) {
-                    entity.getCrew().setMissing(true, 0);
-                    return;
-                }
-                entity.getCrew().setHits(commander.getTotalInjurySeverity(), 0);
+            // Crew hits for solo pilots are set in updateCrew(), whatever the ability options are
+            if (usesSoloPilot() && !commander.getStatus().isActive()) {
+                entity.getCrew().setMissing(true, 0);
+                return;
             }
 
             // Assign edge points to spacecraft and vehicle crews and infantry units. This overwrites the Edge value
@@ -6422,6 +6642,11 @@ public class Unit implements ITechnology, ILocatable {
         int sumGunnery = 0;
         int nGunners = 0;
         int nCrew = 0;
+        // The same values without the chassis familiarity bonus, so the TO&E can show the crew's own skills
+        int pilotingWithoutFamiliarity = 13;
+        int gunneryWithoutFamiliarity = 13;
+        int sumPilotingWithoutFamiliarity = 0;
+        int sumGunneryWithoutFamiliarity = 0;
 
         boolean entityIsConventionalInfantry = entity.isConventionalInfantry();
         boolean isTank = entity instanceof Tank; // Includes Wet Naval and VTOLs
@@ -6441,22 +6666,26 @@ public class Unit implements ITechnology, ILocatable {
             int familiarityBonusGunnery = person.getChassisFamiliarityCombatBonus(familiarity, true);
 
             if (person.hasSkill(driveType)) {
-                sumPiloting += person.getSkill(driveType)
-                                     .getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+                Skill drivingSkill = person.getSkill(driveType);
+                sumPiloting += drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+                sumPilotingWithoutFamiliarity += drivingSkill.getFinalSkillValue(skillModifierData);
                 nDrivers++;
             } else if (entity instanceof Infantry) {
                 // For infantry, we need to assign an 8 if they have no anti-mek skill
                 sumPiloting += 8;
+                sumPilotingWithoutFamiliarity += 8;
                 nDrivers++;
             }
 
             if (entity instanceof Tank && Compute.getFullCrewSize(entity) == 1 && person.hasSkill(gunType)) {
-                sumGunnery += person.getSkill(gunType)
-                                    .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                Skill gunnerySkill = person.getSkill(gunType);
+                sumGunnery += gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                sumGunneryWithoutFamiliarity += gunnerySkill.getFinalSkillValue(skillModifierData);
                 nGunners++;
             }
             if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
                 sumPiloting += person.getInjuryModifiers(true);
+                sumPilotingWithoutFamiliarity += person.getInjuryModifiers(true);
             }
         }
 
@@ -6473,8 +6702,9 @@ public class Unit implements ITechnology, ILocatable {
             String tempGunType = entityIsConventionalInfantry ? getInfantryGunnerySkill(person) : gunType;
 
             if (person.hasSkill(tempGunType)) {
-                sumGunnery += person.getSkill(tempGunType)
-                                    .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                Skill gunnerySkill = person.getSkill(tempGunType);
+                sumGunnery += gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+                sumGunneryWithoutFamiliarity += gunnerySkill.getFinalSkillValue(skillModifierData);
                 nGunners++;
                 gunnerIds.add(person.getId());
             }
@@ -6486,6 +6716,7 @@ public class Unit implements ITechnology, ILocatable {
             }
             if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
                 sumGunnery += person.getInjuryModifiers(false);
+                sumGunneryWithoutFamiliarity += person.getInjuryModifiers(false);
             }
         }
 
@@ -6509,9 +6740,11 @@ public class Unit implements ITechnology, ILocatable {
 
         if (nDrivers > 0) {
             piloting = (int) Math.round(((double) sumPiloting) / nDrivers);
+            pilotingWithoutFamiliarity = (int) Math.round(((double) sumPilotingWithoutFamiliarity) / nDrivers);
         }
         if (nGunners > 0) {
             gunnery = (int) Math.round(((double) sumGunnery) / nGunners);
+            gunneryWithoutFamiliarity = (int) Math.round(((double) sumGunneryWithoutFamiliarity) / nGunners);
         }
 
         if (isOnlyCommandersMatter && getCommander() != null) {
@@ -6523,8 +6756,10 @@ public class Unit implements ITechnology, ILocatable {
             piloting = drivingSkill == null ?
                              13 :
                              drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            pilotingWithoutFamiliarity = drivingSkill == null ? 13 : drivingSkill.getFinalSkillValue(skillModifierData);
             if (entity instanceof Infantry && drivingSkill == null) {
                 piloting = 8;
+                pilotingWithoutFamiliarity = 8;
             }
 
             String tempGunType = entityIsConventionalInfantry ? getInfantryGunnerySkill(getCommander()) : gunType;
@@ -6533,6 +6768,7 @@ public class Unit implements ITechnology, ILocatable {
             gunnery = gunnerySkill == null ?
                             13 :
                             gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            gunneryWithoutFamiliarity = gunnerySkill == null ? 13 : gunnerySkill.getFinalSkillValue(skillModifierData);
 
 
             if (getCommander().hasSkill(SkillType.S_ARTILLERY)) {
@@ -6657,6 +6893,7 @@ public class Unit implements ITechnology, ILocatable {
         entity.getCrew().setPiloting(Math.clamp(piloting, 0, 8), 0);
         entity.getCrew().setGunnery(Math.clamp(gunnery, 0, 8), 0);
         entity.getCrew().setArtillery(Math.clamp(artillery, 0, 8), 0);
+        recordFamiliarityShifts(0, gunnery, gunneryWithoutFamiliarity, piloting, pilotingWithoutFamiliarity);
         if (entity instanceof SmallCraft || entity instanceof Jumpship) {
             // Use tac ops crew hits calculations and current size versus maximum size
             entity.getCrew().setCurrentSize(nCrew + nGunners + nDrivers);
@@ -6808,6 +7045,29 @@ public class Unit implements ITechnology, ILocatable {
             gunneryAero += pilot.getInjuryModifiers(false);
             artillery += pilot.getInjuryModifiers(false);
         }
+        // The TO&E shows whichever mode the LAM is in, so record the familiarity shift for that mode's skills
+        boolean isFighterMode = ((LandAirMek) entity).getConversionMode() == LandAirMek.CONV_MODE_FIGHTER;
+        String displayedGunnerySkill = isFighterMode ? S_GUN_AERO : SkillType.S_GUN_MEK;
+        String displayedPilotingSkill = isFighterMode ? SkillType.S_PILOT_AERO : SkillType.S_PILOT_MEK;
+        int displayedGunnery = isFighterMode ? gunneryAero : gunneryMek;
+        int displayedPiloting = isFighterMode ? pilotingAero : pilotingMek;
+        int gunneryWithoutFamiliarity = pilot.hasSkill(displayedGunnerySkill) ?
+                                              pilot.getSkill(displayedGunnerySkill).getFinalSkillValue(skillModifierData) :
+                                              13;
+        int pilotingWithoutFamiliarity = pilot.hasSkill(displayedPilotingSkill) ?
+                                               pilot.getSkill(displayedPilotingSkill)
+                                                     .getFinalSkillValue(skillModifierData) :
+                                               13;
+        if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
+            gunneryWithoutFamiliarity += pilot.getInjuryModifiers(false);
+            pilotingWithoutFamiliarity += pilot.getInjuryModifiers(true);
+        }
+        recordFamiliarityShifts(0,
+              displayedGunnery,
+              gunneryWithoutFamiliarity,
+              displayedPiloting,
+              pilotingWithoutFamiliarity);
+
         LAMPilot crew = (LAMPilot) entity.getCrew();
         crew.setPiloting(Math.clamp(pilotingMek, 0, 8), crew.getCrewType().getPilotPos());
         crew.setGunnery(Math.clamp(gunneryMek, 0, 8), crew.getCrewType().getGunnerPos());
@@ -6819,6 +7079,53 @@ public class Unit implements ITechnology, ILocatable {
 
         crew.setHasNaturalAptitudeGunneryAero(hasNaturalAptitude(pilot, S_GUN_AERO));
         crew.setHasNaturalAptitudePilotingAero(hasNaturalAptitude(pilot, S_PILOT_AERO));
+    }
+
+    /**
+     * Records how far the combat chassis familiarity bonus moved one entity crew slot's gunnery and piloting, after the
+     * same 0-8 clamp the entity's crew uses.
+     */
+    private void recordFamiliarityShifts(int slot, int gunneryWithFamiliarity, int gunneryWithoutFamiliarity,
+          int pilotingWithFamiliarity, int pilotingWithoutFamiliarity) {
+        if ((slot < 0) || (slot >= familiarityGunneryShifts.length)) {
+            return;
+        }
+        familiarityGunneryShifts[slot] = Math.clamp(gunneryWithFamiliarity, 0, 8) -
+                                               Math.clamp(gunneryWithoutFamiliarity, 0, 8);
+        familiarityPilotingShifts[slot] = Math.clamp(pilotingWithFamiliarity, 0, 8) -
+                                                Math.clamp(pilotingWithoutFamiliarity, 0, 8);
+    }
+
+    private static int getFamiliarityShift(int[] shifts, int slot) {
+        return ((slot >= 0) && (slot < shifts.length)) ? shifts[slot] : 0;
+    }
+
+    /**
+     * The entity crew's gunnery without the combat chassis familiarity bonus. The entity's crew carries the bonus so
+     * MegaMek uses it, but showing it in the TOE confused players, so the TOE shows this instead.
+     *
+     * @return the crew's gunnery as MegaMek reports it, less any chassis familiarity bonus
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public int getCrewGunneryWithoutFamiliarity() {
+        Crew crew = entity.getCrew();
+        return crew.getGunnery() - getFamiliarityShift(familiarityGunneryShifts, crew.getCurrentGunnerIndex());
+    }
+
+    /**
+     * The entity crew's piloting without the combat chassis familiarity bonus. See
+     * {@link #getCrewGunneryWithoutFamiliarity()}.
+     *
+     * @return the crew's piloting as MegaMek reports it, less any chassis familiarity bonus
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public int getCrewPilotingWithoutFamiliarity() {
+        Crew crew = entity.getCrew();
+        return crew.getPiloting() - getFamiliarityShift(familiarityPilotingShifts, crew.getCurrentPilotIndex());
     }
 
     /**
@@ -6844,17 +7151,24 @@ public class Unit implements ITechnology, ILocatable {
         int gunnery = 7;
         int artillery = 7;
         int piloting = 8;
+        // The same values without the chassis familiarity bonus, so the TO&E can show the crew's own skills
+        int gunneryWithoutFamiliarity = 7;
+        int pilotingWithoutFamiliarity = 8;
         if (person.hasSkill(gunType)) {
-            gunnery = person.getSkill(gunType)
-                            .getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            Skill gunnerySkill = person.getSkill(gunType);
+            gunnery = gunnerySkill.getFinalSkillValue(skillModifierData, familiarityBonusGunnery);
+            gunneryWithoutFamiliarity = gunnerySkill.getFinalSkillValue(skillModifierData);
         }
         if (getCampaign().getCampaignOptions().isUseAdvancedMedical()) {
             gunnery += person.getInjuryModifiers(false);
+            gunneryWithoutFamiliarity += person.getInjuryModifiers(false);
         }
         if (person.hasSkill(driveType)) {
-            piloting = person.getSkill(driveType)
-                             .getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            Skill drivingSkill = person.getSkill(driveType);
+            piloting = drivingSkill.getFinalSkillValue(skillModifierData, familiarityBonusPiloting);
+            pilotingWithoutFamiliarity = drivingSkill.getFinalSkillValue(skillModifierData);
         }
+        recordFamiliarityShifts(slot, gunnery, gunneryWithoutFamiliarity, piloting, pilotingWithoutFamiliarity);
         if (person.hasSkill(SkillType.S_ARTILLERY) &&
                   person.getSkill(SkillType.S_ARTILLERY)
                         .getFinalSkillValue(skillModifierData, familiarityBonusGunnery) < artillery) {
@@ -7013,7 +7327,15 @@ public class Unit implements ITechnology, ILocatable {
      * @return {@code true} if the person is assigned to this unit
      */
     private boolean isServingAboard(Person person) {
-        return equals(person.getUnit());
+        Unit personUnit = person.getUnit();
+        if (personUnit == null) {
+            return false;
+        }
+
+        // Matched by id, not equals(): while a campaign loads, a person's unit is a placeholder of another class until
+        // their references are fixed, and the engineer is chosen before then. Failing that match left a ship with no
+        // engineer, which cancelled its activation or mothballing and its scheduled repairs on every load.
+        return (personUnit == this) || ((id != null) && id.equals(personUnit.getId()));
     }
 
     /**
@@ -7126,15 +7448,37 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     public boolean canTakeNavigator() {
-        return entity instanceof Jumpship && !(entity instanceof SpaceStation) && (navigator == null);
+        return hasNavigatorSeat() && (navigator == null);
+    }
+
+    /**
+     * @return {@code true} if this unit has a navigator seat, filled or not: a JumpShip or WarShip, but not a space
+     *       station
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean hasNavigatorSeat() {
+        return entity instanceof Jumpship && !(entity instanceof SpaceStation);
     }
 
     public boolean canTakeTechOfficer() {
-        return (techOfficer == null) && (entity.getCrew().getCrewType().getTechPos() >= 0
-                                               // Use techOfficer field for secondary commander
-                                               ||
-                                               (entity instanceof Tank &&
-                                                      entity.hasWorkingMisc(MiscType.F_COMMAND_CONSOLE)));
+        return (techOfficer == null) && hasTechOfficerSeat();
+    }
+
+    /**
+     * Whether this unit has a seat held in the {@code techOfficer} field, filled or not. That is a cockpit tech
+     * officer position, or, on a vehicle with a working command console, the console's secondary commander.
+     *
+     * @return {@code true} if this unit has a tech officer or console commander seat
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean hasTechOfficerSeat() {
+        return (entity.getCrew().getCrewType().getTechPos() >= 0)
+                     // Use techOfficer field for secondary commander
+                     || ((entity instanceof Tank) && entity.hasWorkingMisc(MiscType.F_COMMAND_CONSOLE));
     }
 
     public boolean canTakeTech() {
@@ -7502,7 +7846,8 @@ public class Unit implements ITechnology, ILocatable {
             return;
         }
         ensurePersonIsRegistered(person);
-        final boolean hadFreeSeat = hasFreeSeatFor(getDriverRole());
+        final PersonnelRole seatRole = getDriverRole();
+        final boolean hadFreeSeat = hasFreeSeatFor(seatRole);
         drivers.add(person);
         // Multi-crew cockpits should not set the pilot to the gunner position
         if (entity.getCrew().getCrewType().getPilotPos() == entity.getCrew().getCrewType().getGunnerPos()) {
@@ -7510,8 +7855,10 @@ public class Unit implements ITechnology, ILocatable {
         }
         person.setUnit(this);
 
-        // Replace one temp crew member only if the real Person took a seat that was already filled
-        releaseTempCrewForAssignedRole(person.getPrimaryRole(), hadFreeSeat);
+        // Replace one temp crew member only if the real Person took a seat that was already filled. The temp crew
+        // released are those of the seat, not of the person's primary role: someone who serves here through their
+        // secondary role still replaces one of this unit's temp crew.
+        releaseTempCrewForAssignedRole(seatRole, hadFreeSeat);
 
         if (useTransfers) {
             AssignmentLogger.reassignedTo(person, getCampaign().getLocalDate(), getName());
@@ -7590,6 +7937,90 @@ public class Unit implements ITechnology, ILocatable {
                   person,
                   getCampaign().getLocalDate(),
                   campaign1.getPlayerForce().getFormationFor(this));
+        }
+    }
+
+    /**
+     * Finds the crew seat a person holds in this unit.
+     *
+     * @param person the person to look for
+     *
+     * @return the seat they hold, or {@code null} if they do not crew this unit
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable CrewSeat getCrewSeat(final @Nullable Person person) {
+        if (person == null) {
+            return null;
+        }
+
+        if (person.equals(techOfficer)) {
+            return CrewSeat.TECH_OFFICER;
+        }
+
+        if (person.equals(navigator)) {
+            return CrewSeat.NAVIGATOR;
+        }
+
+        // addPilotOrSoldier puts the person in both lists whenever the cockpit has one position for both jobs
+        boolean isDriver = drivers.contains(person);
+        boolean isGunner = gunners.contains(person);
+        if (isDriver && isGunner) {
+            return CrewSeat.PILOT_OR_SOLDIER;
+        } else if (isDriver) {
+            return CrewSeat.DRIVER;
+        } else if (isGunner) {
+            return CrewSeat.GUNNER;
+        }
+
+        if (vesselCrew.contains(person)) {
+            return CrewSeat.VESSEL_CREW;
+        }
+
+        return null;
+    }
+
+    /**
+     * Checks whether this unit has room for one more person in the given seat.
+     *
+     * @param crewSeat the seat to check
+     *
+     * @return {@code true} if the seat is open
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean hasOpenCrewSeat(final CrewSeat crewSeat) {
+        return switch (crewSeat) {
+            case PILOT_OR_SOLDIER -> usesSoldiers() ? canTakeMoreGunners() : canTakeMoreDrivers();
+            case DRIVER -> canTakeMoreDrivers();
+            case GUNNER -> canTakeMoreGunners();
+            case VESSEL_CREW -> canTakeMoreVesselCrew();
+            case NAVIGATOR -> canTakeNavigator();
+            case TECH_OFFICER -> canTakeTechOfficer();
+        };
+    }
+
+    /**
+     * Seats a person in the given crew seat of this unit, using the same assignment method the seat was filled with.
+     *
+     * <p>This does not check that the seat is open; see {@link #hasOpenCrewSeat(CrewSeat)}.</p>
+     *
+     * @param person   the person to seat
+     * @param crewSeat the seat to give them
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void addToCrewSeat(final Person person, final CrewSeat crewSeat) {
+        switch (crewSeat) {
+            case PILOT_OR_SOLDIER -> addPilotOrSoldier(person);
+            case DRIVER -> addDriver(person);
+            case GUNNER -> addGunner(person);
+            case VESSEL_CREW -> addVesselCrew(person);
+            case NAVIGATOR -> setNavigator(person);
+            case TECH_OFFICER -> setTechOfficer(person);
         }
     }
 
@@ -7895,6 +8326,10 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM         A value indicating if the mothball action should be performed immediately by the GM.
      */
     public void startMothballing(@Nullable Person mothballTech, boolean isGM) {
+        if (isTechElsewhere(mothballTech)) {
+            return;
+        }
+
         if (!isMothballed() && MekHQ.getMHQOptions().getSaveMothballState()) {
             mothballInfo = new MothballInfo(this);
         }
@@ -7922,6 +8357,18 @@ public class Unit implements ITechnology, ILocatable {
             completeMothball();
             getCampaign().addReport(TECHNICAL, getHyperlinkedName() + " has been mothballed");
         }
+    }
+
+    /**
+     * Whether the tech chosen to mothball or activate this unit is at another place, reporting it if so. A tech can
+     * only work on a unit at their own place.
+     */
+    private boolean isTechElsewhere(@Nullable Person tech) {
+        if ((tech == null) || LocationUtils.areSameEffectiveLocation(this, tech)) {
+            return false;
+        }
+        reportAssignmentBlockedByLocation(tech, "tech");
+        return true;
     }
 
     /**
@@ -7999,7 +8446,7 @@ public class Unit implements ITechnology, ILocatable {
      * @param isGM           A value indicating if the activation action should be performed immediately by the GM.
      */
     public void startActivating(@Nullable Person activationTech, boolean isGM) {
-        if (!isMothballed()) {
+        if (!isMothballed() || isTechElsewhere(activationTech)) {
             return;
         }
 
@@ -8093,8 +8540,9 @@ public class Unit implements ITechnology, ILocatable {
 
         setMothballTime(0);
 
-        // ...if we were mothballing, restore our crew
-        if (!isMothballed()) {
+        // ...if we were mothballing, restore our crew. Nothing was saved when the save-mothball-state option is off, so
+        // there is nothing to restore
+        if (!isMothballed() && (mothballInfo != null)) {
             mothballInfo.restorePreMothballInfo(this, getCampaign());
             mothballInfo = null;
         }
@@ -8112,31 +8560,48 @@ public class Unit implements ITechnology, ILocatable {
         return drivers.stream().filter(person -> entity instanceof Infantry).collect(Collectors.toList());
     }
 
+    /**
+     * Returns the real crew aboard this unit whose personnel status is {@link PersonnelStatus#ACTIVE}: drivers,
+     * gunners (unless they share the driver list), vessel crew, navigator and tech officer.
+     *
+     * <p>Injured crew still count. They hold their seats, so leaving them out made the unit look short-crewed and let
+     * temp crew be added on top of them.</p>
+     *
+     * @return the active crew of this unit
+     */
     public List<Person> getActiveCrew() {
         List<Person> crew = new ArrayList<>();
-        for (Person p : drivers) {
-            if ((p.getTotalInjurySeverity() > 0) && ((entity instanceof Tank) || (entity instanceof Infantry))) {
-                continue;
-            }
-            crew.add(p);
-        }
+        addIfActive(crew, drivers);
 
         if (!usesSoloPilot() && !usesSoldiers()) {
-            for (Person p : gunners) {
-                if ((p.getTotalInjurySeverity() > 0) && ((entity instanceof Tank) || (entity instanceof Infantry))) {
-                    continue;
-                }
-                crew.add(p);
-            }
+            addIfActive(crew, gunners);
         }
-        crew.addAll(vesselCrew);
+        addIfActive(crew, vesselCrew);
         if (navigator != null) {
-            crew.add(navigator);
+            addIfActive(crew, List.of(navigator));
         }
         if (techOfficer != null) {
-            crew.add(techOfficer);
+            addIfActive(crew, List.of(techOfficer));
         }
         return crew;
+    }
+
+    /**
+     * Adds every person in {@code candidates} whose personnel status is {@link PersonnelStatus#ACTIVE} to
+     * {@code crew}.
+     *
+     * @param crew       the list being built
+     * @param candidates the people to check
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static void addIfActive(List<Person> crew, Collection<Person> candidates) {
+        for (Person person : candidates) {
+            if (person.getStatus().isActive()) {
+                crew.add(person);
+            }
+        }
     }
 
     public int getTempCrewByPersonnelRole(PersonnelRole personnelRole) {
@@ -8445,10 +8910,33 @@ public class Unit implements ITechnology, ILocatable {
 
     public void setDaysToArrival(int days) {
         daysToArrival = days;
+        if (daysToArrival <= 0) {
+            // an order that has arrived can no longer be cancelled, so there is nothing left to refund
+            amountPaid = Money.zero();
+        }
     }
 
     public int getDaysToArrival() {
         return daysToArrival;
+    }
+
+    /**
+     * @return what the force paid for this unit while it is on order; zero once it has arrived, or when it cost
+     *       nothing (a free order, salvage, or an auction won with support points)
+     */
+    public Money getAmountPaid() {
+        return amountPaid;
+    }
+
+    /**
+     * Records what the force paid for this unit while it is on order, so cancelling the order refunds only what was
+     * actually spent. A unit that is already here keeps nothing, as its order can no longer be cancelled.
+     *
+     * @param amountPaid what the force paid for the unit
+     */
+    public void setAmountPaid(Money amountPaid) {
+        Objects.requireNonNull(amountPaid);
+        this.amountPaid = isPresent() ? Money.zero() : amountPaid;
     }
 
     /**
@@ -8474,6 +8962,7 @@ public class Unit implements ITechnology, ILocatable {
                     daysToArrival = 1;
                     return false;
                 } else {
+                    amountPaid = Money.zero();
                     MekHQ.triggerEvent(new UnitArrivedEvent(this));
                     return true;
                 }
@@ -8494,6 +8983,10 @@ public class Unit implements ITechnology, ILocatable {
      * (such as Mek, ProtoMek, BattleArmor, Tank, SmallCraft, etc.) and applies a multiplier for any necessary
      * adjustments. Entity types not specifically handled by this method are considered self-maintaining and return 0.
      * </p>
+     *
+     * <p>Conventional infantry return 0 when they maintain themselves. When
+     * {@link CampaignOption#TECHS_MAINTAIN_CONVENTIONAL_INFANTRY} is enabled they take a Mechanic's time like any
+     * other unit, based on their movement mode.</p>
      *
      * @return the total maintenance time in minutes required per day, or 0 if no maintenance is needed
      */
@@ -8516,34 +9009,27 @@ public class Unit implements ITechnology, ILocatable {
             return 10 * battleArmor.getSquadSize() * maintenanceMultiplier;
         }
 
-        if (entity instanceof Infantry) {
-            return 0;
-        }
+        if (entity instanceof Infantry infantry) {
+            // Infantry that looks after itself uses its own soldiers' time, not a Tech's
+            if (isSelfMaintainedInfantry()) {
+                return 0;
+            }
 
-        // This should remain commented out until we have implemented infantry-as-techs
-        //        if (entity instanceof Infantry infantry) {
-        //            if (infantry.getMovementMode().isJumpInfantry()) {
-        //                return 30 * maintenanceMultiplier;
-        //            }
-        //
-        //            if (infantry.getMovementMode().isTrackedWheeledOrHover()) {
-        //                return 30 * maintenanceMultiplier;
-        //            }
-        //
-        //            if (infantry.getMovementMode().isMotorizedInfantry()) {
-        //                return 20 * maintenanceMultiplier;
-        //            }
-        //
-        //            if (infantry.getMovementMode().isVTOL()) {
-        //                return 40 * maintenanceMultiplier;
-        //            }
-        //
-        //            if (infantry.getMovementMode().isSubmarine()) {
-        //                return 20 * maintenanceMultiplier;
-        //            }
-        //
-        //            return 10 * maintenanceMultiplier;
-        //        }
+            EntityMovementMode movementMode = infantry.getMovementMode();
+            if (movementMode.isVTOL()) {
+                return 40 * maintenanceMultiplier;
+            }
+
+            if (movementMode.isJumpInfantry() || movementMode.isTrackedWheeledOrHover()) {
+                return 30 * maintenanceMultiplier;
+            }
+
+            if (movementMode.isMotorizedInfantry() || movementMode.isUMUInfantry() || movementMode.isSubmarine()) {
+                return 20 * maintenanceMultiplier;
+            }
+
+            return 10 * maintenanceMultiplier;
+        }
 
         if (entity instanceof SupportTank || entity instanceof SupportVTOL) {
             return switch (entity.getWeightClass()) {
@@ -8999,15 +9485,19 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     public String displayMonthlyCost() {
-        return "<b>Spare Parts</b>: " +
-                     getSparePartsCost().toAmountAndSymbolString() +
-                     "<br>" +
-                     "<b>Ammunition</b>: " +
-                     getAmmoCost().toAmountAndSymbolString() +
-                     "<br>" +
-                     "<b>Fuel</b>: ~" +
-                     getFuelCost(0).toAmountAndSymbolString() +
-                     "<br>";
+        // Only the parts of peacetime costs the campaign charges
+        CampaignOptions campaignOptions = getCampaign().getCampaignOptions();
+        StringBuilder report = new StringBuilder();
+        if (campaignOptions.isChargingPeacetimeSpareParts()) {
+            report.append("<b>Spare Parts</b>: ").append(getSparePartsCost().toAmountAndSymbolString()).append("<br>");
+        }
+        if (campaignOptions.isChargingPeacetimeTrainingMunitions()) {
+            report.append("<b>Ammunition</b>: ").append(getAmmoCost().toAmountAndSymbolString()).append("<br>");
+        }
+        if (campaignOptions.isChargingPeacetimeFuel()) {
+            report.append("<b>Fuel</b>: ~").append(getFuelCost().toAmountAndSymbolString()).append("<br>");
+        }
+        return report.toString();
     }
 
     public Money getSparePartsCost() {
@@ -9017,36 +9507,26 @@ public class Unit implements ITechnology, ILocatable {
 
         Money partsCost = Money.zero();
 
-        if (entity instanceof Jumpship) { // SpaceStation derives from JumpShip
+        // CamOps: 0.1% of mass a month (0.01% for JumpShips and space stations), conventional infantry 0.2% of the
+        // compartment that carries them
+        if (entity instanceof Warship) { // checked before JumpShip, which it derives from
+            partsCost = partsCost.plus(entity.getWeight() * 0.001 * 15000);
+        } else if (entity instanceof Jumpship) { // SpaceStation derives from JumpShip
             partsCost = partsCost.plus(entity.getWeight() * 0.0001 * 15000);
         } else if (entity instanceof Aero) {
             partsCost = partsCost.plus(entity.getWeight() * 0.001 * 15000);
         } else if (entity instanceof Tank) {
             partsCost = partsCost.plus(entity.getWeight() * 0.001 * 8000);
-        } else if ((entity instanceof Mek) || (entity instanceof BattleArmor)) {
+        } else if ((entity instanceof Mek) || (entity instanceof ProtoMek) || (entity instanceof BattleArmor)) {
+            // ProtoMeks aren't named by the rule, so they are costed as 'Meks
             partsCost = partsCost.plus(entity.getWeight() * 0.001 * 10000);
         } else if (entity instanceof Infantry) {
-            if (((Infantry) entity).isMechanized()) {
-                partsCost = partsCost.plus(entity.getWeight() * 0.001 * 10000);
-            } else if (entity.getMovementMode().isLegInfantry()) {
-                partsCost = partsCost.plus(3 * 0.002 * 10000);
-            } else if (entity.getMovementMode().isJumpInfantry()) {
-                partsCost = partsCost.plus(4 * 0.002 * 10000);
-            } else if (entity.getMovementMode().isMotorizedInfantry()) {
-                partsCost = partsCost.plus(6 * 0.002 * 10000);
-            } else {
-                partsCost = partsCost.plus(entity.getWeight() * 0.002 * 10000);
-                LOGGER.error("{} is not a generic CI. Movement mode is {}",
-                      getName(),
-                      entity.getMovementModeAsString());
-            }
+            // A conventional platoon's weight is its transport weight, the size of the compartment that carries it
+            partsCost = partsCost.plus(entity.getWeight() * 0.002 * 10000);
         } else {
-            // Only ProtoMeks should fall here. Anything else needs to be logged
-            if (!(entity instanceof ProtoMek)) {
-                LOGGER.error("{} has no Spare Parts value for unit type {}",
-                      getName(),
-                      Entity.getEntityTypeName(entity.getEntityType()));
-            }
+            LOGGER.error("{} has no Spare Parts value for unit type {}",
+                  getName(),
+                  Entity.getEntityTypeName(entity.getEntityType()));
         }
 
         // Quirks multiply the spare parts cost in turn (CO p.24), when the campaign uses quirks
@@ -9054,58 +9534,24 @@ public class Unit implements ITechnology, ILocatable {
             partsCost = partsCost.multipliedBy(SparePartsQuirkMultiplier.find(entity, getCampaign().getGameYear()));
         }
 
-        // Now for extended parts cost modifiers
-        if (getCampaign().getCampaignOptions().get(CampaignOption.USE_EXTENDED_PARTS_MODIFIER)) {
-            Engine engine = entity.getEngine();
-            int currentYear = getCampaign().getGameYear();
-            TechRating rating = getTechRating();
-            if (((currentYear > 2859) && (currentYear < 3040))) {
-                if (!getCampaign().getPlayerForce().getFaction().isClan()) {
-                    if (!getCampaign().getPlayerForce().getFaction().isComStar()) {
-                        if (rating.isBetterThan(TechRating.D)) {
-                            partsCost = partsCost.multipliedBy(5.0);
-                        }
-                    }
-                }
-            }
-
-            if (rating.equals(TechRating.E)) {
-                partsCost = partsCost.multipliedBy(1.1);
-            } else if (rating.equals(TechRating.F)) {
-                partsCost = partsCost.multipliedBy(1.25);
-            }
-
-            if ((entity instanceof Tank) && (engine.getEngineType() == Engine.NORMAL_ENGINE)) {
-                partsCost = partsCost.multipliedBy(2.0);
-            }
-
-            // No engines for infantry or HHW
-            if (!(entity instanceof Infantry) && !(entity instanceof HandheldWeapon)) {
-                if ((engine.getEngineType() == Engine.XL_ENGINE) || (engine.getEngineType() == Engine.XXL_ENGINE)) {
-                    partsCost = partsCost.multipliedBy(2.5);
-                } else if (engine.getEngineType() == Engine.LIGHT_ENGINE) {
-                    partsCost = partsCost.multipliedBy(1.5);
-                }
-            }
-
-            if (entity.isClan()) {
-                if ((currentYear > 3048) && (currentYear < 3071)) {
-                    partsCost = partsCost.multipliedBy(5.0);
-                } else if (currentYear > 3070) {
-                    partsCost = partsCost.multipliedBy(4.0);
-                }
-            }
-        }
+        // Spare parts are bought, so they also pay the unit's Equipment Availability & Cost Table multipliers (CO p.24)
+        partsCost = partsCost.multipliedBy(getAcquisitionMultiplier());
 
         return partsCost;
     }
 
+    /**
+     * Peacetime training ammunition (CamOps): a quarter of the cost of filling every ammunition bin, priced as standard
+     * rounds whatever munition the unit actually carries.
+     *
+     * @return the monthly peacetime ammunition cost of this unit
+     */
     public Money getAmmoCost() {
         Money ammoCost = Money.zero();
 
-        for (Part p : getParts()) {
-            if (p instanceof EquipmentPart && ((EquipmentPart) p).getType() instanceof AmmoType) {
-                ammoCost = ammoCost.plus(p.getStickerPrice());
+        for (Part part : getParts()) {
+            if (part instanceof AmmoBin ammoBin) {
+                ammoCost = ammoCost.plus(ammoBin.getStandardMunitionCapacityValue());
             }
         }
 
@@ -9113,136 +9559,158 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     /**
-     * Calculates the monthly fuel cost for this unit, applying any available hydrogen production credits.
+     * The monthly peacetime fuel cost for this unit (CamOps), buying all the hydrogen it uses.
      *
-     * <p>Different entity types have different fuel requirements:</p>
-     * <ul>
-     *   <li>Large Craft and Small Craft: Calculated based on tons burned per day</li>
-     *   <li>Conventional Fighters: Use fighter-specific fuel cost calculation</li>
-     *   <li>Aerospace Fighters: Based on fuel tonnage multiplied by a factor of 4</li>
-     *   <li>Vehicles and Meks: Use vehicle-specific fuel cost calculation</li>
-     *   <li>Infantry: Use infantry-specific fuel cost calculation</li>
-     * </ul>
-     *
-     * <p>Hydrogen produced by fusion engines is credited against the unit's hydrogen usage, reducing the overall
-     * fuel cost.</p>
-     *
-     * @param hydrogenProduction The amount of hydrogen produced by fusion engines, which offsets hydrogen usage costs
-     *
-     * @return The calculated fuel cost as a Money object, always non-negative
+     * @return the fuel cost before any hydrogen from the force's own fusion engines is used
      */
-    public Money getFuelCost(int hydrogenProduction) {
-        final int FUEL_COST_PER_HYDROGEN = 15000;
+    public Money getFuelCost() {
+        return getFuelCost(0);
+    }
 
-        LOGGER.debug("getFuelCost: {} hydrogen production", hydrogenProduction);
+    /**
+     * The monthly peacetime fuel cost for this unit (CamOps), after drawing what hydrogen it can from the force's own
+     * production. Only the hydrogen still available is drawn, so callers sharing one pool between several units deduct
+     * {@link #getMonthlyHydrogenUsage()} from it after each unit.
+     *
+     * @param availableHydrogen tons of hydrogen still available from the force's fusion engines this month
+     *
+     * @return the calculated fuel cost, always non-negative
+     */
+    public Money getFuelCost(double availableHydrogen) {
+        MonthlyFuelUse fuelUse = getMonthlyFuelUse();
+        double purchasedHydrogen = Math.max(0, fuelUse.hydrogenTons() - Math.max(0, availableHydrogen));
+        return Money.of(purchasedHydrogen * FUEL_COST_PER_TON_HYDROGEN)
+                     .plus(fuelUse.petrochemicalTons() * FUEL_COST_PER_TON_PETROCHEMICALS);
+    }
 
-        Money fuelCost = Money.zero();
-        double hydrogenUsage = 0;
+    /**
+     * @return tons of hydrogen this unit burns in a peacetime month
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public double getMonthlyHydrogenUsage() {
+        return getMonthlyFuelUse().hydrogenTons();
+    }
 
+    /**
+     * Tons of each fuel a unit burns in a peacetime month.
+     *
+     * @param hydrogenTons      hydrogen, burned by fusion engines, fuel cells and spacecraft
+     * @param petrochemicalTons petrochemicals, burned by internal combustion engines and infantry
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private record MonthlyFuelUse(double hydrogenTons, double petrochemicalTons) {
+        private static final MonthlyFuelUse NONE = new MonthlyFuelUse(0, 0);
+
+        static MonthlyFuelUse hydrogen(double tons) {
+            return new MonthlyFuelUse(tons, 0);
+        }
+
+        static MonthlyFuelUse petrochemicals(double tons) {
+            return new MonthlyFuelUse(0, tons);
+        }
+
+        /**
+         * Fuel cells burn hydrogen and internal combustion engines petrochemicals. Fusion engines only burn hydrogen
+         * when they use it for thrust; other engines (batteries, solar, external power and so on) need no fuel.
+         */
+        static MonthlyFuelUse byEngine(Engine engine, double tons, boolean isFusionThrust) {
+            if ((engine.getEngineType() == Engine.FUEL_CELL) || (isFusionThrust && engine.isFusion())) {
+                return hydrogen(tons);
+            } else if (engine.getEngineType() == Engine.COMBUSTION_ENGINE) {
+                return petrochemicals(tons);
+            }
+            return NONE;
+        }
+    }
+
+    /**
+     * The fuel this unit burns in a peacetime month (CamOps): four times the fuel capacity of 'Meks, vehicles, fighters
+     * and infantry, and the strategic fuel use of spacecraft for their monthly burn-days.
+     *
+     * <ul>
+     *   <li>Large Craft and Small Craft: hydrogen for 15 burn-days (3 for JumpShips and space stations)</li>
+     *   <li>Fixed-wing support vehicles: the fuel their design carries</li>
+     *   <li>Conventional fighters: petrochemicals, or hydrogen when fusion powered</li>
+     *   <li>Aerospace fighters: hydrogen</li>
+     *   <li>Vehicles: the fuel they carry (10% of engine mass for combat vehicles); 'Meks: 10% of engine mass</li>
+     *   <li>Infantry: petrochemicals, 2% of their mass for jump battle armor and non-foot platoons</li>
+     * </ul>
+     */
+    private MonthlyFuelUse getMonthlyFuelUse() {
         // Check if the engine is null. This can occur if the entity does not have an engine installed.
         Engine engine = entity.getEngine();
         if (engine == null) {
-            return Money.zero();
+            return MonthlyFuelUse.NONE;
         }
 
-        // Calculate base fuel costs by entity type
         if (entity.isLargeCraft() || entity.isSmallCraft()) {
-            hydrogenUsage = getCraftMonthlyHydrogenUsage(entity);
+            return MonthlyFuelUse.hydrogen(getCraftMonthlyHydrogenUsage(entity));
+        } else if (entity instanceof FixedWingSupport fixedWingSupport) {
+            // Checked before fighters, as it is flagged as neither kind
+            return MonthlyFuelUse.byEngine(engine,
+                  fixedWingSupport.getFuelTonnage() * PEACETIME_FUEL_MULTIPLIER,
+                  true);
         } else if (entity.isConventionalFighter()) {
-            if (engine.isFusion()) {
-                hydrogenUsage = ((Aero) entity).getFuelTonnage() * 4.0;
-            } else {
-                fuelCost = fuelCost.plus(getFighterFuelCost(entity));
-            }
-        } else if (entity.isAerospaceFighter()) {
-            try {
-                hydrogenUsage = ((AeroSpaceFighter) entity).getFuelTonnage() * 4.0;
-            } catch (ClassCastException e) {
-                LOGGER.error("{} was thought to be an AeroSpace Fighter, but actually it isn't." +
-                                   " This should be looked into.", getName());
-            }
-        } else if (entity.isVehicle() || entity.isMek()) {
-            fuelCost = fuelCost.plus(getVehicleFuelCost(entity));
+            double fuelTons = ((Aero) entity).getFuelTonnage() * PEACETIME_FUEL_MULTIPLIER;
+            return engine.isFusion() ? MonthlyFuelUse.hydrogen(fuelTons) : MonthlyFuelUse.petrochemicals(fuelTons);
+        } else if (entity instanceof AeroSpaceFighter aeroSpaceFighter) {
+            return MonthlyFuelUse.hydrogen(aeroSpaceFighter.getFuelTonnage() * PEACETIME_FUEL_MULTIPLIER);
+        } else if (entity.isVehicle() && (entity instanceof Tank tank)) {
+            // Combat vehicles carry 10% of their engine mass in fuel; support vehicles carry what their design lists
+            return MonthlyFuelUse.byEngine(engine, tank.getFuelTonnage() * PEACETIME_FUEL_MULTIPLIER, false);
+        } else if (entity.isMek()) {
+            return MonthlyFuelUse.byEngine(engine,
+                  engine.getWeightEngine(entity) * 0.1 * PEACETIME_FUEL_MULTIPLIER,
+                  false);
         } else if (entity.isInfantry()) {
-            fuelCost = fuelCost.plus(getInfantryFuelCost(entity));
+            return MonthlyFuelUse.petrochemicals(getInfantryFuelTonnage() * PEACETIME_FUEL_MULTIPLIER);
         }
 
-        // Apply hydrogen production credit if there is any hydrogen usage
-        if (hydrogenUsage > 0) {
-            LOGGER.debug("getFuelCost: {} hydrogen usage", hydrogenUsage);
-            // Ensure hydrogen usage doesn't go negative after applying production credit
-            double actualHydrogenUsage = Math.max(0, hydrogenUsage - hydrogenProduction);
-            LOGGER.debug("getFuelCost: {} hydrogen usage after production credit", actualHydrogenUsage);
-            fuelCost = fuelCost.plus(Money.of(actualHydrogenUsage * FUEL_COST_PER_HYDROGEN));
-            LOGGER.debug("getFuelCost: {} fuel cost", fuelCost);
-        }
+        return MonthlyFuelUse.NONE;
+    }
 
-        return fuelCost;
+    /**
+     * Jump battle armor carries fuel equal to 2% of its mass. Conventional infantry that isn't on foot uses 2% of the
+     * compartment that carries it, which is the platoon's transport weight.
+     */
+    private double getInfantryFuelTonnage() {
+        if (entity instanceof BattleArmor) {
+            return (entity.getJumpMP() > 0) ? (entity.getWeight() * 0.02) : 0;
+        }
+        return (entity.getMovementMode() == EntityMovementMode.INF_LEG) ? 0 : (entity.getWeight() * 0.02);
     }
 
     /**
      * Calculates the average monthly hydrogen fuel usage for a given spacefaring entity.
      *
-     * <p>The calculation is based on the entity's class and mass, with values derived from CamOps. Different formulas
-     * are applied depending on whether the entity is a DropShip (with subtypes and weight considerations), Small Craft,
-     * Jumpship, or Warship.</p>
+     * <p>CamOps assumes DropShips, Small Craft and WarShips spend 15 burn-days of fuel a month, and JumpShips and
+     * space stations 3 for station-keeping. Each burn-day uses the craft's strategic fuel use, which MegaMek takes from
+     * its design (civilian or military, mass, and primitive build).</p>
      *
      * @param entity the {@link Entity} representing the spacecraft whose monthly hydrogen usage is to be calculated
      *
      * @return the total tons of hydrogen fuel consumed in an average month for the provided entity
      */
     public double getCraftMonthlyHydrogenUsage(Entity entity) {
-        final int NON_JUMPSHIP_BURN_PER_DAY = 15;
-        final int JUMPSHIP_BURN_PER_DAY = 3;
+        final int NON_JUMPSHIP_BURN_DAYS_PER_MONTH = 15;
+        final int JUMPSHIP_BURN_DAYS_PER_MONTH = 3;
 
-        double tonsBurnDay = 0;
-        if (entity instanceof Dropship) {
-            if (((SmallCraft) entity).getDesignType() != Dropship.MILITARY) {
-                if (entity.getWeight() < 1000) {
-                    tonsBurnDay = 1.84;
-                } else if (entity.getWeight() < 4000) {
-                    tonsBurnDay = 2.82;
-                } else if (entity.getWeight() < 9000) {
-                    tonsBurnDay = 3.37;
-                } else if (entity.getWeight() < 20000) {
-                    tonsBurnDay = 4.22;
-                } else if (entity.getWeight() < 30000) {
-                    tonsBurnDay = 6.52;
-                } else if (entity.getWeight() < 40000) {
-                    tonsBurnDay = 7.71;
-                } else if (entity.getWeight() < 50000) {
-                    tonsBurnDay = 7.74;
-                } else if (entity.getWeight() < 70000) {
-                    tonsBurnDay = 8.37;
-                } else {
-                    tonsBurnDay = 8.83;
-                }
-            } else {
-                tonsBurnDay = 1.84;
-            }
-            return tonsBurnDay * NON_JUMPSHIP_BURN_PER_DAY;
-        } else if ((entity instanceof SmallCraft)) {
-            return 1.84 * NON_JUMPSHIP_BURN_PER_DAY;
-        } else if (entity instanceof Jumpship) {
-            if (entity.getWeight() < 50000) {
-                tonsBurnDay = 2.82;
-            } else if (entity.getWeight() < 100000) {
-                tonsBurnDay = 9.77;
-            } else if (entity.getWeight() < 200000) {
-                tonsBurnDay = 19.75;
-            } else {
-                tonsBurnDay = 39.52;
-            }
-            if (entity instanceof Warship) {
-                return tonsBurnDay * NON_JUMPSHIP_BURN_PER_DAY;
-            }
-            return tonsBurnDay * JUMPSHIP_BURN_PER_DAY;
+        if (!(entity instanceof Aero aero)) {
+            return 0;
         }
-        return tonsBurnDay;
+
+        // SpaceStation derives from JumpShip; WarShip does too but burns like a DropShip
+        boolean isStationKeeping = (entity instanceof Jumpship) && !(entity instanceof Warship);
+        int burnDays = isStationKeeping ? JUMPSHIP_BURN_DAYS_PER_MONTH : NON_JUMPSHIP_BURN_DAYS_PER_MONTH;
+        return aero.getStrategicFuelUse() * burnDays;
     }
 
     /**
-     * Use {@link #getCraftMonthlyHydrogenUsage(Entity)} instead, so that hydrogen discounts can be accounted for
+     * Use {@link #getCraftMonthlyHydrogenUsage(Entity)} instead, so that the force's own hydrogen can be accounted for
      */
     @Deprecated(since = "0.50.07", forRemoval = true)
     public Money getTonsBurnMonthCost(Entity entity) {
@@ -9290,46 +9758,6 @@ public class Unit implements ITechnology, ILocatable {
             return Money.of(tonsBurnDay * 3 * 15000);
         }
         return Money.of(tonsBurnDay);
-    }
-
-    public Money getFighterFuelCost(Entity entity) {
-        return Money.of(((Aero) entity).getFuelTonnage() * 4.0 * 1000.0);
-    }
-
-    public Money getVehicleFuelCost(Entity e) {
-        Engine en = e.getEngine();
-        if (e instanceof SupportTank) {
-            if (en.getEngineType() == Engine.FUEL_CELL) {
-                return Money.of(((SupportTank) e).getFuelTonnage() * 15000.0 * 4.0);
-            } else if (en.getEngineType() == Engine.COMBUSTION_ENGINE) {
-                return Money.of(((SupportTank) e).getFuelTonnage() * 1000.0 * 4.0);
-            } else {
-                return Money.zero();
-            }
-        } else {
-            if (en.getEngineType() == Engine.FUEL_CELL) {
-                return Money.of(en.getWeightEngine(e) * 0.1 * 15000.0 * 4.0);
-            } else if (en.getEngineType() == Engine.COMBUSTION_ENGINE) {
-                return Money.of(en.getWeightEngine(e) * 0.1 * 1000.0 * 4.0);
-            } else {
-                return Money.zero();
-            }
-        }
-    }
-
-    public Money getInfantryFuelCost(Entity e) {
-        if (e instanceof BattleArmor) {
-            if (e.getJumpMP() > 0) {
-                return Money.of(e.getWeight() * 0.02 * 1000.0 * 4.0);
-            } else {
-                return Money.zero();
-            }
-        }
-        if (e.getMovementMode() == EntityMovementMode.INF_LEG) {
-            return Money.zero();
-        } else {
-            return Money.of(e.getWeight() * 0.02 * 1000.0 * 4.0);
-        }
     }
 
     /**
@@ -9675,26 +10103,43 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     public boolean canSalvage(boolean isInSpace) {
+        return isEquippedToSalvage(isInSpace) && isFullyCrewed();
+    }
+
+    /**
+     * Checks whether this unit has what it needs to salvage in the given environment, leaving its crew aside: the
+     * entity must be able to perform salvage operations there, and a unit other than a 'Mek also needs cargo space, a
+     * naval tug adaptor (in space) or the means to tow (on the ground).
+     *
+     * <p>{@link #canSalvage(boolean)} also requires the unit to be fully crewed.</p>
+     *
+     * @param isInSpace {@code true} if the salvage operation takes place in space
+     *
+     * @return {@code true} if the unit is equipped to salvage in this environment
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isEquippedToSalvage(boolean isInSpace) {
         if (entity == null) {
             return false;
         }
 
-        boolean canSalvage = isInSpace ?
-                                   entity.canPerformSpaceSalvageOperations() :
-                                   entity.canPerformGroundSalvageOperations();
-        if (!canSalvage) {
+        boolean canPerformSalvage = isInSpace ?
+                                          entity.canPerformSpaceSalvageOperations() :
+                                          entity.canPerformGroundSalvageOperations();
+        if (!canPerformSalvage) {
             return false;
         }
 
-        boolean isMek = entity instanceof Mek;
-        if (!isMek) {
-            boolean hasCargoCapacity = getCargoCapacityForSalvage() > 0;
-            boolean hasNavalTugAdaptor = isInSpace && CamOpsSalvageUtilities.hasNavalTug(entity);
-            boolean isTowCapable = !isInSpace && CamOpsSalvageUtilities.isTowCapable(entity);
-            canSalvage = hasCargoCapacity || hasNavalTugAdaptor || isTowCapable;
+        if (entity instanceof Mek) {
+            return true;
         }
 
-        return canSalvage && isFullyCrewed();
+        boolean hasCargoCapacity = getCargoCapacityForSalvage() > 0;
+        boolean hasNavalTugAdaptor = isInSpace && CamOpsSalvageUtilities.hasNavalTug(entity);
+        boolean isTowCapable = !isInSpace && CamOpsSalvageUtilities.isTowCapable(entity);
+        return hasCargoCapacity || hasNavalTugAdaptor || isTowCapable;
     }
 
     /**

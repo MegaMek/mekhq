@@ -39,8 +39,11 @@ import static mekhq.campaign.personnel.PersonnelOptions.ATOW_FIT;
 import static mekhq.campaign.personnel.PersonnelOptions.ATOW_TOUGHNESS;
 import static mekhq.campaign.personnel.enums.PersonnelStatus.MEDICAL_COMPLICATIONS;
 import static mekhq.campaign.personnel.medical.BodyLocation.GENERIC;
+import static mekhq.campaign.personnel.medical.MedicalController.ACADEMY_MEDICAL_CARE_TARGET_NUMBER;
 import static mekhq.campaign.personnel.medical.advancedMedicalAlternate.HealingMarginOfSuccessEffects.getEffectFromHealingAttempt;
+import static mekhq.campaign.personnel.skills.SkillType.S_MEDTECH;
 import static mekhq.campaign.personnel.skills.SkillType.S_SURGERY;
+import static mekhq.campaign.personnel.skills.SkillType.S_TECH_CYBERNETICS;
 import static mekhq.campaign.personnel.skills.enums.SkillAttribute.BODY;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
@@ -55,6 +58,7 @@ import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.common.TargetRollModifier;
+import megamek.common.rolls.TargetRoll;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.enums.DailyReportType;
@@ -65,9 +69,13 @@ import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.medical.BodyLocation;
+import mekhq.campaign.personnel.medical.MedicalController;
 import mekhq.campaign.personnel.skills.ActionCheckResult;
+import mekhq.campaign.personnel.skills.ActionCheckRoll.RollType;
 import mekhq.campaign.personnel.skills.AttributeCheck;
+import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillCheck;
+import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.personnel.skills.enums.SkillAttribute;
 import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 
@@ -120,12 +128,39 @@ public class AdvancedMedicalAlternateHealing {
     }
 
     /**
+     * Processes the start-of-day healing for a student whose injuries are tended by their academy's medical staff.
+     *
+     * <p>Academy care is treated as assisted healing: injuries recover at the assisted pace and each resolving check
+     * is a Surgery check against {@link MedicalController#ACADEMY_MEDICAL_CARE_TARGET_NUMBER}. The campaign's own
+     * doctors play no part, so no doctor SPAs, Edge, or task awards apply.</p>
+     *
+     * @param campaign the {@link Campaign} context
+     * @param patient  the student undergoing healing
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static void processNewDayUnderAcademyCare(Campaign campaign, Person patient) {
+        List<TargetRollModifier> modifiers = getSPAModifiers(patient);
+        Set<BodyLocation> prostheticPenalties = getProstheticPenalties(patient);
+        HealingSPAOptions healingSPAOptions = HealingSPAOptions.fromPatientOnly(patient);
+        LocalDate today = campaign.getLocalDate();
+
+        // We need a defensive copy of the list as we're going to be removing injuries from it when successfully healing
+        for (Injury injury : new ArrayList<>(patient.getInjuries())) {
+            attemptHealing(campaign, patient, patient, modifiers, prostheticPenalties, 0, 0, injury,
+                  healingSPAOptions, today, true);
+        }
+    }
+
+    /**
      * Determines which body locations incur a prosthetic penalty during healing.
      *
      * <p>This method scans all permanent injuries and records the primary body locations that are associated with
      * prosthetic subtypes. These locations will later receive a flat penalty to healing attempts.</p>
      *
-     * <p>Cloned limbs are excluded, as they are biological replacements rather than artificial prosthetics.</p>
+     * <p>Cloned limbs are excluded, as they are biological replacements rather than artificial prosthetics. Cosmetic
+     * surgery and fracture repair are excluded too, as they fit nothing artificial.</p>
      *
      * @param patient the person whose permanent injuries are being examined
      *
@@ -138,7 +173,7 @@ public class AdvancedMedicalAlternateHealing {
         Set<BodyLocation> prostheticPenalties = new HashSet<>();
         for (Injury injury : patient.getPermanentInjuries()) {
             InjurySubType injurySubType = injury.getSubType();
-            if (injurySubType.isPermanentModification() && !isClonedLimb(injury)) {
+            if (injurySubType.isPermanentModification() && incursProstheticPenalty(injury)) {
                 BodyLocation location = injury.getLocation();
                 BodyLocation primaryLocation = location.getPrimaryLocation();
 
@@ -150,14 +185,14 @@ public class AdvancedMedicalAlternateHealing {
         return prostheticPenalties;
     }
 
-    private static boolean isClonedLimb(Injury injury) {
+    private static boolean incursProstheticPenalty(Injury injury) {
         InjuryType injuryType = injury.getType();
         if (injuryType == null) {
-            return false;
+            return true;
         }
 
         ProstheticType prostheticType = ProstheticType.getProstheticFromInjury(injuryType);
-        return prostheticType != null && prostheticType.isClonedLimb();
+        return prostheticType == null || prostheticType.incursProstheticHealingPenalty();
     }
 
     /**
@@ -200,11 +235,13 @@ public class AdvancedMedicalAlternateHealing {
      *
      * <p>The base penalty is the total injury severity for the patient. If the injury is located on a body part
      * represented by a prosthetic and that location is present in {@code prostheticPenalties}, the prosthetic penalty
-     * is added.</p>
+     * is added. Each level of the healer's Tech/Cybernetics skill, and the prothesis technician SPA, reduce the
+     * prosthetic penalty by 1, to a minimum of 0.</p>
      *
      * @param injuryPenalty          the total injury severity for the patient
      * @param prostheticPenalties    the set of body locations that incur prosthetic penalties
      * @param location               the body location of the injury being healed
+     * @param cyberneticsLevel       the healer's Tech/Cybernetics skill level (reduces prosthetic penalty)
      * @param hasTraumaSurgeon       {@code true} if the patient has the trauma surgeon SPA (reduces injury penalty)
      * @param hasProthesisTechnician {@code true} if the patient has the prothesis technician SPA (reduces prosthetic
      *                               penalty)
@@ -215,24 +252,32 @@ public class AdvancedMedicalAlternateHealing {
      * @since 0.50.10
      */
     private static int getMiscPenalty(int injuryPenalty, Set<BodyLocation> prostheticPenalties, BodyLocation location,
-          boolean hasTraumaSurgeon, boolean hasProthesisTechnician) {
+          int cyberneticsLevel, boolean hasTraumaSurgeon, boolean hasProthesisTechnician) {
         int miscPenalty = injuryPenalty;
         int traumaSurgeonModifier = hasTraumaSurgeon ? -1 : 0;
         miscPenalty = max(0, miscPenalty + traumaSurgeonModifier);
 
-        boolean hasProstheticPenalty = false;
         BodyLocation primaryLocation = location.getPrimaryLocation();
         if (prostheticPenalties.contains(primaryLocation)) {
-            miscPenalty += PROSTHETIC_PENALTY;
-            hasProstheticPenalty = true;
-        }
-
-        if (hasProstheticPenalty) {
             int technicianModifier = hasProthesisTechnician ? -1 : 0;
-            miscPenalty = max(0, miscPenalty + technicianModifier);
+            miscPenalty += max(0, PROSTHETIC_PENALTY - cyberneticsLevel + technicianModifier);
         }
 
         return miscPenalty;
+    }
+
+    /**
+     * @param healer    the person providing care
+     * @param skillName the skill to look up
+     *
+     * @return the healer's total level in the skill, or 0 if they don't have it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static int getHealerSkillLevel(Person healer, String skillName) {
+        Skill skill = healer.getSkill(skillName);
+        return (skill == null) ? 0 : skill.getTotalSkillLevel(healer.getSkillModifierData());
     }
 
     /**
@@ -258,11 +303,14 @@ public class AdvancedMedicalAlternateHealing {
     private static void performHealingCheck(Campaign campaign, Person patient, Person doctor,
           List<TargetRollModifier> modifiers, Set<BodyLocation> prostheticPenalties) {
         HealingSPAOptions healingSPAOptions = HealingSPAOptions.from(doctor, patient);
+        int cyberneticsLevel = prostheticPenalties.isEmpty() ? 0 : getHealerSkillLevel(doctor, S_TECH_CYBERNETICS);
+        int medTechLevel = getHealerSkillLevel(doctor, S_MEDTECH);
         LocalDate today = campaign.getLocalDate();
 
         // We need a defensive copy of the list as we're going to be removing injuries from it when successfully healing
         for (Injury injury : new ArrayList<>(patient.getInjuries())) {
-            attemptHealing(campaign, patient, doctor, modifiers, prostheticPenalties, injury, healingSPAOptions, today);
+            attemptHealing(campaign, patient, doctor, modifiers, prostheticPenalties, cyberneticsLevel, medTechLevel,
+                  injury, healingSPAOptions, today, false);
         }
     }
 
@@ -278,23 +326,28 @@ public class AdvancedMedicalAlternateHealing {
      * @param doctor              The person providing medical care for the injury.
      * @param modifiers           A list of target roll modifiers that influence the healing outcome.
      * @param prostheticPenalties A set of body locations where prosthetic-related penalties may apply.
-     * @param injury              The injury being treated, which includes severity, location, and status.
+     * @param cyberneticsLevel    The healer's Tech/Cybernetics skill level, which reduces the prosthetic penalty.
+     * @param medTechLevel        The healer's MedTech skill level, which reduces the injury penalty.
+     * @param injury             The injury being treated, which includes severity, location, and status.
      * @param healingSPAOptions   Various special options and attributes influencing the healing process, such as
      *                            holistic care or medical proficiency features.
      * @param today               The current date in the campaign, used for determining the healing progress for
      *                            unassisted healing and for reporting healing outcomes.
+     * @param isUnderAcademyCare  {@code true} if the patient is being treated by their academy's medical staff rather
+     *                            than {@code doctor}.
      *
      * @author Illiani
      * @since 0.51.01
      */
     private static void attemptHealing(Campaign campaign, Person patient, Person doctor,
-          List<TargetRollModifier> modifiers, Set<BodyLocation> prostheticPenalties, Injury injury,
-          HealingSPAOptions healingSPAOptions, LocalDate today) {
+          List<TargetRollModifier> modifiers, Set<BodyLocation> prostheticPenalties, int cyberneticsLevel,
+          int medTechLevel, Injury injury, HealingSPAOptions healingSPAOptions, LocalDate today,
+          boolean isUnderAcademyCare) {
         addPathologicInsightModifier(modifiers, injury, healingSPAOptions.hasPathologicInsight());
 
         // If we're performing unassisted healing, recovery time is substantially decreased sevenfold, as per ATOW
         // pg193 (6th printing). We represent this by only decreasing healing time on Mondays.
-        boolean isUnassistedHealing = Objects.equals(doctor, patient);
+        boolean isUnassistedHealing = !isUnderAcademyCare && Objects.equals(doctor, patient);
         if (isUnassistedHealing) {
             if (today.getDayOfWeek() != DayOfWeek.MONDAY) {
                 return;
@@ -303,13 +356,13 @@ public class AdvancedMedicalAlternateHealing {
 
         if (!injury.isPermanent()) {
             // This needs to be refetched each cycle as the number of concurrent injuries might have changed
-            int injuryPenalty = max(0, patient.getTotalInjurySeverity() - patient.getAdjustedToughness());
+            int injuryPenalty = getConcurrentInjuryPenalty(patient, injury, medTechLevel);
 
             int healingDelta = healingSPAOptions.hasHolisticCareSPA() && randomInt(20) == 0 ? -2 : -1;
             injury.changeTime(healingDelta);
 
             int miscPenalty = getMiscPenalty(injuryPenalty, prostheticPenalties, injury.getLocation(),
-                  healingSPAOptions.hasTraumaSurgeon(), healingSPAOptions.hasProthesisTechnician());
+                  cyberneticsLevel, healingSPAOptions.hasTraumaSurgeon(), healingSPAOptions.hasProthesisTechnician());
             miscPenalty += healingSPAOptions.hasHypochondriac() ? 1 : 0;
 
             boolean isUseKinderHealing = campaign.getCampaignOptions()
@@ -321,23 +374,47 @@ public class AdvancedMedicalAlternateHealing {
             // genuinely permanent under the active campaign options).
             boolean willResolveThisCycle = injury.getTime() <= 0;
 
+            // A delayed recovery was already decided by an earlier final check, so once the extra time runs out the
+            // injury heals without another one.
+            if (willResolveThisCycle && injury.getExtended()) {
+                HealingMarginOfSuccessEffects outcome = processHealingEffects(campaign, patient, injury,
+                      HealingMarginOfSuccessEffects.RECOVERY);
+                if (isUnderAcademyCare) {
+                    processAcademyCareLogUpdates(today, patient, injury, outcome);
+                } else {
+                    processTaskAwardsAndPersonnelLogUpdates(today, patient, doctor, injury, outcome);
+                }
+                return;
+            }
+
             boolean useEdge = campaign.getCampaignOptions().get(CampaignOption.USE_EDGE);
             useEdge = useEdge && healingSPAOptions.hasMedicalEdge() && willResolveThisCycle;
-            int marginOfSuccess = getMarginOfSuccessForHealing(doctor,
-                  patient,
-                  campaign,
-                  modifiers,
-                  miscPenalty,
-                  useEdge,
-                  isUnassistedHealing,
-                  isUseKinderHealing);
+            int marginOfSuccess = isUnderAcademyCare
+                                        ? getMarginOfSuccessForAcademyCare(patient,
+                                              campaign,
+                                              modifiers,
+                                              miscPenalty,
+                                              willResolveThisCycle)
+                                        : getMarginOfSuccessForHealing(doctor,
+                                              patient,
+                                              campaign,
+                                              modifiers,
+                                              miscPenalty,
+                                              useEdge,
+                                              isUnassistedHealing,
+                                              isUseKinderHealing,
+                                              willResolveThisCycle);
 
             if (willResolveThisCycle) {
                 HealingMarginOfSuccessEffects outcome = processHealingEffects(campaign,
                       patient,
                       injury,
                       marginOfSuccess);
-                processTaskAwardsAndPersonnelLogUpdates(today, patient, doctor, injury, outcome);
+                if (isUnderAcademyCare) {
+                    processAcademyCareLogUpdates(today, patient, injury, outcome);
+                } else {
+                    processTaskAwardsAndPersonnelLogUpdates(today, patient, doctor, injury, outcome);
+                }
             } else if (marginOfSuccess < 0) { // The injury took longer to heal
                 injury.changeTime(1); // Undo the prior reduction
             }
@@ -345,15 +422,64 @@ public class AdvancedMedicalAlternateHealing {
     }
 
     /**
+     * Works out the healing penalty caused by the patient's other injuries.
+     *
+     * <p>Every injury the patient carries, except the one being treated, adds its hits to the penalty, and the
+     * patient's adjusted Toughness and each level the healer has in MedTech offset that total. The injury being
+     * treated is left out, so a patient with a single injury takes no penalty.</p>
+     *
+     * @param patient      the person being treated
+     * @param injury       the injury being treated
+     * @param medTechLevel the healer's MedTech skill level; a negative level gives no reduction
+     *
+     * @return the penalty to the healing roll, never negative
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static int getConcurrentInjuryPenalty(Person patient, Injury injury, int medTechLevel) {
+        int otherInjurySeverity = patient.getTotalInjurySeverity() - injury.getHits();
+        return max(0, otherInjurySeverity - patient.getAdjustedToughness() - max(0, medTechLevel));
+    }
+
+    /**
+     * Builds the daily report line for a healing roll, noting what the roll means for the injury.
+     *
+     * <p>Only the roll made on the day an injury's recovery time runs out decides how it heals. On every other day a
+     * failed roll only delays recovery by a day, so the report says so to stop those rolls looking like setbacks.</p>
+     *
+     * @param actionCheckResult the result of the healing roll
+     * @param isResolvingCheck  {@code true} if this roll decides how the injury heals
+     *
+     * @return the report line, with a note on what the roll means
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    static String getHealingReport(ActionCheckResult actionCheckResult, boolean isResolvingCheck) {
+        String noteKey;
+        if (isResolvingCheck) {
+            noteKey = "AdvancedMedicalAlternateHealing.check.final";
+        } else if (actionCheckResult.isSuccess()) {
+            noteKey = "AdvancedMedicalAlternateHealing.check.progress";
+        } else {
+            noteKey = "AdvancedMedicalAlternateHealing.check.delayed";
+        }
+
+        return actionCheckResult.getReport() + ' ' + getTextAt(RESOURCE_BUNDLE, noteKey);
+    }
+
+    /**
      * Performs the healing roll for a doctor and returns its margin of success.
      *
-     * @param doctor      the person performing the surgery check
-     * @param patient     the person being healed
-     * @param campaign    the {@link Campaign} context
-     * @param modifiers   the list of modifiers applied to the surgery roll
-     * @param miscPenalty the combined penalty for this healing attempt
-     * @param useEdge     {@code true} if medical Edge may be used to reroll a potentially permanent injury;
-     *                    {@code false} otherwise
+     * @param doctor           the person performing the surgery check
+     * @param patient          the person being healed
+     * @param campaign         the {@link Campaign} context
+     * @param modifiers        the list of modifiers applied to the surgery roll
+     * @param miscPenalty      the combined penalty for this healing attempt
+     * @param useEdge          {@code true} if medical Edge may be used to reroll a potentially permanent injury;
+     *                         {@code false} otherwise
+     * @param isResolvingCheck {@code true} if this roll decides how the injury heals
      *
      * @return the final margin of success after any Edge reroll
      *
@@ -362,7 +488,7 @@ public class AdvancedMedicalAlternateHealing {
      */
     private static int getMarginOfSuccessForHealing(Person doctor, Person patient, Campaign campaign,
           List<TargetRollModifier> modifiers, int miscPenalty, boolean useEdge, boolean isUnassistedHealing,
-          boolean isUseKinderHealing) {
+          boolean isUseKinderHealing, boolean isResolvingCheck) {
         ActionCheckResult actionCheckResult = getActionCheckResult(doctor,
               patient,
               campaign,
@@ -370,14 +496,15 @@ public class AdvancedMedicalAlternateHealing {
               miscPenalty,
               useEdge,
               isUnassistedHealing,
-              isUseKinderHealing);
+              isUseKinderHealing,
+              isResolvingCheck);
 
         return actionCheckResult.getMarginOfSuccess();
     }
 
     private static ActionCheckResult getActionCheckResult(Person doctor, Person patient, Campaign campaign,
           List<TargetRollModifier> modifiers, int miscPenalty, boolean useEdge, boolean isUnassistedHealing,
-          boolean isUseKinderHealing) {
+          boolean isUseKinderHealing, boolean isResolvingCheck) {
         ActionCheckResult actionCheckResult;
         if (isUnassistedHealing) {
             actionCheckResult = performBodyAttributeCheck(doctor, modifiers, miscPenalty, useEdge, isUseKinderHealing);
@@ -391,9 +518,44 @@ public class AdvancedMedicalAlternateHealing {
                   isUseKinderHealing);
         }
 
-        campaign.addReport(DailyReportType.SKILL_CHECKS, actionCheckResult.getReport());
+        campaign.addReport(DailyReportType.SKILL_CHECKS, getHealingReport(actionCheckResult, isResolvingCheck));
 
         return actionCheckResult;
+    }
+
+    /**
+     * Performs the healing roll for a patient under academy care and returns its margin of success.
+     *
+     * <p>The roll is a {@code Surgery} check against {@link MedicalController#ACADEMY_MEDICAL_CARE_TARGET_NUMBER},
+     * modified by the provided target roll modifiers and miscellaneous penalties. The academy's staff have no Edge to
+     * spend.</p>
+     *
+     * @param patient     the student being healed
+     * @param campaign    the {@link Campaign} context
+     * @param modifiers   the list of modifiers applied to the surgery roll
+     * @param miscPenalty      the combined penalty for this healing attempt
+     * @param isResolvingCheck {@code true} if this roll decides how the injury heals
+     *
+     * @return the margin of success of the healing roll
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static int getMarginOfSuccessForAcademyCare(Person patient, Campaign campaign,
+          List<TargetRollModifier> modifiers, int miscPenalty, boolean isResolvingCheck) {
+        TargetRoll targetNumber = new TargetRoll(ACADEMY_MEDICAL_CARE_TARGET_NUMBER, getTextAt(RESOURCE_BUNDLE,
+              "AdvancedMedicalAlternateHealing.academyHealing.staff"));
+        // The academy's staff make the roll, so the patient's own aptitude must not affect it
+        SkillCheck skillCheck = new SkillCheck(patient, SkillType.getType(S_SURGERY), targetNumber)
+                                      .withRollType(RollType.NORMAL)
+                                      .withMiscModifier(miscPenalty)
+                                      .withExternalModifiers(modifiers);
+        ActionCheckResult actionCheckResult = skillCheck.resolve(false, getTextAt(RESOURCE_BUNDLE,
+              "AdvancedMedicalAlternateHealing.academyHealing.normal"));
+
+        campaign.addReport(DailyReportType.SKILL_CHECKS, getHealingReport(actionCheckResult, isResolvingCheck));
+
+        return actionCheckResult.getMarginOfSuccess();
     }
 
     /**
@@ -495,6 +657,32 @@ public class AdvancedMedicalAlternateHealing {
             }
         }
 
+        logPermanentInjuryAndComplications(today, patient, injury, marginOfSuccess);
+    }
+
+    /**
+     * Logs healing outcomes for a patient treated by their academy's medical staff. No task counters are changed, as
+     * nobody in the campaign performed the treatment.
+     *
+     * @param today           the current in-game date
+     * @param patient         the student receiving treatment
+     * @param injury          the injury being resolved
+     * @param marginOfSuccess the final margin of success for the healing attempt
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private static void processAcademyCareLogUpdates(LocalDate today, Person patient, Injury injury,
+          HealingMarginOfSuccessEffects marginOfSuccess) {
+        if (marginOfSuccess.isHealed()) {
+            MedicalLogger.injuryHealed(patient, today, injury);
+        }
+
+        logPermanentInjuryAndComplications(today, patient, injury, marginOfSuccess);
+    }
+
+    private static void logPermanentInjuryAndComplications(LocalDate today, Person patient, Injury injury,
+          HealingMarginOfSuccessEffects marginOfSuccess) {
         if (marginOfSuccess.isPermanent()) {
             MedicalLogger.permanentInjuryAltAdvancedMedical(patient, today, injury.getName());
         }
@@ -527,7 +715,26 @@ public class AdvancedMedicalAlternateHealing {
         boolean isUseKinderHealing = campaign.getCampaignOptions()
                                            .get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL_FEWER_PERMANENT_INJURIES);
         HealingMarginOfSuccessEffects healingEffect = getEffectFromHealingAttempt(marginOfSuccess, isUseKinderHealing);
+        return processHealingEffects(campaign, patient, injury, healingEffect);
+    }
 
+    /**
+     * Applies the concrete effects of a healing outcome to the patient and injury.
+     *
+     * <p>A delayed outcome marks the injury as extended, so it heals without another final check once the added
+     * recovery time runs out.</p>
+     *
+     * @param campaign      the {@link Campaign} context
+     * @param patient       the person undergoing healing
+     * @param injury        the injury being updated
+     * @param healingEffect the healing outcome to apply
+     *
+     * @return {@code healingEffect}
+     *
+     * @since 0.51.01
+     */
+    private static HealingMarginOfSuccessEffects processHealingEffects(Campaign campaign, Person patient,
+          Injury injury, HealingMarginOfSuccessEffects healingEffect) {
         // Some healing effects are mutually exclusive. These conditionals are constructed so we bypass illogical
         // values.
         LocalDate today = campaign.getLocalDate();
@@ -549,6 +756,7 @@ public class AdvancedMedicalAlternateHealing {
         } else {
             if (healingEffect.isDelayed()) {
                 injury.changeTime(healingEffect.getHealingDelay(injury.getOriginalTime()));
+                injury.setExtended(true);
             } else if (healingEffect.isPermanent()) {
                 injury.setPermanent(true);
             }

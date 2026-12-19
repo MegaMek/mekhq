@@ -42,6 +42,7 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.Set;
+import java.util.UUID;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -58,6 +59,9 @@ import org.xml.sax.InputSource;
 class AtBDynamicScenarioOffBoardForceIdsTest {
     private static final Version VERSION = new Version();
     private static final String OFF_BOARD_TAG = "offBoardForceIDs";
+    private static final String OFF_BOARD_UNIT_TAG = "offBoardUnitIDs";
+    private static final UUID FIRST_UNIT_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    private static final UUID SECOND_UNIT_ID = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
     @Test
     void offBoardForceIdsSurviveAnXmlRoundTrip() throws Exception {
@@ -112,6 +116,63 @@ class AtBDynamicScenarioOffBoardForceIdsTest {
         scenario.removeFormation(3);
 
         assertFalse(scenario.isForceDeployingOffBoard(3));
+    }
+
+    @Test
+    void offBoardUnitIdsSurviveAnXmlRoundTrip() throws Exception {
+        AtBDynamicScenario scenario = scenarioWithTemplate();
+        scenario.setUnitDeployingOffBoard(FIRST_UNIT_ID, true);
+        scenario.setUnitDeployingOffBoard(SECOND_UNIT_ID, true);
+
+        AtBDynamicScenario loaded = load(writeToXml(scenario));
+
+        assertEquals(Set.of(FIRST_UNIT_ID, SECOND_UNIT_ID), loaded.getOffBoardUnitIDs());
+        assertTrue(loaded.isUnitDeployingOffBoard(FIRST_UNIT_ID));
+        assertFalse(loaded.isUnitDeployingOffBoard(UUID.randomUUID()));
+    }
+
+    @Test
+    void unmarkedUnitIsNotSaved() throws Exception {
+        AtBDynamicScenario scenario = scenarioWithTemplate();
+        scenario.setUnitDeployingOffBoard(FIRST_UNIT_ID, true);
+        scenario.setUnitDeployingOffBoard(SECOND_UNIT_ID, true);
+        scenario.setUnitDeployingOffBoard(FIRST_UNIT_ID, false);
+
+        AtBDynamicScenario loaded = load(writeToXml(scenario));
+
+        assertEquals(Set.of(SECOND_UNIT_ID), loaded.getOffBoardUnitIDs());
+    }
+
+    @Test
+    void noOffBoardUnitsWritesNoTagAndLoadsEmpty() throws Exception {
+        String xml = writeToXml(scenarioWithTemplate());
+
+        assertFalse(xml.contains(OFF_BOARD_UNIT_TAG), "an empty off-board unit set should not be written at all");
+        assertTrue(load(xml).getOffBoardUnitIDs().isEmpty());
+    }
+
+    @Test
+    void unreadableUnitIdIsSkippedWithoutAbortingTheLoad() throws Exception {
+        String xml = "<scenario id=\"1\" type=\"" + AtBDynamicScenario.class.getName() + "\">"
+                           + "<" + OFF_BOARD_UNIT_TAG + ">" + FIRST_UNIT_ID + ", not-a-uuid ," + SECOND_UNIT_ID + ",</"
+                           + OFF_BOARD_UNIT_TAG + ">"
+                           + "</scenario>";
+
+        AtBDynamicScenario loaded = load(xml);
+
+        assertEquals(Set.of(FIRST_UNIT_ID, SECOND_UNIT_ID), loaded.getOffBoardUnitIDs());
+    }
+
+    @Test
+    void clearingTheDeploymentClearsEveryOffBoardFlag() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setForceDeployingOffBoard(3, true);
+        scenario.setUnitDeployingOffBoard(FIRST_UNIT_ID, true);
+
+        scenario.clearAllFormationsAndPersonnel(mock(Campaign.class));
+
+        assertTrue(scenario.getOffBoardForceIDs().isEmpty());
+        assertTrue(scenario.getOffBoardUnitIDs().isEmpty());
     }
 
     /** The off-board tag is only written for a current scenario that still carries its template. */

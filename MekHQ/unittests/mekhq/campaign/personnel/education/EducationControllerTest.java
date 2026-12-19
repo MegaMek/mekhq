@@ -33,6 +33,7 @@
 package mekhq.campaign.personnel.education;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -51,13 +52,16 @@ import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import mekhq.campaign.Campaign;
 import mekhq.campaign.CampaignLocationManager;
 import mekhq.campaign.CurrentLocation;
+import mekhq.campaign.FixedLocation;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.base.PlayerBase;
@@ -66,6 +70,7 @@ import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.Detachment;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.location.AcademyCampusLocation;
+import mekhq.campaign.location.LocationNode;
 import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.FamilialRelationshipType;
@@ -77,6 +82,8 @@ import mekhq.campaign.universe.PlanetarySystem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 /**
@@ -781,6 +788,34 @@ class EducationControllerTest {
         }
 
         @Test
+        void homeSchool_keepsInfirmaryDoctor() {
+            Academy academy = buildAcademy(true, false);
+            when(campaign.getPlayerForce().getName()).thenReturn("TestCampaign");
+            UUID doctorId = UUID.randomUUID();
+
+            Person person = buildStudentPerson();
+            person.setDoctorId(doctorId, 3);
+            EducationController.enrollPerson(campaign, person, academy, null, "MERC", 0);
+
+            assertEquals(doctorId, person.getDoctorId());
+            assertEquals(3, person.getDaysToWaitForHealing());
+        }
+
+        @Test
+        void nonHomeSchool_releasesInfirmaryDoctor() {
+            Academy academy = buildAcademy(false, true);
+            PlanetarySystem currentSystem = mock(PlanetarySystem.class);
+            when(currentSystem.getId()).thenReturn("CurrentSystem");
+            when(campaign.getCurrentSystem()).thenReturn(currentSystem);
+
+            Person person = buildStudentPerson();
+            person.setDoctorId(UUID.randomUUID(), 3);
+            EducationController.enrollPerson(campaign, person, academy, null, "MERC", 0);
+
+            assertNull(person.getDoctorId());
+        }
+
+        @Test
         void enrollingFromPlayerBase_remembersOriginBase() {
             Academy academy = buildAcademy(true, false);
             when(campaign.getPlayerForce().getName()).thenReturn("TestCampaign");
@@ -808,6 +843,40 @@ class EducationControllerTest {
             EducationController.enrollPerson(campaign, person, academy, null, "MERC", 0);
 
             assertNull(person.getEduOriginBaseId());
+        }
+
+        private PlayerBase placeAtRealBase(Person person) {
+            PlayerBase base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+            assertTrue(person.setParent(base.getPersonnel()), "student should attach to the base personnel");
+            return base;
+        }
+
+        @Test
+        void homeSchool_atRegisteredBase_studiesAtThatBase() {
+            Academy academy = buildAcademy(true, false);
+            when(campaign.getPlayerForce().getName()).thenReturn("TestCampaign");
+            Person person = buildStudentPerson();
+            PlayerBase base = placeAtRealBase(person);
+            when(campaign.getCampaignLocationManager().getPlayerBases()).thenReturn(Set.of(base));
+
+            EducationController.enrollPerson(campaign, person, academy, null, "MERC", 0);
+
+            verify(campaign.getCampaignLocationManager()).getOrCreateCampusUnderLocation(ACADEMY_SET, ACADEMY_NAME,
+                  base);
+        }
+
+        @Test
+        void homeSchool_atUnregisteredBase_studiesWithMainForce() {
+            Academy academy = buildAcademy(true, false);
+            when(campaign.getPlayerForce().getName()).thenReturn("TestCampaign");
+            Person person = buildStudentPerson();
+            placeAtRealBase(person);
+            when(campaign.getCampaignLocationManager().getPlayerBases()).thenReturn(Set.of());
+
+            EducationController.enrollPerson(campaign, person, academy, null, "MERC", 0);
+
+            verify(campaign.getCampaignLocationManager()).getOrCreateCampusUnderLocation(ACADEMY_SET, ACADEMY_NAME,
+                  campaign.getPlayerForce().getForceDetachment());
         }
 
         private Person addSpouse(Person person, PersonnelStatus status) {
@@ -870,6 +939,290 @@ class EducationControllerTest {
             assertTrue(person.getEduTagAlongs().isEmpty());
             assertEquals(PersonnelStatus.ACTIVE, spouse.getStatus());
             assertEquals(PersonnelStatus.ACTIVE, child.getStatus());
+        }
+    }
+
+    /**
+     * Mocks the {@link AcademyFactory} singleton so {@link EducationController#getAcademy} finds {@code academy}.
+     */
+    static MockedStatic<AcademyFactory> mockAcademyFactory(Academy academy) {
+        MockedStatic<AcademyFactory> mockedFactory = mockStatic(AcademyFactory.class);
+        AcademyFactory factory = mock(AcademyFactory.class);
+        mockedFactory.when(AcademyFactory::getInstance).thenReturn(factory);
+        when(factory.getAllSetNames()).thenReturn(List.of(ACADEMY_SET));
+        when(factory.getAllAcademiesForSet(ACADEMY_SET)).thenReturn(List.of(academy));
+        return mockedFactory;
+    }
+
+    static PlanetarySystem mockSystem(String systemId, long population) {
+        PlanetarySystem system = mock(PlanetarySystem.class);
+        when(system.getId()).thenReturn(systemId);
+        when(system.getPopulation(any())).thenReturn(population);
+        return system;
+    }
+
+    /**
+     * Regression tests for issue #11164: a local-academy student re-enrolled after dropping out kept their queued trip
+     * home, ended up back with the unit while still studying, and on reload had their campus guessed to be in the
+     * (depopulated) system the campaign was in, so the academy was "destroyed".
+     */
+    @Nested
+    class ReEnrollPerson {
+
+        static final String KAFR_SILIM_ACADEMY_NAME = "Kafr Silim University of Higher Learning";
+
+        Campaign campaign;
+        CampaignLocationManager locationManager;
+        AcademyCampusLocation campus;
+        Person person;
+
+        @BeforeEach
+        void setUp() {
+            campaign = buildMinimalCampaignMock();
+            locationManager = campaign.getCampaignLocationManager();
+
+            PlanetarySystem kafrSilim = mockSystem("Kafr Silim", 325_000_000L);
+            PlanetarySystem sichuan = mockSystem("Sichuan", 0L);
+
+            // The campus must hang off a real location: people can only be parented into a tree rooted at an
+            // AbstractLocation, so a free-floating campus would silently refuse the student.
+            campus = new AcademyCampusLocation(ACADEMY_SET, ACADEMY_NAME);
+            LocationNode.LocationManager.setLocation(campus, new FixedLocation(kafrSilim));
+            when(locationManager.getOrCreateCampusLocation(any(), any(), any(), any())).thenReturn(campus);
+
+            when(campaign.getSystems()).thenReturn(new ArrayList<>(List.of(kafrSilim, sichuan)));
+            when(campaign.getSystemById("Kafr Silim")).thenReturn(kafrSilim);
+            when(campaign.getSystemById("Sichuan")).thenReturn(sichuan);
+            when(campaign.getCurrentSystem()).thenReturn(sichuan);
+
+            person = buildStudentPerson();
+            person.setEduAcademySet(ACADEMY_SET);
+            person.setEduAcademyNameInSet(ACADEMY_NAME);
+            person.setEduAcademyName(KAFR_SILIM_ACADEMY_NAME);
+            person.setEduCourseIndex(0);
+            person.setEduEducationStage(EducationStage.JOURNEY_FROM_CAMPUS);
+        }
+
+        @Test
+        void localStudentStillAtCampus_cancelsQueuedTripHomeAndRestartsEducation() {
+            Academy academy = buildAcademy(false, true);
+            person.setParent(campus.getPersonnel());
+
+            EducationController.reEnrollPerson(campaign, person, academy);
+
+            verify(locationManager).cancelPendingTravel(person);
+            verify(locationManager, never()).queueTravel(any(), any());
+            assertEquals(EducationStage.EDUCATION, person.getEduEducationStage());
+            assertSame(campus.getPersonnel(), person.getParentLocation());
+        }
+
+        @Test
+        void localStudentAwayFromCampus_isSentBackToCampusInAcademySystem() {
+            Academy academy = buildAcademy(false, true);
+
+            try (MockedStatic<AcademyFactory> ignored = mockAcademyFactory(academy)) {
+                EducationController.reEnrollPerson(campaign, person, academy);
+            }
+
+            assertEquals(EducationStage.JOURNEY_TO_CAMPUS, person.getEduEducationStage());
+            verify(locationManager).getOrCreateCampusLocation(campaign, ACADEMY_SET, ACADEMY_NAME, "Kafr Silim");
+            verify(locationManager).queueTravel(List.of(person), campus);
+        }
+
+        @Test
+        void remoteStudent_cancelsQueuedTripHome() {
+            Academy academy = buildAcademy(false, false);
+            person.setParent(campus.getPersonnel());
+
+            EducationController.reEnrollPerson(campaign, person, academy);
+
+            verify(locationManager).cancelPendingTravel(person);
+            assertEquals(EducationStage.JOURNEY_TO_CAMPUS, person.getEduEducationStage());
+        }
+
+        @Test
+        void resolveAcademySystemId_localAcademyUsesSystemInNameOverCampaignLocation() {
+            Academy academy = buildAcademy(false, true);
+
+            String resolvedSystemId;
+            try (MockedStatic<AcademyFactory> ignored = mockAcademyFactory(academy)) {
+                resolvedSystemId = EducationController.resolveAcademySystemId(campaign, person);
+            }
+
+            assertEquals("Kafr Silim", resolvedSystemId);
+        }
+
+        @Test
+        void resolveAcademySystemId_localAcademyWithUnrecognizedNameFallsBackToCampaignLocation() {
+            Academy academy = buildAcademy(false, true);
+            person.setEduAcademyName("Nowhere University of Higher Learning");
+
+            String resolvedSystemId;
+            try (MockedStatic<AcademyFactory> ignored = mockAcademyFactory(academy)) {
+                resolvedSystemId = EducationController.resolveAcademySystemId(campaign, person);
+            }
+
+            assertEquals("Sichuan", resolvedSystemId);
+        }
+
+        @Test
+        void isLocalCampusSystemPopulated_checksAcademySystemNotCampaignLocation() {
+            assertTrue(EducationController.isLocalCampusSystemPopulated(campaign, person));
+        }
+
+        @Test
+        void isLocalCampusSystemPopulated_falseWhenAcademySystemDepopulated() {
+            person.setEduAcademyName("Sichuan University of Higher Learning");
+
+            assertFalse(EducationController.isLocalCampusSystemPopulated(campaign, person));
+        }
+    }
+
+    /** Tests for {@link EducationController#findSystemIdInLocalAcademyName}. */
+    @Nested
+    class FindSystemIdInLocalAcademyName {
+
+        Campaign campaign;
+
+        @BeforeEach
+        void setUp() {
+            campaign = buildMinimalCampaignMock();
+            // Build the systems before stubbing getSystems(): mocking them inside thenReturn(...) nests a stubbing
+            ArrayList<PlanetarySystem> systems = new ArrayList<>(List.of(mockSystem("Kafr", 1L),
+                  mockSystem("Kafr Silim", 1L),
+                  mockSystem("Sian", 1L)));
+            when(campaign.getSystems()).thenReturn(systems);
+        }
+
+        @Test
+        void systemAtStartOfName_isFound() {
+            assertEquals("Sian",
+                  EducationController.findSystemIdInLocalAcademyName(campaign, "Sian College of Science"));
+        }
+
+        @Test
+        void systemAtEndOfName_isFound() {
+            assertEquals("Sian",
+                  EducationController.findSystemIdInLocalAcademyName(campaign, "Combat Academy of Sian"));
+        }
+
+        @Test
+        void longestMatchingSystem_wins() {
+            assertEquals("Kafr Silim",
+                  EducationController.findSystemIdInLocalAcademyName(campaign,
+                        "Kafr Silim University of Higher Learning"));
+        }
+
+        @Test
+        void systemInMiddleOfName_isIgnored() {
+            assertNull(EducationController.findSystemIdInLocalAcademyName(campaign,
+                  "War Sian Academy of Advanced Studies"));
+        }
+
+        @Test
+        void partialWordMatch_isIgnored() {
+            assertNull(EducationController.findSystemIdInLocalAcademyName(campaign, "Siany College of Science"));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+          // isUseRandomTalent, talentScore, expected pass rate
+          "false, 0, 60",
+          "false, 12, 60",
+          "false, -12, 60",
+          "true, 0, 60",
+          "true, 12, 72",
+          "true, -12, 48"
+    })
+    void testGetInitialEducationPassRate_averageTalentKeepsBaseRate(boolean isUseRandomTalent, int talentScore,
+          int expected) {
+        assertEquals(expected, EducationController.getInitialEducationPassRate(isUseRandomTalent, talentScore));
+    }
+
+    @Nested
+    class GraduationRewards {
+        @ParameterizedTest
+        @CsvSource({ "3, 0, 0", "3, 1, 3", "3, 4, 12", "5, 2, 10", "3, -1, 0" })
+        void curriculumXpIsTheBaseRateForEachLevel(int curriculumXpRate, int educationLevel, int expectedXp) {
+            assertEquals(expectedXp, EducationController.getCurriculumXp(curriculumXpRate, educationLevel));
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "7, 300, 3", "7, 600, 5", "7, 900, 8", "7, 1200, 10", "5, 300, 4", "9, 300, 2", "7, 10, 1",
+                     "11, 150, 1" })
+        void facultyXpCountsPartBlocksOfDays(int facultySkill, int daysAttended, int expectedXp) {
+            // Courses shorter than 600 days, or not a whole multiple of it, still reflect the faculty's skill
+            assertEquals(expectedXp, EducationController.getFacultyXp(facultySkill, daysAttended));
+        }
+
+        @ParameterizedTest
+        @CsvSource({ "50, 10, false, 0, 50", "50, 10, false, 12, 62", "95, 99, false, 0, 95", "50, 10, true, 0, 10",
+                     "95, 99, true, 0, 89", "85, 88, true, 12, 89", "85, 88, true, -12, 73" })
+        void graduationRoll(int firstRoll, int secondRoll, boolean isHomeSchool, int reasoningModifier,
+              int expectedRoll) {
+            // In-unit education keeps the lower roll and can never reach honors, even for a bright student
+            assertEquals(expectedRoll,
+                  EducationController.getAdultGraduationRoll(firstRoll, secondRoll, isHomeSchool, reasoningModifier));
+        }
+    }
+
+    /** Tests for {@link EducationController#joinRelative}: where a new spouse or child of a student ends up. */
+    @Nested
+    class JoinRelative {
+        Campaign campaign;
+        PlayerBase base;
+        AcademyCampusLocation campus;
+        Person student;
+        Person newcomer;
+
+        @BeforeEach
+        void setUp() {
+            campaign = buildMinimalCampaignMock();
+            base = new PlayerBase(new FixedLocation(mock(PlanetarySystem.class)));
+            campus = new AcademyCampusLocation(ACADEMY_SET, ACADEMY_NAME);
+
+            student = buildStudentPerson();
+            student.setStatus(PersonnelStatus.STUDENT);
+            student.setEduAcademySet(ACADEMY_SET);
+            student.setEduAcademyNameInSet(ACADEMY_NAME);
+
+            newcomer = new Person("New", "Comer", null, "MERC");
+            newcomer.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+        }
+
+        private void joinStudentAt(Academy academy) {
+            try (MockedStatic<AcademyFactory> mockFactory = mockStatic(AcademyFactory.class)) {
+                AcademyFactory factory = mock(AcademyFactory.class);
+                mockFactory.when(AcademyFactory::getInstance).thenReturn(factory);
+                when(factory.getAllSetNames()).thenReturn(List.of(ACADEMY_SET));
+                when(factory.getAllAcademiesForSet(ACADEMY_SET)).thenReturn(List.of(academy));
+
+                EducationController.joinRelative(campaign, campaign.getLocalDate(), newcomer, student);
+            }
+        }
+
+        @Test
+        void homeSchooledStudentAtABase_newcomerJoinsThemAtTheBase() {
+            assertTrue(campus.setParent(base), "the home school should hang under the base");
+            assertTrue(student.setParent(campus.getPersonnel()), "the student should attend the home school");
+
+            joinStudentAt(buildAcademy(true, false));
+
+            assertSame(base, LocationUtils.findEffectivePlace(newcomer));
+            assertTrue(student.getEduTagAlongs().contains(newcomer.getId()));
+        }
+
+        @Test
+        void studentAwayAtAnAcademy_newcomerTagsAlongWithoutMoving() {
+            assertTrue(campus.setParent(new FixedLocation(mock(PlanetarySystem.class))),
+                  "the campus should stand on its own world");
+            assertTrue(student.setParent(campus.getPersonnel()), "the student should attend the academy");
+
+            joinStudentAt(buildAcademy(false, false));
+
+            assertTrue(student.getEduTagAlongs().contains(newcomer.getId()));
+            assertNull(LocationUtils.findEffectivePlace(newcomer), "the newcomer waits for the student to come home");
         }
     }
 }

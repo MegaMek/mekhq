@@ -70,6 +70,15 @@ class ContractProfitEstimateTest {
               DELTA);
     }
 
+    /** When the employer pays for the trip back, the trip back is costed, so it is time away too. */
+    @Test
+    void engagementAddsAPaidTripBack() {
+        ContractProfitEstimate estimate = estimate(SIXTEEN_MONTHS_OF_TRANSIT, SIXTEEN_MONTHS_OF_TRANSIT, 4, 0);
+
+        assertEquals(36.0, estimate.getEngagementMonths(), DELTA);
+        assertEquals(2 * SIXTEEN_MONTHS_OF_TRANSIT, estimate.getCostedTransitDays());
+    }
+
     @Test
     void engagementOfTransitOnlyIsTheTransit() {
         assertEquals(16.0, estimate(SIXTEEN_MONTHS_OF_TRANSIT, 0, 0).getEngagementMonths(), DELTA);
@@ -124,20 +133,25 @@ class ContractProfitEstimateTest {
 
     @Test
     void netWithCombatPayAddsThePotentialCombatPay() {
-        ContractProfitEstimate estimate = new ContractProfitEstimate(0, 6, Money.zero(), Money.zero(),
-              Money.of(600_000), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), null, Money.of(150_000));
+        ContractProfitEstimate estimate = new ContractProfitEstimate(0, 0, 6, Money.zero(), Money.zero(),
+              Money.of(600_000), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), Money.zero(), null, Money.of(150_000));
 
         assertEquals(750_000, estimate.getNetWithCombatPay().getAmount().doubleValue(), MONEY_DELTA);
     }
 
     /** An estimate with the given term, transit and net; the cost breakdown is irrelevant to the per-month figures. */
     private static ContractProfitEstimate estimate(int transitDays, int contractMonths, double estimatedNet) {
+        return estimate(transitDays, 0, contractMonths, estimatedNet);
+    }
+
+    private static ContractProfitEstimate estimate(int transitDays, int returnTransitDays, int contractMonths,
+          double estimatedNet) {
         return new ContractProfitEstimate(transitDays,
+              returnTransitDays,
               contractMonths,
               Money.zero(),
               Money.zero(),
               Money.of(estimatedNet),
-              Money.zero(),
               Money.zero(),
               Money.zero(),
               Money.zero(),

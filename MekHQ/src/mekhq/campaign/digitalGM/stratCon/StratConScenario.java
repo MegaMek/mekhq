@@ -176,7 +176,7 @@ public class StratConScenario implements IStratConDisplayable {
             unit.setScenarioId(getBackingScenarioID());
 
             if (useLeadership) {
-                int baseBattleValue = unit.getEntity().calculateBattleValue(true, true);
+                int baseBattleValue = unit.getEntity().calculateBattleValue(true, true, true);
                 leadershipPointsUsed += baseBattleValue;
             }
 
@@ -768,7 +768,7 @@ public class StratConScenario implements IStratConDisplayable {
                 }
             }
 
-            for (Unit unit : campaign.getUnits()) {
+            for (Unit unit : campaign.getAllUnits()) {
                 if (unit.getScenarioId() == backingScenarioId) {
                     backingScenario.removeUnit(unit.getId());
                     unit.undeploy();

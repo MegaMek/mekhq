@@ -89,6 +89,20 @@ class CombatTeamContractAssignmentTest {
     }
 
     @Test
+    void teamOnContractCompletedEarlyMovesToActiveContract() {
+        // A contract completed before its scheduled end date is still within its dates, but it is no longer one of
+        // the campaign's active contracts
+        AbstractContract completedEarlyContract = contract(true);
+        AbstractContract activeContract = contract(true);
+        activeContracts.add(activeContract);
+        CombatTeam combatTeam = teamOn(completedEarlyContract);
+
+        CombatTeam.assignInactiveTeamsToActiveContract(campaign);
+
+        assertEquals(activeContract.getId(), combatTeam.getMissionId());
+    }
+
+    @Test
     void teamWithoutContractMovesToFirstActiveContract() {
         AbstractContract activeContract = contract(true);
         activeContracts.add(activeContract);

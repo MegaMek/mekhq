@@ -44,10 +44,12 @@ import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
 import megamek.common.equipment.Mounted;
 import megamek.common.equipment.WeaponType;
+import megamek.common.units.Entity;
 import megamek.common.weapons.infantry.InfantryWeapon;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.io.RemovedEquipmentNames;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.missing.MissingPart;
 import mekhq.campaign.unit.Unit;
@@ -141,6 +143,7 @@ public class MissingEquipmentPart extends MissingPart {
         if (typeName == null) {
             typeName = type.getName();
         } else {
+            typeName = RemovedEquipmentNames.replaceRemovedTypeName(typeName);
             type = EquipmentType.get(typeName);
         }
 
@@ -152,6 +155,25 @@ public class MissingEquipmentPart extends MissingPart {
     @Override
     public double getTonnage() {
         return equipTonnage;
+    }
+
+    /**
+     * Sets the weight of the equipment this part is missing. For equipment whose weight matters, this is the weight the
+     * replacement has to have.
+     *
+     * @param weight the weight in tons
+     */
+    public void setEquipTonnage(double weight) {
+        equipTonnage = weight;
+    }
+
+    /**
+     * @return {@code true} if only a part of this part's weight can replace it
+     *
+     * @see EquipmentPart#isWeightMatters(EquipmentType)
+     */
+    public boolean isWeightMatters() {
+        return EquipmentPart.isWeightMatters(type);
     }
 
     @Override
@@ -298,28 +320,40 @@ public class MissingEquipmentPart extends MissingPart {
 
         // The part is only fixable if the location is not destroyed.
         // be sure to check location and second location
-        final Mounted<?> m = getMounted();
-        if ((unit != null) && (m != null)) {
-            int loc = m.getLocation();
-            if (loc == LOC_NONE) {
+        final Mounted<?> mounted = getMounted();
+        if ((unit != null) && (mounted != null)) {
+            final Entity entity = unit.getEntity();
+            if (entity == null) {
+                return null;
+            }
+
+            int location = mounted.getLocation();
+            if (location == LOC_NONE) {
                 return "location doesn't exist";
             }
 
-            if (unit.isLocationBreached(loc)) {
-                return unit.getEntity().getLocationName(loc) + " is breached.";
+            if (unit.isLocationBreached(location)) {
+                return entity.getLocationName(location) + " is breached.";
             }
 
-            if (unit.isLocationDestroyed(loc)) {
-                return unit.getEntity().getLocationName(loc) + " is destroyed.";
+            if (unit.isLocationDestroyed(location)) {
+                return entity.getLocationName(location) + " is destroyed.";
             }
 
-            if (m.isSplit()) {
-                loc = m.getSecondLocation();
-                if (unit.isLocationBreached(loc)) {
-                    return unit.getEntity().getLocationName(loc) + " is breached.";
+            if (unit.isLocationBlownOff(location)) {
+                return entity.getLocationName(location) + " is blown off.";
+            }
+
+            if (mounted.isSplit()) {
+                location = mounted.getSecondLocation();
+                if (unit.isLocationBreached(location)) {
+                    return entity.getLocationName(location) + " is breached.";
                 }
-                if (unit.isLocationDestroyed(loc)) {
-                    return unit.getEntity().getLocationName(loc) + " is destroyed.";
+                if (unit.isLocationDestroyed(location)) {
+                    return entity.getLocationName(location) + " is destroyed.";
+                }
+                if (unit.isLocationBlownOff(location)) {
+                    return entity.getLocationName(location) + " is blown off.";
                 }
             }
         }

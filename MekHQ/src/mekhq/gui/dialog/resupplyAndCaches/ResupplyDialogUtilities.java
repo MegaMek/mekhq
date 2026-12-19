@@ -68,8 +68,8 @@ public class ResupplyDialogUtilities {
     /**
      * Generates a detailed report of the parts available in the convoy contents of the given resupply mission.
      *
-     * <p>The report lists parts with their names, qualities, and additional properties such as technology type
-     * (Clan or Mixed), potential extinction status, tonnage, and ammunition shot counts.</p>
+     * <p>The report lists parts with their names, qualities, and additional properties such as tech base (IS, Clan,
+     * or IS/Clan), potential extinction status, tonnage, and ammunition shot counts.</p>
      *
      * @param resupply the {@link Resupply} instance defining the convoy's context.
      *
@@ -89,8 +89,7 @@ public class ResupplyDialogUtilities {
                   String name = part.getName();
                   String quality = part.getQualityName();
 
-                  String append = part.isClan() ? " (Clan)" : "";
-                  append = part.isMixedTech() ? " (Mixed)" : append;
+                  String append = " (" + part.getTechBaseName() + ')';
                   append += " (" + quality + ')';
                   append += part.isExtinct(year, originIsClan, originTechFaction) ?
                                   " (<b>EXTINCT!</b>)" : "";

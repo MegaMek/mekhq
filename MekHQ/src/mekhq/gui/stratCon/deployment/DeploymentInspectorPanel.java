@@ -183,7 +183,7 @@ public class DeploymentInspectorPanel extends JPanel {
         stagedList.setCellRenderer(stagedRenderer);
         stagedList.setBackground(SURFACE_DEEP);
         stagedList.setBorder(null);
-        stagedList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        stagedList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
 
         JScrollPane stagedScroll = new JScrollPane(stagedList);
         stagedScroll.setBorder(BorderFactory.createLineBorder(BORDER, UIUtil.scaleForGUI(1)));
@@ -236,7 +236,7 @@ public class DeploymentInspectorPanel extends JPanel {
         if (unit.getEntity() != null) {
             body.append(getFormattedTextAt(RESOURCE_BUNDLE,
                   "deploymentWizard.inspector.battleValue",
-                  unit.getEntity().calculateBattleValue(true, true))).append("<br/>");
+                  unit.getEntity().calculateBattleValue(true, true, true))).append("<br/>");
         }
         body.append(unitCrewAndRepairHtml(unit));
         renderDossier(body.toString());
@@ -407,8 +407,9 @@ public class DeploymentInspectorPanel extends JPanel {
 
         Entity entity = unit.getEntity();
         if (entity != null && entity.getCrew() != null) {
+                // Chassis familiarity is left out: it is applied in MegaMek, but showing it here confused players
                 details.append(getFormattedTextAt(RESOURCE_BUNDLE, "deploymentWizard.inspector.crew.skills",
-                      entity.getCrew().getGunnery(), entity.getCrew().getPiloting()));
+                      unit.getCrewGunneryWithoutFamiliarity(), unit.getCrewPilotingWithoutFamiliarity()));
 
                 if (campaign.getCampaignOptions().get(CampaignOption.USE_ADVANCED_SCOUTING)) {
                     appendScoutingSkill(unit, details);
@@ -571,6 +572,18 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
+     * Flags which staged loose units (auxiliaries) are deploying off-board, so the staged tray shows an off-board
+     * indicator on those rows.
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setStagedOffBoardUnitIds(Set<UUID> offBoardUnitIds) {
+        stagedRenderer.setOffBoardUnitIds(offBoardUnitIds);
+        stagedList.repaint();
+    }
+
+    /**
      * Flags which staged forces are already committed to the scenario, so the staged tray marks those rows "deployed".
      *
      * @author Illiani
@@ -616,13 +629,23 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
-     * Sets the stage button's label to "Stage" or "Unstage" depending on whether the focused force is already staged.
+     * Sets the stage button's label to "Stage" or "Unstage", depending on whether the items picked are already staged,
+     * with how many there are when there are several.
+     *
+     * @param staged {@code true} if the items picked are staged, so the button takes them back
+     * @param count  how many items the button acts on
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public void setStageButtonStaged(boolean staged) {
-        stageButton.setText(getTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage" : "deploymentWizard.stage"));
+    public void setStageButtonStaged(boolean staged, int count) {
+        if (count > 1) {
+            stageButton.setText(getFormattedTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage.many" :
+                                                                          "deploymentWizard.stage.many", count));
+        } else {
+            stageButton.setText(getTextAt(RESOURCE_BUNDLE, staged ? "deploymentWizard.unstage" :
+                                                                 "deploymentWizard.stage"));
+        }
     }
 
     public void setStageButtonEnabled(boolean enabled) {
@@ -640,14 +663,27 @@ public class DeploymentInspectorPanel extends JPanel {
     }
 
     /**
-     * @return the item currently selected in the staged tray (a {@link Formation}, a {@link Unit}, or a
-     *       {@link DeploymentItemRenderer.SectionHeader} divider), or {@code null} if nothing is selected
+     * @return the items selected in the staged tray, in tray order: each a {@link Formation}, a {@link Unit}, or a
+     *       {@link DeploymentItemRenderer.SectionHeader} divider; empty if nothing is selected
      *
      * @author Illiani
      * @since 0.51.01
      */
-    public Object getSelectedStagedItem() {
-        return stagedList.getSelectedValue();
+    public List<Object> getSelectedStagedItems() {
+        return stagedList.getSelectedValuesList();
+    }
+
+    /**
+     * @return the item in the staged tray last clicked or reached with the keyboard, if it is selected; otherwise
+     *       {@code null}
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public @Nullable Object getLeadStagedItem() {
+        int leadIndex = stagedList.getLeadSelectionIndex();
+        return ((leadIndex >= 0) && stagedList.isSelectedIndex(leadIndex)) ? stagedModel.getElementAt(leadIndex) :
+                     null;
     }
 
     public void clearStagedSelection() {
@@ -667,6 +703,20 @@ public class DeploymentInspectorPanel extends JPanel {
 
     public void setOffBoardOptionVisible(boolean visible) {
         offBoardCheckBox.setVisible(visible);
+    }
+
+    /**
+     * Points the off-board checkbox's tooltip at what is focused: a whole force (only its artillery units go off-board)
+     * or a single auxiliary unit.
+     *
+     * @param forUnit {@code true} when the focused item is a single unit, {@code false} for a force
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setOffBoardOptionForUnit(boolean forUnit) {
+        offBoardCheckBox.setToolTipText(getTextAt(RESOURCE_BUNDLE,
+              forUnit ? "deploymentWizard.offBoard.unitTooltip" : "deploymentWizard.offBoard.tooltip"));
     }
 
     public void setOffBoardOptionSelected(boolean selected) {

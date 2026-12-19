@@ -115,7 +115,7 @@ class MaintenanceCharacterizationTest {
     }
 
     private int asTechPoolMinutes() {
-        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes();
+        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes(campaign, null);
     }
 
     @Test

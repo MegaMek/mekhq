@@ -96,8 +96,9 @@ public class ForceRenderer extends DefaultTreeCellRenderer {
             Person person = unit.getCommander();
             if (person != null) {
                 name = person.getFullTitle();
-                name += " (" + unit.getEntity().getCrew().getGunnery() + '/'
-                              + unit.getEntity().getCrew().getPiloting() + ')';
+                // Chassis familiarity is left out: it is applied in MegaMek, but showing it here confused players
+                name += " (" + unit.getCrewGunneryWithoutFamiliarity() + '/'
+                              + unit.getCrewPilotingWithoutFamiliarity() + ')';
                 if (person.needsFixing() || (unit.getEntity().getCrew().getHits() > 0)) {
                     name = ReportingUtilities.messageSurroundedBySpanWithColor(
                           ReportingUtilities.getNegativeColor(), name);

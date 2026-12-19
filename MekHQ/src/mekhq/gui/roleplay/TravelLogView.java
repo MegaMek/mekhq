@@ -33,14 +33,14 @@
 package mekhq.gui.roleplay;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
+import static mekhq.gui.baseComponents.hud.Hud.column;
 import static mekhq.gui.baseComponents.hud.HudStyle.BORDER;
-import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE;
+import static mekhq.gui.baseComponents.hud.HudStyle.SELECTED_SURFACE;
 import static mekhq.gui.baseComponents.hud.HudStyle.SURFACE_DEEP;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT;
 import static mekhq.gui.baseComponents.hud.HudStyle.TEXT_MUTED;
 import static mekhq.gui.baseComponents.hud.HudStyle.hudFont;
 import static mekhq.gui.baseComponents.hud.HudStyle.leftAligned;
-import static mekhq.gui.roleplay.AskPage.column;
 import static mekhq.gui.roleplay.OracleConsole.RESOURCE_BUNDLE;
 import static mekhq.gui.roleplay.OracleConsole.formatDate;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
@@ -450,7 +450,7 @@ class TravelLogView {
                 Object shown = (value instanceof LocalDate date) ? formatDate(date) : value;
                 super.getTableCellRendererComponent(source, shown, false, false, row, column);
                 setOpaque(true);
-                setBackground(isSelected ? SURFACE : SURFACE_DEEP);
+                setBackground(isSelected ? SELECTED_SURFACE : SURFACE_DEEP);
                 setForeground(isSelected || column == 0 ? TEXT : TEXT_MUTED);
                 setHorizontalAlignment((value instanceof Number) ? RIGHT : LEFT);
                 setBorder(BorderFactory.createEmptyBorder(0, scaleForGUI(10), 0, scaleForGUI(10)));

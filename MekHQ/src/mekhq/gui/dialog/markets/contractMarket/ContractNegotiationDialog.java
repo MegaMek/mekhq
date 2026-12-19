@@ -36,6 +36,7 @@ import static java.lang.Math.max;
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.campaign.mission.contract.contractData.ChaosContractStepsTable.CHAOS_CONTRACT_MAXIMUM_STEP_VALUE;
 import static mekhq.campaign.mission.contract.contractData.ChaosContractStepsTable.CHAOS_CONTRACT_MINIMUM_STEP_VALUE;
+import static mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules.SIMULATED_DAMAGE;
 import static mekhq.campaign.personnel.skills.enums.MarginOfSuccess.DISASTROUS;
 import static mekhq.gui.baseComponents.hud.HudStyle.*;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
@@ -52,6 +53,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.swing.*;
 
 import jakarta.annotation.Nullable;
@@ -82,6 +84,7 @@ import mekhq.campaign.mission.contract.utilities.ActiveNegotiationMath;
 import mekhq.campaign.mission.contract.utilities.ContractCharacteristics;
 import mekhq.campaign.mission.contract.utilities.NegotiationStepMath;
 import mekhq.campaign.mission.contract.utilities.NegotiationStepMath.Term;
+import mekhq.campaign.mission.utilities.ContractUtilities;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.skills.ActionCheckResult;
@@ -90,11 +93,13 @@ import mekhq.campaign.personnel.skills.SkillModifierData;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.personnel.skills.enums.MarginOfSuccess;
 import mekhq.campaign.universe.Faction;
+import mekhq.campaign.universe.factionStanding.FactionStandingUtilities;
 import mekhq.gui.baseComponents.hud.Hud;
 import mekhq.gui.baseComponents.hud.HudButton;
 import mekhq.gui.baseComponents.hud.HudConfirmButton;
 import mekhq.gui.baseComponents.hud.HudStyle;
 import mekhq.gui.baseComponents.hud.HudVerdictBanner;
+import mekhq.gui.baseComponents.hud.HudWrappingLabel;
 
 /**
  * The contract negotiation table, drawn as a heads-up display in the style of the contract market. Lets the player
@@ -134,6 +139,10 @@ public class ContractNegotiationDialog extends JDialog {
     private final transient Campaign campaign;
     private final transient AbstractContract contract;
     private final transient AbstractLocation currentLocation;
+    /** Whether the contract needs no jumps to reach, so there is no transport to pay for or negotiate. */
+    private final boolean isWithoutTravel;
+    /** Whether the campaign does not pay for transport, so the employer has none to cover or negotiate. */
+    private final boolean isTransportUnpaid;
     private transient NonNegotiableTermsData nonNegotiableTerms;
 
     private final int scale;
@@ -162,6 +171,15 @@ public class ContractNegotiationDialog extends JDialog {
     private final transient Map<Person, Icon> portraits = new HashMap<>();
 
     private final TermRow[] termRows = new TermRow[Clause.values().length];
+
+    /** The monthly overhead plus food and housing, which straight support pays a share of. Worked out once. */
+    private final transient Money monthlySupportedCosts;
+
+    /**
+     * The transport pay before the contract's transport terms. Working it out weighs the whole force, so it is done
+     * once, when first needed.
+     */
+    private transient Money transportPayBeforeTerms;
 
     private final int[] facilityUnitCost = new int[3];
     private final int[] facilityQuantity = new int[3];
@@ -222,6 +240,8 @@ public class ContractNegotiationDialog extends JDialog {
 
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         this.currentLocation = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        this.isWithoutTravel = ContractUtilities.isWithoutJumpsToTarget(campaign, contract, currentLocation);
+        this.isTransportUnpaid = !campaignOptions.get(CampaignOption.PAY_FOR_TRANSPORT);
 
         this.scale = max(1, contract.getScale());
         if (contract.getPlayerNegotiator() == null) {
@@ -249,6 +269,7 @@ public class ContractNegotiationDialog extends JDialog {
         facilityQuantity[1] = contract.getRentedKitchens();
         facilityQuantity[2] = contract.getRentedHoldingCells();
         System.arraycopy(facilityQuantity, 0, initialFacilityQuantity, 0, facilityQuantity.length);
+        this.monthlySupportedCosts = ContractProfitEstimate.getMonthlySupportedCosts(campaign, contract);
 
         initializeComponents();
     }
@@ -271,9 +292,9 @@ public class ContractNegotiationDialog extends JDialog {
         JPanel body = new JPanel(new BorderLayout());
         body.setOpaque(true);
         body.setBackground(SURFACE_DEEP);
-        mainScroll = MarketHud.scroll(buildMain(), SURFACE_DEEP);
+        mainScroll = Hud.scroll(buildMain(), SURFACE_DEEP);
         body.add(mainScroll, BorderLayout.CENTER);
-        sideScroll = MarketHud.scroll(buildSide(), GROUND);
+        sideScroll = Hud.scroll(buildSide(), GROUND);
         JComponent side = sideScroll;
         side.setBorder(BorderFactory.createMatteBorder(0, scaleForGUI(1), 0, 0, BORDER));
         side.setPreferredSize(new Dimension(scaleForGUI(SIDE_WIDTH), 0));
@@ -343,7 +364,7 @@ public class ContractNegotiationDialog extends JDialog {
               BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, BORDER),
               BorderFactory.createEmptyBorder(scaleForGUI(10), scaleForGUI(14), scaleForGUI(10), scaleForGUI(14))));
 
-        JPanel identity = MarketHud.column();
+        JPanel identity = Hud.column();
         String scaleText = ChaosContractDeterminationScale.formatScale(contract.getExactScale(),
               campaign.getCampaignOptions().get(CampaignOption.USE_FRACTIONAL_SCALE));
         identity.add(leftAligned(Hud.eyebrow(getFormattedTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.eyebrow",
@@ -364,7 +385,7 @@ public class ContractNegotiationDialog extends JDialog {
         readouts.add(Box.createHorizontalStrut(scaleForGUI(6)));
         JPanel bank = MarketHud.readout(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.budget.bank"), "", AMBER,
               SURFACE_DEEP);
-        bank.setToolTipText(MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
+        bank.setToolTipText(Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
               "negotiate.contractMarket.budget.bank.tooltip")));
         bank.remove(1);
         bankValue.setForeground(AMBER);
@@ -385,7 +406,7 @@ public class ContractNegotiationDialog extends JDialog {
 
     /** The terms as step tracks with a legend, then the rented facilities. */
     private JPanel buildMain() {
-        JPanel main = MarketHud.column();
+        JPanel main = Hud.column();
         main.setBorder(BorderFactory.createEmptyBorder(scaleForGUI(4), scaleForGUI(18), scaleForGUI(18),
               scaleForGUI(18)));
         main.add(leftAligned(heading("negotiate.contractMarket.section.terms")));
@@ -460,9 +481,9 @@ public class ContractNegotiationDialog extends JDialog {
         String costEach = getFormattedTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.facility.each",
               Money.of(facilityUnitCost[index]).toAmountAndSymbolString());
         String benefit = getTextAt(RESOURCE_BUNDLE, labelKey + ".benefit");
-        JLabel name = new JLabel("<html>" + MarketHud.escape(getTextAt(RESOURCE_BUNDLE, labelKey))
-                                       + "<br><span style='font-size:smaller; color:" + hex(TEXT_FAINT) + "'>"
-                                       + MarketHud.escape(costEach) + " &middot; " + MarketHud.escape(benefit)
+        JLabel name = new JLabel("<html>" + Hud.escape(getTextAt(RESOURCE_BUNDLE, labelKey))
+                                       + "<br><span style='color:" + hex(TEXT_FAINT) + "'>"
+                                       + Hud.escape(costEach) + " &middot; " + Hud.escape(benefit)
                                        + "</span></html>");
         name.setForeground(TEXT);
         name.setFont(hudFont(Font.PLAIN, 0.92f, 0.0f));
@@ -497,7 +518,7 @@ public class ContractNegotiationDialog extends JDialog {
 
     /** The negotiators, the re-negotiation, and the impact on pay. */
     private JPanel buildSide() {
-        JPanel side = MarketHud.column();
+        JPanel side = Hud.column();
         side.setBorder(BorderFactory.createEmptyBorder(scaleForGUI(12), scaleForGUI(14), scaleForGUI(16),
               scaleForGUI(14)));
 
@@ -540,7 +561,7 @@ public class ContractNegotiationDialog extends JDialog {
      * shown in place once an attempt has been made.
      */
     private JPanel buildRenegotiationCard() {
-        JPanel content = MarketHud.column();
+        JPanel content = Hud.column();
         content.add(leftAligned(MarketHud.wrappedText(getTextAt(RESOURCE_BUNDLE,
               "negotiate.contractMarket.renegotiate.explain"), TEXT_FAINT, Font.PLAIN, 0.84f)));
         content.add(Box.createVerticalStrut(scaleForGUI(8)));
@@ -620,7 +641,7 @@ public class ContractNegotiationDialog extends JDialog {
      */
     private void refreshNegotiatorCard() {
         Person negotiator = contract.getPlayerNegotiator();
-        JPanel content = MarketHud.column();
+        JPanel content = Hud.column();
         if (negotiator == null) {
             JLabel none = new JLabel(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.negotiator.none"));
             none.setForeground(AMBER);
@@ -630,7 +651,7 @@ public class ContractNegotiationDialog extends JDialog {
             content.add(leftAligned(MarketHud.wrappedText(getTextAt(RESOURCE_BUNDLE,
                   "negotiate.contractMarket.negotiator.player.empty"), TEXT_FAINT, Font.PLAIN, 0.84f)));
         } else {
-            content.add(leftAligned(personSummary(negotiator)));
+            content.add(leftAligned(personSummary(negotiator, true)));
             List<JComponent> traits = traitRows(negotiator);
             if (!traits.isEmpty()) {
                 content.add(Box.createVerticalStrut(scaleForGUI(8)));
@@ -649,7 +670,7 @@ public class ContractNegotiationDialog extends JDialog {
         change.addActionListener(event -> openNegotiatorPicker());
         if (isNegotiatorLocked()) {
             change.setArmed(false);
-            change.setToolTipText(MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
+            change.setToolTipText(Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
                   "negotiate.contractMarket.negotiator.change.locked")));
         }
         JPanel changeRow = Hud.transparentPanel(new BorderLayout());
@@ -671,8 +692,9 @@ public class ContractNegotiationDialog extends JDialog {
         if (employerNegotiator == null) {
             return;
         }
-        JPanel content = MarketHud.column();
-        content.add(leftAligned(personSummary(employerNegotiator)));
+        JPanel content = Hud.column();
+        // A covert operation's negotiator works for the hidden employer, so their faction logo would unmask it.
+        content.add(leftAligned(personSummary(employerNegotiator, !contract.isCovertOperation())));
         if (activeNegotiators) {
             content.add(Box.createVerticalStrut(scaleForGUI(10)));
             content.add(leftAligned(renegotiationOdds(employerNegotiator)));
@@ -688,12 +710,12 @@ public class ContractNegotiationDialog extends JDialog {
      * from both target numbers, natural aptitude, Edge rerolls and the player's traits.
      */
     private JPanel renegotiationOdds(Person employerNegotiator) {
-        JPanel block = MarketHud.column();
+        JPanel block = Hud.column();
         JLabel heading = new JLabel(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.odds.heading")
                                           .toUpperCase(Locale.ROOT));
         heading.setForeground(TEXT_FAINT);
         heading.setFont(hudFont(Font.BOLD, 0.7f, 0.14f));
-        heading.setToolTipText(MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
+        heading.setToolTipText(Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
               "negotiate.contractMarket.odds.tooltip")));
         block.add(leftAligned(heading));
         block.add(Box.createVerticalStrut(scaleForGUI(4)));
@@ -705,7 +727,7 @@ public class ContractNegotiationDialog extends JDialog {
             return block;
         }
         NegotiatorProfile.TableOdds odds = NegotiatorProfile.odds(campaign, playerNegotiator, employerNegotiator,
-              scale);
+              scale, FactionStandingUtilities.getNegotiationModifier(campaign, contract));
         block.add(leftAligned(oddsRow("negotiate.contractMarket.odds.haggle", odds.haggle())));
         block.add(Box.createVerticalStrut(scaleForGUI(2)));
         block.add(leftAligned(oddsRow("negotiate.contractMarket.odds.exception", odds.exception())));
@@ -733,14 +755,21 @@ public class ContractNegotiationDialog extends JDialog {
         return Math.round(chance * 100);
     }
 
-    /** A person's portrait beside their name and Negotiation skill (and Edge, when the campaign uses it). */
-    private JPanel personSummary(Person person) {
+    /**
+     * A person's portrait beside their name and Negotiation skill (and Edge, when the campaign uses it).
+     *
+     * @param person                 the person to summarize
+     * @param useOriginFactionBackup {@code true} to show their origin faction's logo when they have no portrait of
+     *                               their own; {@code false} for a covert employer's negotiator, whose logo would give
+     *                               the hidden employer away
+     */
+    private JPanel personSummary(Person person, boolean useOriginFactionBackup) {
         JPanel summary = Hud.transparentPanel(new BorderLayout(scaleForGUI(10), 0));
-        JLabel portrait = MarketHud.portrait(null, scaleForGUI(PORTRAIT_SIZE));
+        JLabel portrait = Hud.portrait(null, scaleForGUI(PORTRAIT_SIZE));
         portrait.setIcon(portraits.computeIfAbsent(person,
-              key -> MarketHud.portrait(key, scaleForGUI(PORTRAIT_SIZE)).getIcon()));
-        summary.add(MarketHud.topAligned(portrait), BorderLayout.WEST);
-        JPanel text = MarketHud.column();
+              key -> Hud.portrait(key, scaleForGUI(PORTRAIT_SIZE), useOriginFactionBackup).getIcon()));
+        summary.add(Hud.topAligned(portrait), BorderLayout.WEST);
+        JPanel text = Hud.column();
         JLabel name = new JLabel(person.getFullTitle());
         name.setForeground(TEXT);
         name.setFont(hudFont(Font.BOLD, 0.92f, 0.0f));
@@ -788,7 +817,7 @@ public class ContractNegotiationDialog extends JDialog {
             }
             String name = option.getDisplayableName().replaceAll("\\s*\\([^)]*\\)", "");
             // The trait's name over its effect, so both have the card's full width.
-            JPanel row = MarketHud.column();
+            JPanel row = Hud.column();
             JLabel nameLabel = new JLabel(name);
             nameLabel.setForeground(NegotiatorProfile.isHelpfulTrait(trait) ? READY : DANGER);
             nameLabel.setFont(hudFont(Font.BOLD, 0.82f, 0.0f));
@@ -797,7 +826,7 @@ public class ContractNegotiationDialog extends JDialog {
                   "negotiate.contractMarket.trait." + trait), TEXT_FAINT, Font.PLAIN, 0.8f);
             row.add(leftAligned(effect));
             if (option.getDescription() != null) {
-                String toolTip = MarketHud.wrapToolTip(option.getDescription());
+                String toolTip = Hud.wrapToolTip(option.getDescription());
                 row.setToolTipText(toolTip);
                 nameLabel.setToolTipText(toolTip);
                 effect.setToolTipText(toolTip);
@@ -926,7 +955,7 @@ public class ContractNegotiationDialog extends JDialog {
 
     private void raise(Clause clause) {
         int index = clause.ordinal();
-        if (currentStep[index] >= CHAOS_CONTRACT_MAXIMUM_STEP_VALUE) {
+        if (currentStep[index] >= NegotiationStepMath.topDistinctStep(clause.term)) {
             return;
         }
 
@@ -1014,9 +1043,18 @@ public class ContractNegotiationDialog extends JDialog {
      * waived. Unlike an ordinary employer's non-negotiable lock - which the "exception" active negotiation can waive -
      * these are dictated outright by a pirate raid: command rights and salvage on every pirate raid, plus support and
      * transport on a self-directed (non-covert) raid (a secretly-bankrolled covert raid leaves those to its hidden
-     * sponsor).
+     * sponsor). A contract fought with simulated damage (such as Cadre Duty) also fixes salvage, as its battles leave
+     * nothing behind to salvage. A contract that needs no jumps to reach (such as one on the world the force already
+     * stands on) fixes transport, as there is no journey to pay for, and so does a campaign that does not pay for
+     * transport.
      */
     private boolean isPermanentlyLocked(Clause clause) {
+        if (clause == Clause.SALVAGE && contract.usesSpecialRule(SIMULATED_DAMAGE)) {
+            return true;
+        }
+        if (clause == Clause.TRANSPORT && (isWithoutTravel || isTransportUnpaid)) {
+            return true;
+        }
         if (!isPirateContract()) {
             return false;
         }
@@ -1041,7 +1079,7 @@ public class ContractNegotiationDialog extends JDialog {
                                                     : "negotiate.contractMarket.why.locked");
         }
         int index = clause.ordinal();
-        if (currentStep[index] >= CHAOS_CONTRACT_MAXIMUM_STEP_VALUE) {
+        if (currentStep[index] >= NegotiationStepMath.topDistinctStep(clause.term)) {
             return getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.why.top");
         }
         if (currentStep[index] < originalStep[index]) {
@@ -1212,12 +1250,14 @@ public class ContractNegotiationDialog extends JDialog {
                                              .booleanOption(PersonnelOptions.EDGE_COMMANDER_NEGOTIATION);
         MarginOfSuccess playerMargin = reportedNegotiationCheck(playerNegotiator,
               "negotiate.contractMarket.renegotiate.roll.player",
-              playerUsesEdge);
+              playerUsesEdge,
+              FactionStandingUtilities.getNegotiationModifier(campaign, contract));
         Person employerNegotiator = contract.getEmployerNegotiator();
         MarginOfSuccess employerMargin = employerNegotiator != null ?
                                                reportedNegotiationCheck(employerNegotiator,
                                                      "negotiate.contractMarket.renegotiate.roll.employer",
-                                                     isUseEdge) :
+                                                     isUseEdge,
+                                                     0) :
                                                MarginOfSuccess.BARELY_MADE_IT;
         return ActiveNegotiationMath.netMargin(playerMargin, employerMargin)
                      + NegotiatorProfile.of(playerNegotiator, scale).generalModifier();
@@ -1225,10 +1265,12 @@ public class ContractNegotiationDialog extends JDialog {
 
     /**
      * Resolves a Negotiation check for the given person, posts the result to the daily report's skill-checks tab, and
-     * returns its margin of success.
+     * returns its margin of success. The player's negotiator gets the campaign's Faction Standing modifier with the
+     * employer; the employer's negotiator gets none.
      */
-    private MarginOfSuccess reportedNegotiationCheck(Person negotiator, String reasonKey, boolean useEdge) {
-        ActionCheckResult result = negotiator.checkSkill(SkillType.S_NEGOTIATION, campaign)
+    private MarginOfSuccess reportedNegotiationCheck(Person negotiator, String reasonKey, boolean useEdge,
+          int standingModifier) {
+        ActionCheckResult result = NegotiatorProfile.negotiationCheck(campaign, negotiator, standingModifier)
                                          .resolve(useEdge, getTextAt(RESOURCE_BUNDLE, reasonKey));
         campaign.addReport(DailyReportType.SKILL_CHECKS, result.getReport());
         return result.getReportMargin();
@@ -1301,7 +1343,8 @@ public class ContractNegotiationDialog extends JDialog {
         for (int move = 0; move < count; move++) {
             List<Clause> eligible = new ArrayList<>();
             for (Clause clause : Clause.values()) {
-                // A permanently-locked term (a pirate raid's dictated terms) can never be waived or toggled.
+                // A permanently-locked term (a pirate raid's dictated terms, or salvage on a simulated-damage
+                // contract) can never be waived or toggled.
                 if (!isPermanentlyLocked(clause) && (nonNegotiableTerms.isLocked(clause.term) == waive)) {
                     eligible.add(clause);
                 }
@@ -1407,7 +1450,7 @@ public class ContractNegotiationDialog extends JDialog {
         for (HudConfirmButton button : List.of(haggleButton, exceptionButton)) {
             button.reset();
             button.setArmed(available);
-            button.setToolTipText(MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, tooltipKey)));
+            button.setToolTipText(Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, tooltipKey)));
         }
         attemptsLabel.setText(getFormattedTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.renegotiate.left", left)
                                     .toUpperCase(Locale.ROOT));
@@ -1444,12 +1487,12 @@ public class ContractNegotiationDialog extends JDialog {
                             : "negotiate.contractMarket.results.termLocked",
                       termLabel);
             };
-            lines.add("<span style='color:" + hex(change > 0 ? READY : DANGER) + "'>" + MarketHud.escape(line)
+            lines.add("<span style='color:" + hex(change > 0 ? READY : DANGER) + "'>" + Hud.escape(line)
                             + "</span>");
         }
         if (lines.isEmpty() && net != 0) {
             // A win or loss that changed nothing (no eligible term left in that direction).
-            lines.add(MarketHud.escape(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.results.noTerms")));
+            lines.add(Hud.escape(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.results.noTerms")));
         }
         resultBanner.setVerdict(getFormattedTextAt(RESOURCE_BUNDLE, headlineKey, Math.abs(net)),
               "<html>" + String.join("<br>", lines) + "</html>",
@@ -1538,20 +1581,22 @@ public class ContractNegotiationDialog extends JDialog {
     }
 
     /**
-     * The impact on pay: monthly pay at the proposed base-pay step against the employer's offer, the total payout,
-     * the facility rental, and the overall change against the offer. Support, transport and salvage pay out during the
-     * contract, so they are not counted here.
+     * The impact on pay: monthly pay, transport and straight support at the proposed steps against the employer's
+     * offer, the total payout, the facility rental, and the overall change against the offer. Salvage and combat pay
+     * depend on how the contract goes, so they are not counted here.
      */
     private void refreshImpact() {
-        double originalMultiplier = ChaosContractStepsTable.fromStepValue(
-              originalStep[Clause.PAY.ordinal()]).getBasePayMultiplier();
-        double proposedMultiplier = ChaosContractStepsTable.fromStepValue(
-              currentStep[Clause.PAY.ordinal()]).getBasePayMultiplier();
-        Money baseMonthly = contract.getMonthlyPayOut();
-        Money projectedMonthly = originalMultiplier == 0 ? baseMonthly
-                                       : baseMonthly.multipliedBy(proposedMultiplier / originalMultiplier);
-        Money payChange = projectedMonthly.minus(baseMonthly).multipliedBy(contract.getLengthInMonths());
-        Money totalPay = contract.getTotalPay().plus(payChange);
+        int months = contract.getLengthInMonths();
+        Money offeredMonthly = monthlyPayAt(originalStep[Clause.PAY.ordinal()]);
+        Money proposedMonthly = monthlyPayAt(currentStep[Clause.PAY.ordinal()]);
+        Money offeredTransport = transportPayAt(originalStep[Clause.TRANSPORT.ordinal()]);
+        Money proposedTransport = transportPayAt(currentStep[Clause.TRANSPORT.ordinal()]);
+        Money offeredSupport = straightSupportAt(originalStep[Clause.SUPPORT.ordinal()]);
+        Money proposedSupport = straightSupportAt(currentStep[Clause.SUPPORT.ordinal()]);
+        Money totalPay = proposedMonthly.multipliedBy(months).plus(proposedTransport);
+        Money payChange = proposedMonthly.minus(offeredMonthly).multipliedBy(months)
+                                .plus(proposedTransport.minus(offeredTransport))
+                                .plus(proposedSupport.minus(offeredSupport));
 
         Money rental = Money.zero();
         Money initialRental = Money.zero();
@@ -1563,32 +1608,98 @@ public class ContractNegotiationDialog extends JDialog {
         }
         Money change = payChange.minus(rental.minus(initialRental));
 
-        JPanel impact = MarketHud.section(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.section.impact.money"));
-        String monthly = baseMonthly.toAmountString();
-        if (proposedMultiplier != originalMultiplier) {
-            monthly = "<html>" + MarketHud.escape(baseMonthly.toAmountString()) + " &rarr; <b style='color:"
-                            + hex(proposedMultiplier > originalMultiplier ? READY : DANGER) + "'>"
-                            + MarketHud.escape(projectedMonthly.toAmountString()) + "</b></html>";
+        JPanel impact = Hud.section(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.section.impact.money"));
+        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.pay"),
+              offerToProposed(offeredMonthly, proposedMonthly), null, null, false);
+        // Without a journey to pay for there is no transport pay to negotiate, so the row would only ever read zero.
+        if (!isWithoutTravel && !isTransportUnpaid) {
+            Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.transport"),
+                  offerToProposed(offeredTransport, proposedTransport), null, null, false);
         }
-        MarketHud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.pay"), monthly, null, null,
-              false);
-        MarketHud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.total"),
+        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.metric.total"),
               totalPay.toAmountString(), null, totalPay.toAmountAndSymbolString(), false);
+        Hud.addRow(impact, getFormattedTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport", months),
+              offerToProposed(offeredSupport, proposedSupport), null,
+              Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, "dossier.contractMarket.profit.straightSupport.tooltip")),
+              false);
         if (!isPirateContract()) {
-            MarketHud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.impact.rental"),
+            Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.impact.rental"),
                   ContractMarketFormatting.costAmount(rental),
                   rental.isZero() ? null : DANGER, null, false);
         }
-        MarketHud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.impact.change"),
+        Hud.addRow(impact, getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.impact.change"),
               ContractMarketFormatting.signedAmount(change),
               change.isNegative() ? DANGER : READY, null, true);
-        MarketHud.addSpanning(impact, MarketHud.wrappedText(getTextAt(RESOURCE_BUNDLE,
+        Hud.addSpanning(impact, MarketHud.wrappedText(getTextAt(RESOURCE_BUNDLE,
               "negotiate.contractMarket.impact.note"), TEXT_FAINT, Font.PLAIN, 0.78f), 6);
 
         impactHolder.removeAll();
         impactHolder.add(card(impact), BorderLayout.CENTER);
         impactHolder.revalidate();
         impactHolder.repaint();
+    }
+
+    /**
+     * An amount at the offer, or the offer and the proposed amount side by side once they differ, the proposed one
+     * coloured by whether it is better or worse.
+     */
+    private static String offerToProposed(Money offered, Money proposed) {
+        if (proposed.equals(offered)) {
+            return offered.toAmountString();
+        }
+        return "<html>" + Hud.escape(offered.toAmountString()) + " &rarr; <b style='color:"
+                     + hex(proposed.isGreaterThan(offered) ? READY : DANGER) + "'>"
+                     + Hud.escape(proposed.toAmountString()) + "</b></html>";
+    }
+
+    /**
+     * The monthly pay at a base-pay step. The contract's pay was set at its own step, so it is scaled from there; this
+     * keeps a reopened negotiation, whose contract already carries the confirmed pay, measured against the offer.
+     */
+    private Money monthlyPayAt(int stepValue) {
+        Money contractMonthly = contract.getMonthlyPayOut();
+        ChaosContractStepsTable contractStep = contract.getBasePayRateStep();
+        double contractMultiplier = contractStep.getBasePayMultiplier();
+        if (stepValue == contractStep.stepValue() || contractMultiplier == 0) {
+            return contractMonthly;
+        }
+        double multiplier = ChaosContractStepsTable.fromStepValue(stepValue).getBasePayMultiplier();
+        return contractMonthly.multipliedBy(multiplier / contractMultiplier);
+    }
+
+    /** The up-front transport pay at a transport step, worked out as confirming would. */
+    private Money transportPayAt(int stepValue) {
+        if (stepValue == contract.getTransportStep().stepValue()) {
+            return contract.getTransportPayment();
+        }
+        if (transportPayBeforeTerms == null) {
+            transportPayBeforeTerms = AbstractContractDeterminationPay.forCampaign(campaign)
+                                            .getTransportPayBeforeTerms(campaign, campaign.getLocalDate(), contract,
+                                                  currentLocation);
+        }
+        return withTerms(contract.getContractTerms().withTransport(ChaosContractStepsTable.fromStepValue(stepValue)),
+              () -> transportPayBeforeTerms.multipliedBy(contract.getTransportMultiplier()).round());
+    }
+
+    /** The straight support across the contract term at a support step, estimated as on the contract's dossier. */
+    private Money straightSupportAt(int stepValue) {
+        return withTerms(contract.getContractTerms().withSupport(ChaosContractStepsTable.fromStepValue(stepValue)),
+              () -> ContractProfitEstimate.getStraightSupport(contract, monthlySupportedCosts,
+                    contract.getLengthInMonths()));
+    }
+
+    /**
+     * Works out a pay figure with the given terms on the contract, so it follows the same rules the contract itself
+     * does, then puts the contract's own terms back. Nothing changes on the contract until the player confirms.
+     */
+    private <T> T withTerms(ContractTermsData terms, Supplier<T> calculation) {
+        ContractTermsData contractTerms = contract.getContractTerms();
+        contract.setContractTerms(terms);
+        try {
+            return calculation.get();
+        } finally {
+            contract.setContractTerms(contractTerms);
+        }
     }
 
     /** A bordered deep-surface card around a side-column block. */
@@ -1684,8 +1795,8 @@ public class ContractNegotiationDialog extends JDialog {
         private final Clause clause;
         private final JPanel panel = new JPanel(new GridBagLayout());
         private final Track track;
-        private final JLabel value = new MarketHud.WrappingLabel();
-        private final JLabel why = new MarketHud.WrappingLabel();
+        private final JLabel value = new HudWrappingLabel();
+        private final JLabel why = new HudWrappingLabel();
         private final HudButton lowerButton;
         private final HudButton raiseButton;
         private final JLabel lockBadge = new JLabel();
@@ -1699,7 +1810,7 @@ public class ContractNegotiationDialog extends JDialog {
                   BorderFactory.createMatteBorder(0, 0, scaleForGUI(1), 0, DIVIDER),
                   BorderFactory.createEmptyBorder(scaleForGUI(7), scaleForGUI(9), scaleForGUI(5), 0)));
 
-            JPanel label = MarketHud.column();
+            JPanel label = Hud.column();
             JLabel name = new JLabel(getTextAt(RESOURCE_BUNDLE, clause.labelKey));
             name.setForeground(TEXT_MUTED);
             name.setFont(hudFont(Font.PLAIN, 0.92f, 0.0f));
@@ -1765,12 +1876,12 @@ public class ContractNegotiationDialog extends JDialog {
             String proposedValue = valueOf(clause, ChaosContractStepsTable.fromStepValue(currentStep[index]));
             int delta = currentStep[index] - originalStep[index];
 
-            StringBuilder html = new StringBuilder("<html><b>").append(MarketHud.escape(originalValue));
+            StringBuilder html = new StringBuilder("<html><b>").append(Hud.escape(originalValue));
             if (delta != 0) {
                 boolean valueChanged = !originalValue.equals(proposedValue);
                 Color color = !valueChanged ? TEXT_MUTED : (delta > 0 ? READY : DANGER);
                 html.append(" &rarr; <span style='color:").append(hex(color)).append("'>")
-                      .append(MarketHud.escape(proposedValue)).append("</span>");
+                      .append(Hud.escape(proposedValue)).append("</span>");
             }
             html.append("</b>");
             List<String> chips = new ArrayList<>();
@@ -1792,13 +1903,13 @@ public class ContractNegotiationDialog extends JDialog {
                 chips.add(chip(getTextAt(RESOURCE_BUNDLE, "negotiate.contractMarket.plateau"), TEXT_FAINT));
             }
             if (!chips.isEmpty()) {
-                html.append("&nbsp;&nbsp;&nbsp;<span style='font-size:smaller'>")
+                html.append("&nbsp;&nbsp;&nbsp;<span>")
                       .append(String.join("&nbsp;&nbsp;", chips))
                       .append("</span>");
             }
             value.setText(html.append("</html>").toString());
             if (delta != 0 && originalValue.equals(proposedValue)) {
-                value.setToolTipText(MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
+                value.setToolTipText(Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
                       "negotiate.contractMarket.plateau.tooltip")));
             } else {
                 value.setToolTipText(null);
@@ -1817,8 +1928,13 @@ public class ContractNegotiationDialog extends JDialog {
                       BorderFactory.createLineBorder(fixed ? BORDER : AMBER, scaleForGUI(1)),
                       BorderFactory.createEmptyBorder(scaleForGUI(4), scaleForGUI(7), scaleForGUI(4),
                             scaleForGUI(7))));
-                lockBadge.setToolTipText(fixed ? MarketHud.wrapToolTip(getTextAt(RESOURCE_BUNDLE,
-                      "negotiate.contractMarket.locked.permanent.tooltip")) : null);
+                String fixedTooltipKey = "negotiate.contractMarket.locked.permanent.tooltip";
+                if (clause == Clause.TRANSPORT && isTransportUnpaid) {
+                    fixedTooltipKey = "negotiate.contractMarket.locked.transportUnpaid.tooltip";
+                } else if (clause == Clause.TRANSPORT && isWithoutTravel) {
+                    fixedTooltipKey = "negotiate.contractMarket.locked.noTravel.tooltip";
+                }
+                lockBadge.setToolTipText(fixed ? Hud.wrapToolTip(getTextAt(RESOURCE_BUNDLE, fixedTooltipKey)) : null);
                 controls.add(lockBadge);
             } else {
                 String lowerReason = lowerBlockReason(clause);
@@ -1836,14 +1952,14 @@ public class ContractNegotiationDialog extends JDialog {
                 controls.add(raiseButton);
             }
             String reason = raiseBlockReason(clause);
-            why.setText(reason == null ? " " : "<html>" + MarketHud.escape(reason) + "</html>");
+            why.setText(reason == null ? " " : "<html>" + Hud.escape(reason) + "</html>");
             track.repaint();
             controls.revalidate();
             controls.repaint();
         }
 
         private String chip(String text, Color color) {
-            return "<b style='color:" + hex(color) + "'>" + MarketHud.escape(text.toUpperCase(Locale.ROOT)) + "</b>";
+            return "<b style='color:" + hex(color) + "'>" + Hud.escape(text.toUpperCase(Locale.ROOT)) + "</b>";
         }
     }
 
@@ -1887,6 +2003,8 @@ public class ContractNegotiationDialog extends JDialog {
                 int gap = scaleForGUI(2);
                 int cellHeight = scaleForGUI(18);
                 double cell = (getWidth() - gap * (steps - 1)) / (double) steps;
+                int raiseLimit = max(origin, Math.min(NegotiationStepMath.topDistinctStep(clause.term),
+                      origin + capPerTerm));
                 if (locked) {
                     canvas.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.45f));
                 }
@@ -1910,7 +2028,7 @@ public class ContractNegotiationDialog extends JDialog {
                         canvas.setColor(TEXT);
                         canvas.fillRect(x, cellHeight + scaleForGUI(3), width, scaleForGUI(2));
                     }
-                    if (!locked && step == Math.min(steps, origin + capPerTerm)) {
+                    if (!locked && step == raiseLimit) {
                         canvas.setColor(BORDER_CYAN);
                         canvas.drawRect(x, 0, width - 1, cellHeight - 1);
                     }
@@ -1940,7 +2058,7 @@ public class ContractNegotiationDialog extends JDialog {
             readout.setBackground(SURFACE_DEEP);
             readout.setBorder(BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(10), scaleForGUI(5),
                   scaleForGUI(10)));
-            readout.setToolTipText(MarketHud.wrapToolTip(toolTip));
+            readout.setToolTipText(Hud.wrapToolTip(toolTip));
             JLabel keyLabel = HudStyle.keyLabel(key.toUpperCase(Locale.ROOT));
             keyLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
             JPanel value = Hud.transparentPanel(null);
@@ -2018,7 +2136,8 @@ public class ContractNegotiationDialog extends JDialog {
 
     private String valueOf(Clause clause, ChaosContractStepsTable step) {
         // Show the effective term value: the step multiplier scaled by the campaign's configured per-term multiplier,
-        // so the negotiation screen matches the pay/salvage the contract will actually deliver.
+        // so the negotiation screen matches the pay/salvage the contract will actually deliver. Salvage also carries the
+        // contract's Scale taper, as AbstractContract#getSalvageRightsMultiplier applies it.
         return switch (clause) {
             case COMMAND -> step.getContractCommandRights().toString();
             case PAY -> percent(step.getBasePayMultiplier() * termOption(CampaignOption.CONTRACT_BASE_PAY_MULTIPLIER));
@@ -2032,7 +2151,8 @@ public class ContractNegotiationDialog extends JDialog {
             case SALVAGE -> step.isExchangeSalvage()
                                   ? getTextAt(RESOURCE_BUNDLE, "value.contractMarket.salvage.exchange")
                                   : percent(step.getSalvageMultiplier()
-                                                  * termOption(CampaignOption.CONTRACT_SALVAGE_MULTIPLIER));
+                                                  * termOption(CampaignOption.CONTRACT_SALVAGE_MULTIPLIER)
+                                                  * contract.getSalvageTaperMultiplier());
         };
     }
 

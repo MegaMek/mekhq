@@ -208,6 +208,21 @@ public class SpecialAbility {
             }
         }
 
+        return isClanRequirementMet(isClanPilot);
+    }
+
+    /**
+     * Checks only this ability's Clan requirement, for callers that check its skill and ability prerequisites
+     * themselves, such as the Training Console checking them against training that is staged but not yet applied.
+     *
+     * @param isClanPilot whether the person is Clan personnel
+     *
+     * @return {@code true} if the ability has no Clan requirement, or the person meets it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isClanRequirementMet(boolean isClanPilot) {
         return !prereqMisc.containsKey(PREREQ_MISC_CLAN_PILOT) ||
                      (isClanPilot == Boolean.parseBoolean(prereqMisc.get(PREREQ_MISC_CLAN_PILOT)));
     }
@@ -495,6 +510,10 @@ public class SpecialAbility {
                 }
             }
 
+            if (isRemovedAbility(specialAbility.lookupName, options)) {
+                return;
+            }
+
             for (int x = 0; x < nl.getLength(); x++) {
                 Node wn2 = nl.item(x);
                 String textContent = wn2.getTextContent().trim();
@@ -685,9 +704,10 @@ public class SpecialAbility {
             return;
         }
 
-        // Ensure that the weapon's tech level is lower than that of the specified tech
-        // level
-        int simpleTechLevel = equipmentType.getTechLevel(year, isClanCharacter);
+        // Ensure that the weapon's rules level is no higher than the specified tech level. Both use the simple rules
+        // level scale (Intro = 0 through Unofficial = 4); getTechLevel would return a compound TechConstants value that
+        // also encodes tech base, which cannot be compared against the campaign's tech level.
+        int simpleTechLevel = equipmentType.getSimpleLevel(year, isClanCharacter, megamekFaction).ordinal();
         if (techLevel < simpleTechLevel) {
             return;
         }

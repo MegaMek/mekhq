@@ -41,6 +41,7 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.PartInventory;
+import mekhq.campaign.parts.missing.MissingPart;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.skills.SkillCheck;
 import mekhq.campaign.unit.Unit;
@@ -188,6 +189,26 @@ public class PartsAcquisitionService {
         }
     }
 
+    /**
+     * Counts the spares on their way for a part a unit needs.
+     *
+     * <p>A missing part counts its own replacements, the same count the repair bay shows, because it can accept
+     * spares the usual same-part check misses. A bought battle armor suit gets its weapons and armor attached and is
+     * priced from them, so it never matched the bare suit being shopped for, and the dialog showed none in transit
+     * and asked for the suit again.</p>
+     *
+     * @param work      the part a unit needs
+     * @param inventory the campaign's count of spares matching the part being shopped for
+     *
+     * @return how many spares that can fill the need are on their way
+     */
+    static int countInTransit(IAcquisitionWork work, PartInventory inventory) {
+        if (work instanceof MissingPart missingPart) {
+            return missingPart.getReplacementInventory().getTransit();
+        }
+        return inventory.getTransit();
+    }
+
     public static void generateSummaryCounts(Campaign campaign) {
         partCountInfoMap = new HashMap<>();
 
@@ -204,7 +225,7 @@ public class PartsAcquisitionService {
             PartInventory inventories = campaign.getPartInventory(part);
             pci.setCountModifier(inventories.getCountModifier());
 
-            int inTransit = inventories.getTransit();
+            int inTransit = countInTransit(awFirst, inventories);
             int onOrder = inventories.getOrdered();
             int omniPod = countPoddedSpares(campaign, part);
 

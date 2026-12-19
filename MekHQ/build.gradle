@@ -243,13 +243,16 @@ ext {
     // MekHQ runs MegaMek's client and its 3D board in this JVM, so these match MegaMek's mmJvmOptions.
     mhqJvmOptions = [
             '-Xmx4096m',
-            '-XX:+UseZGC',
-            '-XX:+ZGenerational',
             '--add-opens',
             'java.base/java.util=ALL-UNNAMED',
             '--add-opens',
             'java.base/java.util.concurrent=ALL-UNNAMED',
-            '-Dsun.awt.disablegrab=true'
+            '-Dsun.awt.disablegrab=true',
+            // Java4Shell (CVE-2026-114938): the JIT's fast Base64 decoder can write past its buffer on AVX-512 CPUs,
+            // and unit icons, MUL files and campaign journals are Base64. This uses the plain decoder instead. Base64
+            // decoding is rare, so there is no noticeable cost. Remove once Java 21 builds before the fix are no
+            // longer supported.
+            '-XX:-UseBASE64Intrinsics'
     ]
 
     fileStagingDir = "${layout.buildDirectory.get()}/files"
@@ -289,6 +292,7 @@ dependencies {
     implementation 'org.apache.pdfbox:pdfbox:3.0.7'
 
     implementation 'org.commonmark:commonmark:0.28.0'
+    implementation 'org.commonmark:commonmark-ext-gfm-tables:0.28.0'
 
     implementation 'org.jfree:jfreechart:1.5.6'
 
@@ -301,7 +305,8 @@ dependencies {
     // Required for mml printing scaled vector graphics (SVG) - Eclipse IDE Compatibility.
     runtimeOnly 'xml-apis:xml-apis-ext:1.3.04'
 
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
+    // Compile scope, not runtime only: testUtilities.TestEnvironmentIsolation implements the launcher listeners.
+    testImplementation 'org.junit.platform:junit-platform-launcher:6.0.3'
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testImplementation 'org.mockito:mockito-core:5.23.0'
@@ -332,6 +337,8 @@ jar {
                 .findAll { it.name.endsWith(".jar") && !it.name.toLowerCase().startsWith("megamek") }
                 .collect { "lib/${it.name}" }.join(' '))
         attributes "Add-Opens": 'java.base/java.util java.base/java.util.concurrent'
+        // Tells the MegaMek Launcher to wait for the first window (see MegaMek's LauncherReadySignal)
+        attributes "MegaMek-Launcher-Ready": '1'
         attributes "Build-Date": LocalDateTime.now()
         attributes "Sealed": true
     }
@@ -363,10 +370,11 @@ spotless {
     // checkout that has no origin/main to ratchet against.
     enforceCheck = false
 
-    // Until the whole tree has been formatted once, only look at files that differ from origin/main. Pass
+    // Until the whole tree has been formatted once, only look at files that differ from origin/main (or
+    // -PspotlessRatchetFrom=<ref>, which CI sets to the PR's target branch). Pass
     // -PspotlessFullTree to format everything (used for the one-time reformat and to measure it).
     if (!project.hasProperty('spotlessFullTree')) {
-        ratchetFrom 'origin/main'
+        ratchetFrom project.findProperty('spotlessRatchetFrom') ?: 'origin/main'
     }
 
     java {
@@ -394,6 +402,9 @@ spotless {
 def mmDataDir = suiteDataFromPin ? suiteDataRoot.absolutePath : "${rootDir}/../mm-data"
 def mmGeneratedDir = suiteGeneratedRoot.absolutePath
 def mhqDataDir = "${layout.projectDirectory.asFile}/data"
+// Non-suite builds can use a MegaMek checkout predating the shared placeholder rule.
+def defaultPortrait = suiteDataRules.MegaMek.defaultPortrait ?: 'portraits/default.gif'
+def storyPortraits = 'storyarcs/**/images/portraits'
 
 // Never stage macOS/Windows directory-metadata junk, regardless of what a developer's
 // file browser may have dropped into the source tree.
@@ -405,7 +416,12 @@ tasks.withType(Sync).configureEach {
 tasks.register('stageDataImages', Sync) {
     description = "Syncs image data from mm-data"
     group = 'build'
-    from "${mmDataDir}/data/images"
+    from("${mmDataDir}/data/images") {
+        exclude "portraits"
+    }
+    from("${mmDataDir}/data/images") {
+        include defaultPortrait
+    }
     // Mirror faction logos into images/force/Units so MekHQ's force-icon code can resolve
     // them under data/images/force/ without duplicating the files in the source tree.
     from("${mmDataDir}/data/images/universe/factions") {
@@ -473,6 +489,7 @@ tasks.register('stageData', Sync) {
         exclude "fonts"
         exclude "mekfiles"
         exclude "rat"
+        exclude storyPortraits
         exclude "universe/planetary_systems/canon_systems"
         exclude "universe/planetary_systems/connector_systems"
         suiteDataRules.MekHQ.loose.each { pattern -> include pattern }
@@ -611,7 +628,6 @@ tasks.register(suiteVersion != null ? 'copySuiteFiles' : 'stageFiles', Copy) {
     }
 
     from projectDir
-    include "campaigns/The Learning Ropes.cpnx.gz"
     include "data/**"
     include "docs/**"
     include "mmconf/**"
@@ -767,6 +783,12 @@ distributions {
 
             from(fileStagingDir) {
                 exclude 'history.txt'
+                // Non-suite Copy staging can retain files from an older distribution.
+                exclude "data/${storyPortraits}"
+                exclude { entry ->
+                    entry.path.startsWith('data/images/portraits/') &&
+                            entry.path != "data/images/${defaultPortrait}"
+                }
             }
 
             from("${projectDir}/scripts") {

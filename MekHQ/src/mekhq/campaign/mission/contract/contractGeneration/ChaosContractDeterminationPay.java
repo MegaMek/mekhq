@@ -41,11 +41,13 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
 import mekhq.campaign.chaosCampaign.ChaosScaleLimits;
+import mekhq.campaign.digitalGM.stratCon.StratConCombatBonusProjection;
 import mekhq.campaign.finances.Accountant;
 import mekhq.campaign.finances.ContractExpenseProjection;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractSpecialRules.ContractSupportPayments;
 
 /**
  * The default Chaos Campaign pay scheme: monthly and combat pay are derived from the contract's abstract scale and
@@ -67,18 +69,12 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
         if (campaign.getCampaignOptions().get(CampaignOption.TAPER_COMBAT_PAY_AND_SALVAGE_BY_SCALE)) {
             combatPayInSupportPoints = DEFAULT_COMBAT_PAY_MULTIPLIER * ChaosScaleLimits.getTaperedScale(economicScale);
         }
-        // When "Multiply Track Intensity by Scale" is set, a contract fields scale times as many scenarios. Divide
-        // combat pay by scale so it stays flat across those extra scenarios rather than growing with their number.
-        // The track rolls are a whole number, so this divides by the whole Scale even under Fractional Scale.
-        int rollScale = contract.getScale();
-        if ((rollScale > 0) && campaign.getCampaignOptions().get(CampaignOption.MULTIPLY_TRACK_INTENSITY_BY_SCALE)) {
-            combatPayInSupportPoints /= rollScale;
-        }
-        // Likewise for the extra scenarios the minimum track and weekly rolling options bring.
-        double trackRollingMultiplier = TrackIntensityTable.getCombatPayMultiplier(contract.getTrackCount(),
-              campaign.getCampaignOptions().get(CampaignOption.MINIMUM_ONE_TRACK_PER_ROLL),
-              campaign.getCampaignOptions().get(CampaignOption.ROLL_TRACKS_WEEKLY));
-        int roundedCombatPayInSupportPoints = (int) round(combatPayInSupportPoints * trackRollingMultiplier);
+        // A contract brings its combat bonuses a set number of times a month per point of Scale (see
+        // StratConSpawnRates), so combat pay is spread across them: it stays flat however many come, and every contract
+        // type - whether paid through Essential scenarios or the Nav Points that replace them - offers the same total.
+        combatPayInSupportPoints /= StratConCombatBonusProjection.getMonthlyCombatBonusCount(
+              campaign.getCampaignOptions(), contract);
+        int roundedCombatPayInSupportPoints = (int) round(combatPayInSupportPoints);
         return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(roundedCombatPayInSupportPoints,
               shouldConvertSupportPoints(campaign));
     }
@@ -104,20 +100,30 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
      */
     @Override
     public @Nonnull Money getMonthlyPay(Campaign campaign, AbstractContract contract) {
+        return getMonthlyPayAtRate(campaign, contract, contract.getBasePayMultiplier());
+    }
+
+    /** {@link #getMonthlyPay} at the full rate, before the contract's base pay multiplier. */
+    @Override
+    public @Nonnull Money getFullRateMonthlyPay(Campaign campaign, AbstractContract contract) {
+        return getMonthlyPayAtRate(campaign, contract, 1.0);
+    }
+
+    private static Money getMonthlyPayAtRate(Campaign campaign, AbstractContract contract, double basePayMultiplier) {
         boolean isConvertSupportPoints = shouldConvertSupportPoints(campaign);
 
         if (campaign.getCampaignOptions().get(CampaignOption.BASE_PAY_ONLY_CONSIDERS_SCALE)) {
             double economicScale = contract.getEconomicScale(campaign.getCampaignOptions()
                                                                    .get(CampaignOption.USE_FRACTIONAL_SCALE));
             int monthlyPayInSupportPoints = (int) round(DEFAULT_MONTHLY_PAY_MULTIPLIER * economicScale
-                                                              * contract.getBasePayMultiplier());
+                                                              * basePayMultiplier);
             return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(monthlyPayInSupportPoints,
                   isConvertSupportPoints);
         }
 
         Money monthlyPay = getCoveredMonthlyCosts(campaign, contract)
                                  .multipliedBy(getJobShare(campaign, contract))
-                                 .multipliedBy(contract.getBasePayMultiplier());
+                                 .multipliedBy(basePayMultiplier);
         if (isConvertSupportPoints) {
             return monthlyPay;
         }
@@ -129,8 +135,14 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
     }
 
     /**
-     * When contract Scale is capped by the Hiring Hall, the employer only covers the costs of the part of the force the
-     * job needs: the capped Scale as a share of the committed force's Scale.
+     * When the Hiring Hall caps the job's Scale, the employer only covers the costs of the part of the force the job
+     * needs: the capped Scale as a share of the committed force's Scale.
+     *
+     * <p>Both Scales are worked out from the force as it is now, the same way generation caps a contract (see
+     * {@link ChaosScaleLimits#capScaleByHiringHall}), rather than from the Scale stored on the contract. That stored
+     * Scale is a snapshot from when the offer was generated, so comparing it against today's force would treat any
+     * growth since then (units added, or moved into combat formations) as a Hiring Hall cap, and cut Base Pay even
+     * where the Hiring Hall caps nothing.</p>
      *
      * @param campaign the campaign
      * @param contract the contract being paid
@@ -147,25 +159,30 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
 
         PlayerForce playerForce = campaign.getPlayerForce();
         boolean useFractionalScale = campaign.getCampaignOptions().get(CampaignOption.USE_FRACTIONAL_SCALE);
-        double uncappedScale = ChaosContractDeterminationScale.getEconomicScale(
-              AbstractContractGeneration.determineUncappedScale(campaign, playerForce, playerForce.getHangar(), contract),
+        double exactUncappedScale = AbstractContractGeneration.determineUncappedScale(campaign, playerForce,
+              playerForce.getHangar(), contract);
+        double uncappedScale = ChaosContractDeterminationScale.getEconomicScale(exactUncappedScale,
               useFractionalScale);
-        double contractScale = contract.getEconomicScale(useFractionalScale);
-        if (uncappedScale <= 0 || contractScale >= uncappedScale) {
+        double jobScale = ChaosContractDeterminationScale.getEconomicScale(
+              ChaosScaleLimits.capScaleByHiringHall(campaign, exactUncappedScale), useFractionalScale);
+        if (uncappedScale <= 0 || jobScale >= uncappedScale) {
             return 1.0;
         }
 
-        return Math.max(0, contractScale) / uncappedScale;
+        return jobScale / uncappedScale;
     }
 
     /**
-     * The monthly running costs Base Pay covers: salaries, unit maintenance, Hot Spots upkeep, overhead, and food and
-     * housing. Each is only included while the campaign actually charges it. The player force is a single detachment,
-     * so its costs are the detachment's costs.
+     * The monthly running costs Base Pay covers: salaries, unit maintenance, and Hot Spots upkeep. Each is only included
+     * while the campaign actually charges it. The player force is a single detachment, so its costs are the
+     * detachment's costs.
      *
-     * <p>Maintenance and food and housing are projected for the contract itself rather than taken from where the force
-     * is now (see {@link ContractExpenseProjection}): maintenance at the pace and cost multiplier of this contract, and
-     * housing on its target planet.</p>
+     * <p>Overhead and food and housing are left out: the contract's straight support pays those back as they are
+     * charged (see {@link ContractSupportPayments#reimburseMonthlyStraightSupport}), so Base Pay covering them too would
+     * pay for them twice.</p>
+     *
+     * <p>Maintenance is projected for the contract itself rather than taken from where the force is now (see
+     * {@link ContractExpenseProjection}), at the pace and cost multiplier of this contract.</p>
      *
      * @param campaign the campaign
      * @param contract the contract being paid
@@ -189,11 +206,8 @@ public class ChaosContractDeterminationPay extends AbstractContractDetermination
                   contract));
         }
 
-        // These are zero unless their options are enabled
+        // Zero unless its option is enabled
         coveredCosts = coveredCosts.plus(accountant.getHotSpotsUpkeepCosts());
-        coveredCosts = coveredCosts.plus(accountant.getOverheadExpenses());
-        coveredCosts = coveredCosts.plus(ContractExpenseProjection.getMonthlyContractFoodAndHousing(campaign,
-              contract));
 
         return coveredCosts;
     }

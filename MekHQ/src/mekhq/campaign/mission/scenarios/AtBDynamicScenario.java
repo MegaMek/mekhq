@@ -39,15 +39,7 @@ import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignm
 
 import java.io.PrintWriter;
 import java.text.ParseException;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Hashtable;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.Nullable;
@@ -98,6 +90,10 @@ public class AtBDynamicScenario extends AtBScenario {
     private static final String PLAYER_UNIT_SWAP_ID_ELEMENT = "UnitID";
     private static final String PLAYER_UNIT_SWAP_TEMPLATE_ELEMENT = "Template";
     private static final String PLAYER_UNIT_SWAP_ENTITY_ELEMENT = "entity";
+    private static final String PLAYER_UNIT_TEMPLATES_ELEMENT = "playerUnitTemplates";
+    private static final String PLAYER_UNIT_TEMPLATE_ELEMENT = "playerUnitTemplate";
+    private static final String PLAYER_UNIT_TEMPLATE_UNIT_ID_ELEMENT = "unitId";
+    private static final String PLAYER_UNIT_TEMPLATE_NAME_ELEMENT = "templateName";
 
     private ScenarioTemplate template; // the template that is being used to generate this scenario
 
@@ -118,6 +114,9 @@ public class AtBDynamicScenario extends AtBScenario {
 
     // IDs of player forces the player chose to deploy off-board (artillery only) in the deployment wizard.
     private Set<Integer> offBoardForceIDs = new LinkedHashSet<>();
+
+    // IDs of individually deployed player units (auxiliaries) the player chose to deploy off-board (artillery only).
+    private Set<UUID> offBoardUnitIDs = new LinkedHashSet<>();
 
     private boolean finalized;
 
@@ -248,11 +247,56 @@ public class AtBDynamicScenario extends AtBScenario {
         }
     }
 
+    /**
+     * @return the set of individually deployed player unit IDs (auxiliaries) the player chose to deploy off-board
+     *       (artillery only)
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public Set<UUID> getOffBoardUnitIDs() {
+        return offBoardUnitIDs;
+    }
+
+    public void setOffBoardUnitIDs(Set<UUID> offBoardUnitIDs) {
+        this.offBoardUnitIDs = offBoardUnitIDs;
+    }
+
+    /**
+     * @param unitID the individually deployed player unit ID to check
+     *
+     * @return {@code true} if the player marked this unit to deploy off-board
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isUnitDeployingOffBoard(UUID unitID) {
+        return offBoardUnitIDs.contains(unitID);
+    }
+
+    /**
+     * Marks (or unmarks) an individually deployed player unit (an auxiliary) to deploy off-board.
+     *
+     * @param unitID   the player unit ID
+     * @param offBoard {@code true} to deploy the unit off-board, {@code false} to deploy it on-board
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public void setUnitDeployingOffBoard(UUID unitID, boolean offBoard) {
+        if (offBoard) {
+            offBoardUnitIDs.add(unitID);
+        } else {
+            offBoardUnitIDs.remove(unitID);
+        }
+    }
+
     @Override
     public void removeUnit(UUID unitID) {
         super.removeUnit(unitID);
         AtBDynamicScenarioFactory.unbenchAttachedAlly(unitID, this);
         playerUnitTemplates.remove(unitID);
+        offBoardUnitIDs.remove(unitID);
     }
 
     /**
@@ -675,52 +719,146 @@ public class AtBDynamicScenario extends AtBScenario {
 
                 MHQXMLUtility.writeSimpleXMLCloseTag(pw, --indent, PLAYER_UNIT_SWAPS_ELEMENT);
             }
+            writePlayerUnitTemplates(pw, indent);
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "finalized", isFinalized());
 
             if (!offBoardForceIDs.isEmpty()) {
                 MHQXMLUtility.writeSimpleXMLTag(pw, indent, "offBoardForceIDs",
                       offBoardForceIDs.stream().map(String::valueOf).collect(Collectors.joining(",")));
             }
+
+            if (!offBoardUnitIDs.isEmpty()) {
+                MHQXMLUtility.writeSimpleXMLTag(pw, indent, "offBoardUnitIDs",
+                      offBoardUnitIDs.stream().map(UUID::toString).collect(Collectors.joining(",")));
+            }
         }
 
         super.writeToXMLEnd(pw, indent);
     }
 
+    /**
+     * Writes the template each individually deployed unit is linked to. Individual units (auxiliary/leadership,
+     * utility, and hand-assigned units) rejoin the scenario on load without a template, unlike formations, which are
+     * re-linked by {@link #addForces(int)}. Without this they lose their deployment zone and arrival turn on reload.
+     */
+    private void writePlayerUnitTemplates(final PrintWriter printWriter, int indent) {
+        List<Map.Entry<UUID, ScenarioForceTemplate>> linkedUnits = new ArrayList<>();
+        for (Map.Entry<UUID, ScenarioForceTemplate> entry : playerUnitTemplates.entrySet()) {
+            if ((entry.getValue() != null) && containsPlayerUnit(entry.getKey())) {
+                linkedUnits.add(entry);
+            }
+        }
+
+        if (linkedUnits.isEmpty()) {
+            return;
+        }
+
+        MHQXMLUtility.writeSimpleXMLOpenTag(printWriter, indent++, PLAYER_UNIT_TEMPLATES_ELEMENT);
+        for (Map.Entry<UUID, ScenarioForceTemplate> entry : linkedUnits) {
+            MHQXMLUtility.writeSimpleXMLOpenTag(printWriter, indent++, PLAYER_UNIT_TEMPLATE_ELEMENT);
+            MHQXMLUtility.writeSimpleXMLTag(printWriter, indent, PLAYER_UNIT_TEMPLATE_UNIT_ID_ELEMENT, entry.getKey());
+            MHQXMLUtility.writeSimpleXMLTag(printWriter,
+                  indent,
+                  PLAYER_UNIT_TEMPLATE_NAME_ELEMENT,
+                  entry.getValue().getForceName());
+            MHQXMLUtility.writeSimpleXMLCloseTag(printWriter, --indent, PLAYER_UNIT_TEMPLATE_ELEMENT);
+        }
+        MHQXMLUtility.writeSimpleXMLCloseTag(printWriter, --indent, PLAYER_UNIT_TEMPLATES_ELEMENT);
+    }
+
+    /**
+     * Reads the unit-to-template names written by {@link #writePlayerUnitTemplates(PrintWriter, int)}.
+     *
+     * @param templatesNode      the {@value #PLAYER_UNIT_TEMPLATES_ELEMENT} node
+     * @param savedTemplateNames receives each unit ID and the name of the template it was linked to
+     */
+    private void loadPlayerUnitTemplateNames(Node templatesNode, Map<UUID, String> savedTemplateNames) {
+        NodeList templateNodes = templatesNode.getChildNodes();
+        for (int templateIndex = 0; templateIndex < templateNodes.getLength(); templateIndex++) {
+            Node templateNode = templateNodes.item(templateIndex);
+            if (!templateNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_TEMPLATE_ELEMENT)) {
+                continue;
+            }
+
+            UUID unitId = null;
+            String templateName = null;
+            NodeList fieldNodes = templateNode.getChildNodes();
+            for (int fieldIndex = 0; fieldIndex < fieldNodes.getLength(); fieldIndex++) {
+                Node fieldNode = fieldNodes.item(fieldIndex);
+                if (fieldNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_TEMPLATE_UNIT_ID_ELEMENT)) {
+                    try {
+                        unitId = UUID.fromString(fieldNode.getTextContent().trim());
+                    } catch (IllegalArgumentException exception) {
+                        logger.warn("Skipping unreadable unit ID '{}' in the unit templates of scenario {}",
+                              fieldNode.getTextContent().trim(), getName());
+                    }
+                } else if (fieldNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_TEMPLATE_NAME_ELEMENT)) {
+                    templateName = fieldNode.getTextContent().trim();
+                }
+            }
+
+            if ((unitId != null) && !StringUtils.isBlank(templateName)) {
+                savedTemplateNames.put(unitId, templateName);
+            }
+        }
+    }
+
+    /**
+     * Re-links each individually deployed unit to its saved template. Runs once the whole scenario node has been read,
+     * so the scenario template is in place whatever order the elements were written in.
+     */
+    private void restorePlayerUnitTemplates(Map<UUID, String> savedTemplateNames) {
+        if (savedTemplateNames.isEmpty() || (getTemplate() == null)) {
+            return;
+        }
+
+        for (Map.Entry<UUID, String> entry : savedTemplateNames.entrySet()) {
+            ScenarioForceTemplate forceTemplate = getTemplate().getScenarioForces().get(entry.getValue());
+            if (forceTemplate == null) {
+                logger.warn("Unit {} in scenario {} was linked to template '{}', which the scenario no longer has",
+                      entry.getKey(), getName(), entry.getValue());
+                continue;
+            }
+            playerUnitTemplates.put(entry.getKey(), forceTemplate);
+        }
+    }
+
     @Override
-    protected void loadFieldsFromXmlNode(final Node wn, final Version version, final Campaign campaign)
+    protected void loadFieldsFromXmlNode(final Node scenarioNode, final Version version, final Campaign campaign)
           throws ParseException {
-        NodeList nl = wn.getChildNodes();
+        NodeList childNodes = scenarioNode.getChildNodes();
+        Map<UUID, String> savedUnitTemplateNames = new HashMap<>();
 
-        for (int x = 0; x < nl.getLength(); x++) {
-            Node wn2 = nl.item(x);
+        for (int childIndex = 0; childIndex < childNodes.getLength(); childIndex++) {
+            Node childNode = childNodes.item(childIndex);
 
-            if (wn2.getNodeName().equalsIgnoreCase(ScenarioTemplate.ROOT_XML_ELEMENT_NAME)) {
-                setTemplate(ScenarioTemplate.Deserialize(wn2));
-            } else if (wn2.getNodeName().equalsIgnoreCase("effectivePlayerUnitCountMultiplier")) {
-                setEffectivePlayerUnitCountMultiplier(MathUtility.parseDouble(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("effectivePlayerBVMultiplier")) {
-                setEffectivePlayerBVMultiplier(MathUtility.parseDouble(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("friendlyReinforcementDelayReduction")) {
-                setFriendlyReinforcementDelayReduction(MathUtility.parseInt(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("friendlyDelayedReinforcements")) {
-                String[] values = wn2.getTextContent().split(",");
+            if (childNode.getNodeName().equalsIgnoreCase(ScenarioTemplate.ROOT_XML_ELEMENT_NAME)) {
+                setTemplate(ScenarioTemplate.Deserialize(childNode));
+            } else if (childNode.getNodeName().equalsIgnoreCase("effectivePlayerUnitCountMultiplier")) {
+                setEffectivePlayerUnitCountMultiplier(MathUtility.parseDouble(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("effectivePlayerBVMultiplier")) {
+                setEffectivePlayerBVMultiplier(MathUtility.parseDouble(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("friendlyReinforcementDelayReduction")) {
+                setFriendlyReinforcementDelayReduction(MathUtility.parseInt(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("friendlyDelayedReinforcements")) {
+                String[] values = childNode.getTextContent().split(",");
                 for (String value : values) {
                     getFriendlyDelayedReinforcements().add(UUID.fromString(value));
                 }
-            } else if (wn2.getNodeName().equalsIgnoreCase("Instant")) {
-                String[] values = wn2.getTextContent().split(",");
+            } else if (childNode.getNodeName().equalsIgnoreCase("friendlyInstantReinforcements")) {
+                String[] values = childNode.getTextContent().split(",");
                 for (String value : values) {
                     getFriendlyInstantReinforcements().add(UUID.fromString(value));
                 }
-            } else if (wn2.getNodeName().equalsIgnoreCase("hostileReinforcementDelayReduction")) {
-                setHostileReinforcementDelayReduction(MathUtility.parseInt(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("effectiveOpForSkill")) {
-                setEffectiveOpForSkill(SkillLevel.valueOf(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("effectiveOpForQuality")) {
-                setEffectiveOpForQuality(MathUtility.parseInt(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase(PLAYER_UNIT_SWAPS_ELEMENT)) {
-                for (int snsIndex = 0; snsIndex < wn2.getChildNodes().getLength(); snsIndex++) {
-                    Node swapNode = wn2.getChildNodes().item(snsIndex);
+            } else if (childNode.getNodeName().equalsIgnoreCase("hostileReinforcementDelayReduction")) {
+                setHostileReinforcementDelayReduction(MathUtility.parseInt(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("effectiveOpForSkill")) {
+                setEffectiveOpForSkill(SkillLevel.valueOf(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("effectiveOpForQuality")) {
+                setEffectiveOpForQuality(MathUtility.parseInt(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_SWAPS_ELEMENT)) {
+                for (int swapsIndex = 0; swapsIndex < childNode.getChildNodes().getLength(); swapsIndex++) {
+                    Node swapNode = childNode.getChildNodes().item(swapsIndex);
 
                     if (swapNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_SWAP_ELEMENT)) {
                         BenchedEntityData benchedEntityData = new BenchedEntityData();
@@ -742,14 +880,86 @@ public class AtBDynamicScenario extends AtBScenario {
                         playerUnitSwaps.put(playerUnitID, benchedEntityData);
                     }
                 }
-            } else if (wn2.getNodeName().equalsIgnoreCase("finalized")) {
-                setFinalized(Boolean.parseBoolean(wn2.getTextContent().trim()));
-            } else if (wn2.getNodeName().equalsIgnoreCase("offBoardForceIDs")) {
-                loadOffBoardForceIDs(wn2.getTextContent());
+            } else if (childNode.getNodeName().equalsIgnoreCase(PLAYER_UNIT_TEMPLATES_ELEMENT)) {
+                loadPlayerUnitTemplateNames(childNode, savedUnitTemplateNames);
+            } else if (childNode.getNodeName().equalsIgnoreCase("finalized")) {
+                setFinalized(Boolean.parseBoolean(childNode.getTextContent().trim()));
+            } else if (childNode.getNodeName().equalsIgnoreCase("offBoardForceIDs")) {
+                loadOffBoardForceIDs(childNode.getTextContent());
+            } else if (childNode.getNodeName().equalsIgnoreCase("offBoardUnitIDs")) {
+                loadOffBoardUnitIDs(childNode.getTextContent());
             }
         }
 
-        super.loadFieldsFromXmlNode(wn, version, campaign);
+        restorePlayerUnitTemplates(savedUnitTemplateNames);
+
+        super.loadFieldsFromXmlNode(scenarioNode, version, campaign);
+    }
+
+    @Override
+    protected void afterLoadFromXml(final Version version) {
+        super.afterLoadFromXml(version);
+        if (version.isLowerThan(new Version("0.51.02"))) {
+            restoreFixedTimeLimitsFromTemplate();
+        }
+    }
+
+    /**
+     * Older versions overwrote every objective's time limit with the 6-turn default when the scenario was finalized,
+     * including objectives whose template gives a fixed time limit. This puts the template's fixed time limit back on
+     * any such objective that was left at the default.
+     *
+     * <p>Each scenario objective is matched to an unused template objective with the same criterion, amount and
+     * at most/at least direction.</p>
+     *
+     * <p>This is a one-time repair for saves written before the fix, so it only runs for those saves. An objective
+     * left at exactly 6 turns can't be told apart from one a GM deliberately set to 6, so running it on every load
+     * would undo such edits.</p>
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    private void restoreFixedTimeLimitsFromTemplate() {
+        final int overwrittenTimeLimit = 6;
+        ScenarioTemplate scenarioTemplate = getTemplate();
+        if (scenarioTemplate == null) {
+            return;
+        }
+
+        List<ScenarioObjective> unmatchedTemplateObjectives = new ArrayList<>(scenarioTemplate.scenarioObjectives);
+        for (ScenarioObjective scenarioObjective : getScenarioObjectives()) {
+            if ((scenarioObjective == null) ||
+                      (scenarioObjective.getTimeLimitType() != ScenarioObjective.TimeLimitType.Fixed)) {
+                continue;
+            }
+
+            ScenarioObjective matchingTemplateObjective = null;
+            for (ScenarioObjective templateObjective : unmatchedTemplateObjectives) {
+                if ((templateObjective != null) &&
+                          (templateObjective.getTimeLimitType() == ScenarioObjective.TimeLimitType.Fixed) &&
+                          (templateObjective.getObjectiveCriterion() == scenarioObjective.getObjectiveCriterion()) &&
+                          (templateObjective.getPercentage() == scenarioObjective.getPercentage()) &&
+                          Objects.equals(templateObjective.getFixedAmount(), scenarioObjective.getFixedAmount()) &&
+                          (templateObjective.isTimeLimitAtMost() == scenarioObjective.isTimeLimitAtMost())) {
+                    matchingTemplateObjective = templateObjective;
+                    break;
+                }
+            }
+
+            if (matchingTemplateObjective == null) {
+                continue;
+            }
+            unmatchedTemplateObjectives.remove(matchingTemplateObjective);
+
+            Integer templateTimeLimit = matchingTemplateObjective.getTimeLimit();
+            Integer scenarioTimeLimit = scenarioObjective.getTimeLimit();
+            if ((templateTimeLimit != null) && (scenarioTimeLimit != null) &&
+                      (scenarioTimeLimit == overwrittenTimeLimit) && (templateTimeLimit != overwrittenTimeLimit)) {
+                logger.info("Restoring fixed time limit of {} turns (was {}) on an objective in scenario {}",
+                      templateTimeLimit, scenarioTimeLimit, getName());
+                scenarioObjective.setTimeLimit(templateTimeLimit);
+            }
+        }
     }
 
     /**
@@ -774,6 +984,27 @@ public class AtBDynamicScenario extends AtBScenario {
         }
     }
 
+    /**
+     * Restores the off-board unit IDs from their saved comma-separated form. A value that is not a valid UUID is logged
+     * and skipped, so a hand-edited or corrupted save does not abort the scenario load.
+     *
+     * @param content the tag text, a comma-separated list of unit UUIDs; blank entries are ignored
+     */
+    private void loadOffBoardUnitIDs(String content) {
+        for (String value : content.split(",")) {
+            String trimmedValue = value.trim();
+            if (trimmedValue.isBlank()) {
+                continue;
+            }
+            try {
+                offBoardUnitIDs.add(UUID.fromString(trimmedValue));
+            } catch (IllegalArgumentException exception) {
+                logger.warn("Skipping unreadable off-board unit ID '{}' while loading scenario {}",
+                      trimmedValue, getName());
+            }
+        }
+    }
+
     @Override
     public void refresh(Campaign campaign) {
 
@@ -783,6 +1014,10 @@ public class AtBDynamicScenario extends AtBScenario {
     public void clearAllFormationsAndPersonnel(Campaign campaign) {
         playerUnitTemplates.clear();
         playerForceTemplates.clear();
+        // The off-board choices belong to the deployment being cleared; leaving them would carry a stale choice into
+        // the next deployment of the same force or unit.
+        offBoardForceIDs.clear();
+        offBoardUnitIDs.clear();
         super.clearAllFormationsAndPersonnel(campaign);
     }
 

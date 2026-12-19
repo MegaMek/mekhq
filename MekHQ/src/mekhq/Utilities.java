@@ -50,8 +50,14 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
+import java.io.IOException;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.*;
 import java.util.Map.Entry;
 import java.util.function.Consumer;
@@ -116,6 +122,12 @@ public class Utilities {
 
     private static final ResourceBundle resourceMap = ResourceBundle.getBundle("mekhq.resources.Utilities",
           MekHQ.getMHQOptions().getLocale());
+
+    /**
+     * How deep {@link #lastFileModified(String, FilenameFilter)} searches below the starting directory by default: the
+     * directory itself and two levels of subdirectories.
+     */
+    public static final int LAST_FILE_MODIFIED_DEFAULT_DEPTH = 3;
 
     // A couple of arrays for use in the getLevelName() method
     private static final int[] arabicNumbers = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
@@ -226,49 +238,61 @@ public class Utilities {
     }
 
     /**
-     * Returns the last file modified in a directory and all subdirectories that conforms to a FilenameFilter
+     * Returns the last file modified in a directory and its subdirectories, down to
+     * {@link #LAST_FILE_MODIFIED_DEFAULT_DEPTH}, that conforms to a FilenameFilter
      *
-     * @param dir    direction name
+     * @param dir    directory name
      * @param filter filter for the file's name
      *
      * @return the last file modified in that dir that fits the filter
      */
     public static @Nullable File lastFileModified(String dir, FilenameFilter filter) {
-        File fl = new File(dir);
-        long lastMod = Long.MIN_VALUE;
-        File choice = null;
+        return lastFileModified(dir, filter, LAST_FILE_MODIFIED_DEFAULT_DEPTH);
+    }
 
-        File[] files = fl.listFiles(filter);
-        if (files == null) {
+    /**
+     * Returns the last file modified in a directory and its subdirectories that conforms to a FilenameFilter.
+     *
+     * <p>Symbolic links are not followed and unreadable directories are skipped, so a directory with a link loop or a
+     * huge tree (such as a Downloads folder picked as the campaigns directory) cannot stall the search.</p>
+     *
+     * @param dir      directory name
+     * @param filter   filter for the file's name
+     * @param maxDepth how many directory levels to search, where 1 is only the files directly in {@code dir}
+     *
+     * @return the last file modified in that dir that fits the filter
+     */
+    public static @Nullable File lastFileModified(String dir, FilenameFilter filter, int maxDepth) {
+        final Path root = Paths.get(dir);
+        if (!Files.isDirectory(root)) {
             return null;
         }
 
-        for (File file : files) {
-            if (file.lastModified() > lastMod) {
-                choice = file;
-                lastMod = file.lastModified();
-            }
-        }
-
-        // ok now we need to recursively search any subdirectories, so see if they
-        // contain more
-        // recent files
-        files = fl.listFiles();
-        if (files != null) {
-            for (File file : files) {
-                if (!file.isDirectory()) {
-                    continue;
+        final File[] choice = { null };
+        final long[] lastMod = { Long.MIN_VALUE };
+        try {
+            Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), maxDepth, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                    long modified = attributes.lastModifiedTime().toMillis();
+                    if (attributes.isRegularFile() && (modified > lastMod[0])
+                              && filter.accept(file.getParent().toFile(), file.getFileName().toString())) {
+                        choice[0] = file.toFile();
+                        lastMod[0] = modified;
+                    }
+                    return FileVisitResult.CONTINUE;
                 }
 
-                File subFile = lastFileModified(file.getPath(), filter);
-                if ((subFile != null) && (subFile.lastModified() > lastMod)) {
-                    choice = subFile;
-                    lastMod = subFile.lastModified();
+                @Override
+                public FileVisitResult visitFileFailed(Path file, IOException exception) {
+                    return FileVisitResult.CONTINUE;
                 }
-            }
+            });
+        } catch (IOException ex) {
+            LOGGER.error(ex, "Unable to search {} for the last modified file", dir);
         }
 
-        return choice;
+        return choice[0];
     }
 
     @Deprecated(since = "0.51.0", forRemoval = true)
@@ -423,7 +447,7 @@ public class Utilities {
         List<Person> gunners = new ArrayList<>();
         List<Person> vesselCrew = new ArrayList<>();
         Person navigator = null;
-        Person consoleCmdr = null;
+        Person consoleCommander = null;
 
         // If the entire crew is dead, we still want to generate them. This is because
         // they might
@@ -495,7 +519,7 @@ public class Utilities {
                       SkillType.getType(SkillType.S_PILOT_JET).getTarget() - oldCrew.getPiloting(),
                       0);
                 person.addSkill(SkillType.S_GUN_JET,
-                      SkillType.getType(SkillType.S_GUN_JET).getTarget() - oldCrew.getPiloting(),
+                      SkillType.getType(SkillType.S_GUN_JET).getTarget() - oldCrew.getGunnery(),
                       0);
             } else if (unit.getEntity() instanceof ProtoMek) {
                 final megamek.common.enums.Gender gender = oldCrew.getGender();
@@ -509,7 +533,7 @@ public class Utilities {
                       SkillType.getType(SkillType.S_GUN_PROTO).getTarget() - oldCrew.getGunnery(),
                       0);
                 person.addSkill(SkillType.S_PILOT_PROTO,
-                      SkillType.getType(SkillType.S_PILOT_PROTO).getTarget() - oldCrew.getGunnery(),
+                      SkillType.getType(SkillType.S_PILOT_PROTO).getTarget() - oldCrew.getPiloting(),
                       0);
             } else if (unit.getEntity() instanceof VTOL) {
                 final megamek.common.enums.Gender gender = oldCrew.getGender();
@@ -549,43 +573,43 @@ public class Utilities {
             if (oldCrew.getSlotCount() > 1) {
                 // region Multi-Slot Crew
                 for (int slot = 0; slot < oldCrew.getSlotCount(); slot++) {
-                    Person p = null;
+                    Person person = null;
                     if (unit.getEntity() instanceof Mek) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(slot);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.MEKWARRIOR,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_MEK,
+                        person.addSkill(SkillType.S_PILOT_MEK,
                               SkillType.getType(SkillType.S_PILOT_MEK).getTarget() - oldCrew.getPiloting(slot),
                               0);
-                        p.addSkill(SkillType.S_GUN_MEK,
+                        person.addSkill(SkillType.S_GUN_MEK,
                               SkillType.getType(SkillType.S_GUN_MEK).getTarget() - oldCrew.getGunnery(slot),
                               0);
                     } else if (unit.getEntity() instanceof Aero) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(slot);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.AEROSPACE_PILOT,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_AERO,
+                        person.addSkill(SkillType.S_PILOT_AERO,
                               SkillType.getType(SkillType.S_PILOT_AERO).getTarget() - oldCrew.getPiloting(slot),
                               0);
-                        p.addSkill(SkillType.S_GUN_AERO,
+                        person.addSkill(SkillType.S_GUN_AERO,
                               SkillType.getType(SkillType.S_GUN_AERO).getTarget() - oldCrew.getGunnery(slot),
                               0);
                     }
-                    if (null != p) {
+                    if (null != person) {
                         if (!oldCrew.getExternalIdAsString(numberPeopleGenerated).equals("-1")) {
-                            p.setId(UUID.fromString(oldCrew.getExternalIdAsString(numberPeopleGenerated)));
+                            person.setId(UUID.fromString(oldCrew.getExternalIdAsString(numberPeopleGenerated)));
                         }
 
-                        migrateCrewData(p, oldCrew, numberPeopleGenerated++, true);
-                        drivers.add(p);
+                        migrateCrewData(person, oldCrew, numberPeopleGenerated++, true);
+                        drivers.add(person);
                     }
                 }
                 // endregion Multi-Slot Crew
@@ -615,90 +639,90 @@ public class Utilities {
                 }
 
                 for (int slot = 0; slot < driversNeeded; slot++) {
-                    Person p;
+                    Person person;
                     if (unit.getEntity() instanceof SmallCraft || unit.getEntity() instanceof Jumpship) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.VESSEL_PILOT,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_SPACE,
+                        person.addSkill(SkillType.S_PILOT_SPACE,
                               randomSkillFromTarget(SkillType.getType(SkillType.S_PILOT_SPACE).getTarget() -
                                                           oldCrew.getPiloting()),
                               0);
                     } else if (unit.getEntity() instanceof BattleArmor) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.BATTLE_ARMOUR,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_GUN_BA,
+                        person.addSkill(SkillType.S_GUN_BA,
                               randomSkillFromTarget(SkillType.getType(SkillType.S_GUN_BA).getTarget() -
                                                           oldCrew.getGunnery()),
                               0);
                     } else if (unit.getEntity() instanceof Infantry) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.SOLDIER,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_SMALL_ARMS,
+                        person.addSkill(SkillType.S_SMALL_ARMS,
                               randomSkillFromTarget(SkillType.getType(SkillType.S_SMALL_ARMS).getTarget() -
                                                           oldCrew.getGunnery()),
                               0);
                     } else if (unit.getEntity() instanceof VTOL) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_VTOL,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_VTOL,
+                        person.addSkill(SkillType.S_PILOT_VTOL,
                               SkillType.getType(SkillType.S_PILOT_VTOL).getTarget() - oldCrew.getPiloting(),
                               0);
-                        p.addSkill(SkillType.S_GUN_VEE,
+                        person.addSkill(SkillType.S_GUN_VEE,
                               SkillType.getType(SkillType.S_GUN_VEE).getTarget() - oldCrew.getGunnery(),
                               0);
                     } else if (unit.getEntity() instanceof Mek) {
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.MEKWARRIOR,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_MEK,
+                        person.addSkill(SkillType.S_PILOT_MEK,
                               SkillType.getType(SkillType.S_PILOT_MEK).getTarget() - oldCrew.getPiloting(),
                               0);
-                        p.addSkill(SkillType.S_GUN_MEK,
+                        person.addSkill(SkillType.S_GUN_MEK,
                               SkillType.getType(SkillType.S_GUN_MEK).getTarget() - oldCrew.getGunnery(),
                               0);
                     } else {
                         // assume tanker if we got here
                         final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                        p = campaign.getPlayerForce()
+                        person = campaign.getPlayerForce()
                                   .getHumanResources()
                                   .newPerson(campaign,
                                         mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_GROUND,
                                         factionCode,
                                         gender);
-                        p.addSkill(SkillType.S_PILOT_GVEE,
+                        person.addSkill(SkillType.S_PILOT_GVEE,
                               SkillType.getType(SkillType.S_PILOT_GVEE).getTarget() - oldCrew.getPiloting(),
                               0);
-                        p.addSkill(SkillType.S_GUN_VEE,
+                        person.addSkill(SkillType.S_GUN_VEE,
                               SkillType.getType(SkillType.S_GUN_VEE).getTarget() - oldCrew.getGunnery(),
                               0);
                     }
 
-                    migrateCrewData(p, oldCrew, numberPeopleGenerated++, true);
-                    drivers.add(p);
+                    migrateCrewData(person, oldCrew, numberPeopleGenerated++, true);
+                    drivers.add(person);
                 }
 
                 // Re-balance as needed to balance
@@ -715,78 +739,78 @@ public class Utilities {
                 if (!unit.usesSoldiers()) {
                     // Generate gunners for multi-crew vehicles
                     for (int slot = 0; slot < unit.getTotalGunnerNeeds(); slot++) {
-                        Person p;
+                        Person person;
                         if (unit.getEntity() instanceof SmallCraft || unit.getEntity() instanceof Jumpship) {
                             final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                            p = campaign.getPlayerForce()
+                            person = campaign.getPlayerForce()
                                       .getHumanResources()
                                       .newPerson(campaign,
                                             mekhq.campaign.personnel.enums.PersonnelRole.VESSEL_GUNNER,
                                             factionCode,
                                             gender);
-                            p.addSkill(SkillType.S_GUN_SPACE,
+                            person.addSkill(SkillType.S_GUN_SPACE,
                                   randomSkillFromTarget(SkillType.getType(SkillType.S_GUN_SPACE).getTarget() -
                                                               oldCrew.getGunnery()),
                                   0);
                         } else if (unit.getEntity() instanceof Mek) {
                             final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                            p = campaign.getPlayerForce()
+                            person = campaign.getPlayerForce()
                                       .getHumanResources()
                                       .newPerson(campaign,
                                             mekhq.campaign.personnel.enums.PersonnelRole.MEKWARRIOR,
                                             factionCode,
                                             gender);
-                            p.addSkill(SkillType.S_PILOT_MEK,
+                            person.addSkill(SkillType.S_PILOT_MEK,
                                   SkillType.getType(SkillType.S_PILOT_MEK).getTarget() - oldCrew.getPiloting(),
                                   0);
-                            p.addSkill(SkillType.S_GUN_MEK,
+                            person.addSkill(SkillType.S_GUN_MEK,
                                   SkillType.getType(SkillType.S_GUN_MEK).getTarget() - oldCrew.getGunnery(),
                                   0);
                         } else {
                             if (unit.getEntity().getMovementMode().isMarine()) {
                                 final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                                p = campaign.getPlayerForce()
+                                person = campaign.getPlayerForce()
                                           .getHumanResources()
                                           .newPerson(campaign,
                                                 mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_NAVAL,
                                                 factionCode,
                                                 gender);
-                                p.addSkill(SkillType.S_PILOT_MEK,
+                                person.addSkill(SkillType.S_PILOT_NVEE,
                                       SkillType.getType(SkillType.S_PILOT_NVEE).getTarget() - oldCrew.getPiloting(),
                                       0);
                             } else if (unit.getEntity() instanceof VTOL) {
 
                                 final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                                p = campaign.getPlayerForce()
+                                person = campaign.getPlayerForce()
                                           .getHumanResources()
                                           .newPerson(campaign,
                                                 mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_VTOL,
                                                 factionCode,
                                                 gender);
-                                p.addSkill(SkillType.S_PILOT_MEK,
+                                person.addSkill(SkillType.S_PILOT_VTOL,
                                       SkillType.getType(SkillType.S_PILOT_VTOL).getTarget() - oldCrew.getPiloting(),
                                       0);
                             } else {
                                 final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                                p = campaign.getPlayerForce()
+                                person = campaign.getPlayerForce()
                                           .getHumanResources()
                                           .newPerson(campaign,
                                                 mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_GROUND,
                                                 factionCode,
                                                 gender);
-                                p.addSkill(SkillType.S_PILOT_MEK,
+                                person.addSkill(SkillType.S_PILOT_GVEE,
                                       SkillType.getType(SkillType.S_PILOT_GVEE).getTarget() - oldCrew.getPiloting(),
                                       0);
                             }
 
-                            p.addSkill(SkillType.S_GUN_VEE,
+                            person.addSkill(SkillType.S_GUN_VEE,
                                   randomSkillFromTarget(SkillType.getType(SkillType.S_GUN_VEE).getTarget() -
                                                               oldCrew.getGunnery()),
                                   0);
                         }
 
-                        migrateCrewData(p, oldCrew, numberPeopleGenerated++, true);
-                        gunners.add(p);
+                        migrateCrewData(person, oldCrew, numberPeopleGenerated++, true);
+                        gunners.add(person);
                     }
 
                     // Regenerate gunners as needed to balance
@@ -840,7 +864,7 @@ public class Utilities {
             if (unit.canTakeTechOfficer()) {
                 if (unit.getEntity().getMovementMode().isMarine()) {
                     final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                    consoleCmdr = campaign.getPlayerForce()
+                    consoleCommander = campaign.getPlayerForce()
                                         .getHumanResources()
                                         .newPerson(campaign,
                                               mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_NAVAL,
@@ -848,7 +872,7 @@ public class Utilities {
                                               gender);
                 } else if (unit.getEntity() instanceof VTOL) {
                     final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                    consoleCmdr = campaign.getPlayerForce()
+                    consoleCommander = campaign.getPlayerForce()
                                         .getHumanResources()
                                         .newPerson(campaign,
                                               mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_VTOL,
@@ -856,7 +880,7 @@ public class Utilities {
                                               gender);
                 } else {
                     final megamek.common.enums.Gender gender = oldCrew.getGender(numberPeopleGenerated);
-                    consoleCmdr = campaign.getPlayerForce()
+                    consoleCommander = campaign.getPlayerForce()
                                         .getHumanResources()
                                         .newPerson(campaign,
                                               mekhq.campaign.personnel.enums.PersonnelRole.VEHICLE_CREW_GROUND,
@@ -864,7 +888,7 @@ public class Utilities {
                                               gender);
                 }
 
-                migrateCrewData(consoleCmdr, oldCrew, numberPeopleGenerated, false);
+                migrateCrewData(consoleCommander, oldCrew, numberPeopleGenerated, false);
             }
         }
 
@@ -888,8 +912,8 @@ public class Utilities {
         if (null != navigator) {
             result.put(CrewType.NAVIGATOR, Collections.singletonList(navigator));
         }
-        if (null != consoleCmdr) {
-            result.put(CrewType.TECH_OFFICER, Collections.singletonList(consoleCmdr));
+        if (null != consoleCommander) {
+            result.put(CrewType.TECH_OFFICER, Collections.singletonList(consoleCommander));
         }
         // endregion Data Gathering
         return result;

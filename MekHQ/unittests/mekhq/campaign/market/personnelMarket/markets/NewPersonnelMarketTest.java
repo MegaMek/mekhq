@@ -32,7 +32,9 @@
  */
 package mekhq.campaign.market.personnelMarket.markets;
 
+import static mekhq.campaign.market.personnelMarket.markets.NewPersonnelMarket.removeCivilianEntries;
 import static mekhq.campaign.personnel.enums.PersonnelRole.ADMINISTRATOR;
+import static mekhq.campaign.personnel.enums.PersonnelRole.CLOWN;
 import static mekhq.campaign.personnel.enums.PersonnelRole.DEPENDENT;
 import static mekhq.campaign.personnel.enums.PersonnelRole.DOCTOR;
 import static mekhq.campaign.personnel.enums.PersonnelRole.LAM_PILOT;
@@ -43,29 +45,46 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import megamek.common.compute.Compute;
+import mekhq.MHQConstants;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle;
 import mekhq.campaign.market.personnelMarket.records.PersonnelMarketEntry;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.universe.Faction;
+import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
+import org.w3c.dom.Node;
+import org.xml.sax.InputSource;
 
 class NewPersonnelMarketTest {
     static PersonnelMarketEntry marketEntryAdmin = entry(ADMINISTRATOR, 1, 1);
@@ -74,6 +93,69 @@ class NewPersonnelMarketTest {
 
     private static PersonnelMarketEntry entry(PersonnelRole role, int weight, int count) {
         return new PersonnelMarketEntry(weight, role, count, 3050, 3100, DEPENDENT);
+    }
+
+    private static CampaignOptions mockCampaignOptions(Campaign mockCampaign, boolean isCivilianApplicantsDisabled) {
+        CampaignOptions mockCampaignOptions = mock(CampaignOptions.class);
+        when(mockCampaign.getCampaignOptions()).thenReturn(mockCampaignOptions);
+        when(mockCampaignOptions.get(CampaignOption.PERSONNEL_MARKET_DISABLE_CIVILIAN_APPLICANTS))
+              .thenReturn(isCivilianApplicantsDisabled);
+        // Read by the Person constructor
+        when(mockCampaignOptions.get(CampaignOption.TECHS_USE_ADMINISTRATION)).thenReturn(false);
+        when(mockCampaignOptions.get(CampaignOption.IS_ENABLE_SALVAGE_FLAG_BY_DEFAULT)).thenReturn(false);
+        return mockCampaignOptions;
+    }
+
+    @ParameterizedTest
+    @EnumSource(PersonnelMarketStyle.class)
+    void testCreateMarket_FollowsTheStyle(PersonnelMarketStyle style) {
+        assertEquals(style, NewPersonnelMarket.createMarket(style).getAssociatedPersonnelMarketStyle());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PersonnelMarketStyle.class, mode = EnumSource.Mode.EXCLUDE, names = "PERSONNEL_MARKET_DISABLED")
+    void testEnsureMarketStyle_ReplacesTheDisabledMarketOfANewCampaign(PersonnelMarketStyle style) {
+        Campaign campaign = mockCampaign();
+        when(campaign.getPlayerForce().getHumanResources().getNewPersonnelMarket()).thenReturn(new NewPersonnelMarket());
+
+        NewPersonnelMarket.ensureMarketStyle(campaign, style);
+
+        ArgumentCaptor<NewPersonnelMarket> replacement = ArgumentCaptor.forClass(NewPersonnelMarket.class);
+        verify(campaign).setNewPersonnelMarket(replacement.capture());
+        assertEquals(style, replacement.getValue().getAssociatedPersonnelMarketStyle());
+        assertSame(campaign, replacement.getValue().getCampaign());
+    }
+
+    @ParameterizedTest
+    @EnumSource(PersonnelMarketStyle.class)
+    void testEnsureMarketStyle_KeepsAMarketThatAlreadyMatches(PersonnelMarketStyle style) {
+        Campaign campaign = mockCampaign();
+        NewPersonnelMarket currentMarket = NewPersonnelMarket.createMarket(style);
+        when(campaign.getPlayerForce().getHumanResources().getNewPersonnelMarket()).thenReturn(currentMarket);
+
+        NewPersonnelMarket.ensureMarketStyle(campaign, style);
+
+        verify(campaign, never()).setNewPersonnelMarket(any(NewPersonnelMarket.class));
+    }
+
+    @Test
+    void testLastSelectedFilter_SurvivesSavingAndLoading() throws Exception {
+        NewPersonnelMarket market = new NewPersonnelMarket();
+        market.setLastSelectedFilter("MEKWARRIOR");
+        StringWriter xml = new StringWriter();
+        try (PrintWriter writer = new PrintWriter(xml)) {
+            writer.println("<newPersonnelMarket>");
+            market.writePersonnelMarketDataToXML(writer, 1);
+            writer.println("</newPersonnelMarket>");
+        }
+
+        Node node = MHQXMLUtility.newSafeDocumentBuilder()
+                          .parse(new InputSource(new StringReader(xml.toString())))
+                          .getDocumentElement();
+        NewPersonnelMarket loaded = NewPersonnelMarket.generatePersonnelMarketDataFromXML(mockCampaign(), node,
+              MHQConstants.VERSION);
+
+        assertEquals("MEKWARRIOR", loaded.getLastSelectedFilter());
     }
 
     @Test
@@ -491,6 +573,7 @@ class NewPersonnelMarketTest {
     void generateSingleApplicant_returnNullIfApplicantIsNull() {
         // Setup
         Campaign mockCampaign = mockCampaign();
+        mockCampaignOptions(mockCampaign, false);
 
         NewPersonnelMarket market = new NewPersonnelMarket();
         market.setCampaign(mockCampaign);
@@ -526,6 +609,7 @@ class NewPersonnelMarketTest {
     void generateSingleApplicant_returnApplicantIfApplicantIsNotNull() {
         // Setup
         Campaign mockCampaign = mockCampaign();
+        mockCampaignOptions(mockCampaign, false);
 
         NewPersonnelMarket market = new NewPersonnelMarket();
         market.setCampaign(mockCampaign);
@@ -557,5 +641,151 @@ class NewPersonnelMarketTest {
             // Assert
             assertNotNull(applicant);
         }
+    }
+
+    @Test
+    void removeCivilianEntries_removesOnlyCivilians() {
+        // Setup
+        PersonnelMarketEntry clown = entry(CLOWN, 1, 1);
+        PersonnelMarketEntry dependent = entry(DEPENDENT, 1, 1);
+        List<PersonnelMarketEntry> entries = List.of(marketEntryAdmin, clown, marketEntryMekWarrior, dependent);
+
+        // Act
+        List<PersonnelMarketEntry> filteredEntries = removeCivilianEntries(entries);
+
+        // Assert
+        assertEquals(List.of(marketEntryAdmin, marketEntryMekWarrior), filteredEntries);
+    }
+
+    @Test
+    void isCivilianApplicantsDisabled_falseWithoutCampaign() {
+        NewPersonnelMarket market = new NewPersonnelMarket();
+
+        assertFalse(market.isCivilianApplicantsDisabled());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void isCivilianApplicantsDisabled_matchesCampaignOption(boolean isCivilianApplicantsDisabled) {
+        // Setup
+        Campaign mockCampaign = mockCampaign();
+        mockCampaignOptions(mockCampaign, isCivilianApplicantsDisabled);
+
+        NewPersonnelMarket market = new NewPersonnelMarket();
+        market.setCampaign(mockCampaign);
+
+        // Act & Assert
+        assertEquals(isCivilianApplicantsDisabled, market.isCivilianApplicantsDisabled());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 })
+    void generateSingleApplicant_neverPicksCivilianWhenCiviliansDisabled(int randomValue) {
+        // Setup
+        Campaign mockCampaign = mockCampaign();
+        mockCampaignOptions(mockCampaign, true);
+
+        NewPersonnelMarket market = new NewPersonnelMarket();
+        market.setCampaign(mockCampaign);
+        market.setGameYear(3050);
+
+        Faction faction = new Faction();
+        market.setApplicantOriginFactions(List.of(faction));
+
+        Person person = new Person(mockCampaign);
+        when(mockCampaign.getPlayerForce()
+                   .getHumanResources()
+                   .newPerson(ArgumentMatchers.eq(mockCampaign),
+                         ArgumentMatchers.eq(SOLDIER),
+                         ArgumentMatchers.eq(faction.getShortName()),
+                         ArgumentMatchers.eq(megamek.common.enums.Gender.RANDOMIZE))).thenReturn(person);
+
+        // The clown would almost always be picked if civilians were permitted
+        PersonnelMarketEntry clown = new PersonnelMarketEntry(1000, CLOWN, 1, 3000, 3100, CLOWN);
+        PersonnelMarketEntry soldier = new PersonnelMarketEntry(1, SOLDIER, 1, 3000, 3100, SOLDIER);
+
+        Map<PersonnelRole, PersonnelMarketEntry> unorderedMarketEntries = Map.of(SOLDIER, soldier, CLOWN, clown);
+        List<PersonnelMarketEntry> orderedMarketEntries = market.getMarketEntriesAsList(unorderedMarketEntries);
+
+        // Act
+        try (MockedStatic<Compute> mockedRandom = mockStatic(Compute.class)) {
+            mockedRandom.when(() -> Compute.randomInt(anyInt())).thenReturn(0);
+            mockedRandom.when(() -> Compute.randomInt(1001)).thenReturn(randomValue * 100);
+
+            Person applicant = market.generateSingleApplicant(unorderedMarketEntries, orderedMarketEntries);
+
+            // Assert
+            assertEquals(person, applicant);
+        }
+    }
+
+    @Test
+    void generateSingleApplicant_returnNullForCivilianFallbackWhenCiviliansDisabled() {
+        // Setup
+        Campaign mockCampaign = mockCampaign();
+        mockCampaignOptions(mockCampaign, true);
+
+        NewPersonnelMarket market = new NewPersonnelMarket();
+        market.setCampaign(mockCampaign);
+        market.setGameYear(3050);
+
+        Faction faction = new Faction();
+        market.setApplicantOriginFactions(List.of(faction));
+
+        // Ensure an applicant would be generated if the civilian check didn't block it
+        Person person = new Person(mockCampaign);
+        when(mockCampaign.getPlayerForce()
+                   .getHumanResources()
+                   .newPerson(ArgumentMatchers.eq(mockCampaign),
+                         ArgumentMatchers.any(PersonnelRole.class),
+                         ArgumentMatchers.eq(faction.getShortName()),
+                         ArgumentMatchers.eq(megamek.common.enums.Gender.RANDOMIZE))).thenReturn(person);
+
+        // Soldiers aren't available until 3060, so fall back to a civilian profession
+        PersonnelMarketEntry soldier = new PersonnelMarketEntry(1, SOLDIER, 1, 3060, 3100, CLOWN);
+        PersonnelMarketEntry clown = new PersonnelMarketEntry(1, CLOWN, 1, 3000, 3100, CLOWN);
+
+        Map<PersonnelRole, PersonnelMarketEntry> unorderedMarketEntries = Map.of(SOLDIER, soldier, CLOWN, clown);
+        List<PersonnelMarketEntry> orderedMarketEntries = market.getMarketEntriesAsList(unorderedMarketEntries);
+
+        // Act
+        Person applicant = market.generateSingleApplicant(unorderedMarketEntries, orderedMarketEntries);
+
+        // Assert
+        assertNull(applicant);
+    }
+
+    @Test
+    void applyApplicantMultiplier_unchangedWithoutCampaign() {
+        NewPersonnelMarket market = new NewPersonnelMarket();
+
+        assertEquals(30, market.applyApplicantMultiplier(30));
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+          "30, 1.0, 30",
+          "30, 2.0, 60",
+          "30, 0.5, 15",
+          "31, 0.5, 16",
+          "30, 0.1, 3",
+          "30, 0.0, 3", // Clamped to the minimum multiplier
+          "30, -1.0, 3", // Clamped to the minimum multiplier
+          "0, 2.0, 0"
+    })
+    void applyApplicantMultiplier_scalesRolls(int rolls, double multiplier, int expectedRolls) {
+        // Setup
+        Campaign mockCampaign = mockCampaign();
+        CampaignOptions mockCampaignOptions = mockCampaignOptions(mockCampaign, false);
+        when(mockCampaignOptions.get(CampaignOption.PERSONNEL_MARKET_APPLICANT_MULTIPLIER)).thenReturn(multiplier);
+
+        NewPersonnelMarket market = new NewPersonnelMarket();
+        market.setCampaign(mockCampaign);
+
+        // Act
+        int actualRolls = market.applyApplicantMultiplier(rolls);
+
+        // Assert
+        assertEquals(expectedRolls, actualRolls);
     }
 }

@@ -104,7 +104,7 @@ class RepairEngineCharacterizationTest {
     }
 
     private int asTechPoolMinutes() {
-        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes();
+        return campaign.getPlayerForce().getHumanResources().getAsTechPoolMinutes(campaign, null);
     }
 
     private EquipmentPart mediumLaser() {
@@ -334,7 +334,7 @@ class RepairEngineCharacterizationTest {
     void carriedOverJobIsFinishedByTheNewDayPass() {
         MekActuator actuator = actuatorCarriedOverAfterThirtyMinutes();
         tech.resetMinutesLeft(false);
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes(campaign.getCampaignOptions());
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
 
         FixedDieRolls.everyDieShows(3);
         LocationNewDayUtil.processAllLocationUnits(campaign);

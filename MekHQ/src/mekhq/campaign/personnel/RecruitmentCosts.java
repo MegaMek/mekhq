@@ -32,8 +32,11 @@
  */
 package mekhq.campaign.personnel;
 
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
+import jakarta.annotation.Nullable;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
@@ -43,13 +46,13 @@ import mekhq.campaign.personnel.skills.SkillTrainingCosts;
 import mekhq.utilities.spaUtilities.SpaUtilities;
 
 /**
- * The C-bill cost of recruiting a person.
+ * The cost of recruiting a person.
  *
  * <p>Normally a recruit costs {@link #SALARY_MONTHS} months' salary. When recruitment is paid for and skill or SPA
- * training costs C-bills, a recruit instead costs what their training would have cost: every priced experience level
- * their skills have reached if skill training costs C-bills, plus every SPA they hold if SPA training costs C-bills.
+ * training fees are enabled, a recruit instead costs what their training would have cost: every priced experience
+ * level their skills have reached if skill fees are enabled, plus every non-flaw SPA if SPA fees are enabled.
  * Profession, Utility, and Roleplay skills each have their own multiplier (Roleplay defaults to zero, leaving those
- * skills out); other skills and SPAs are multiplied by {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}.</p>
+ * skills out); SPAs are multiplied by {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}.</p>
  *
  * @author Illiani
  * @since 0.51.01
@@ -88,21 +91,37 @@ public final class RecruitmentCosts {
      * @since 0.51.01
      */
     public static Money getRecruitmentCost(Campaign campaign, Person person) {
+        return getRecruitmentCostBreakdown(campaign, person).total();
+    }
+
+    /**
+     * As {@link #getRecruitmentCost(Campaign, Person)}, split into its salary-based and training-based parts, so
+     * anything that shows the cost can show how it is made up.
+     *
+     * @param campaign the campaign
+     * @param person   the recruit
+     *
+     * @return the recruitment cost, by part
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static RecruitmentCostBreakdown getRecruitmentCostBreakdown(Campaign campaign, Person person) {
         if (isUsingTrainingBasedCost(campaign.getCampaignOptions())) {
-            return getTrainingBasedCost(campaign, person);
+            return new RecruitmentCostBreakdown(Money.zero(), getTrainingBasedCostBreakdown(campaign, person));
         }
 
-        return person.getSalary(campaign.getCampaignOptions(),
+        Money salaryCost = person.getSalary(campaign.getCampaignOptions(),
                     campaign.getPlayerForce().isClanForce(),
                     campaign.getLocalDate())
-                     .multipliedBy(SALARY_MONTHS);
+                                 .multipliedBy(SALARY_MONTHS);
+        return new RecruitmentCostBreakdown(salaryCost, null);
     }
 
     /**
      * Gets what a recruit's training would have cost. Each {@link SkillTrainingCategory} of skills is multiplied by its
-     * own recruitment multiplier; other skills and SPAs are multiplied by
-     * {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}. Skill levels are only counted if skill training
-     * costs C-bills, and SPAs only if SPA training does.
+     * own recruitment multiplier; SPAs are multiplied by {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}.
+     * Skill levels and SPAs are only counted when their respective training fees are enabled.
      *
      * @param campaign the campaign
      * @param person   the recruit
@@ -113,23 +132,81 @@ public final class RecruitmentCosts {
      * @since 0.51.01
      */
     public static Money getTrainingBasedCost(Campaign campaign, Person person) {
+        return getTrainingBasedCostBreakdown(campaign, person).total();
+    }
+
+    /**
+     * As {@link #getTrainingBasedCost(Campaign, Person)}, split into the cost of each {@link SkillTrainingCategory} of
+     * skills and of SPAs, with their recruitment multipliers already applied.
+     *
+     * @param campaign the campaign
+     * @param person   the recruit
+     *
+     * @return the training-based recruitment cost, by part
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public static TrainingCostBreakdown getTrainingBasedCostBreakdown(Campaign campaign, Person person) {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        Money trainingCost = Money.zero();
+        Map<SkillTrainingCategory, Money> skillCosts = new EnumMap<>(SkillTrainingCategory.class);
+        for (SkillTrainingCategory category : SkillTrainingCategory.values()) {
+            skillCosts.put(category, Money.zero());
+        }
+
         if (campaignOptions.get(CampaignOption.SKILL_IMPROVEMENTS_COST_C_BILLS)) {
             Map<SkillTrainingCategory, Money> skillTrainingCosts =
                   SkillTrainingCosts.getAccumulatedSkillTrainingCosts(campaign, person);
             for (Map.Entry<SkillTrainingCategory, Money> entry : skillTrainingCosts.entrySet()) {
                 double multiplier = entry.getKey().getRecruitmentCostMultiplier(campaignOptions);
-                trainingCost = trainingCost.plus(entry.getValue().multipliedBy(multiplier));
+                skillCosts.put(entry.getKey(), entry.getValue().multipliedBy(multiplier));
             }
         }
 
+        Money spaCost = Money.zero();
         if (campaignOptions.get(CampaignOption.USE_SPA_TRAINING_COSTS)) {
             double multiplier = campaignOptions.get(CampaignOption.RECRUITMENT_TRAINING_COST_MULTIPLIER);
-            trainingCost = trainingCost.plus(SpaUtilities.getAccumulatedSpaTrainingCost(person)
-                                                   .multipliedBy(multiplier));
+            spaCost = SpaUtilities.getAccumulatedSpaTrainingCost(person,
+                  campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).multipliedBy(multiplier);
         }
 
-        return trainingCost;
+        return new TrainingCostBreakdown(skillCosts, spaCost);
+    }
+
+    /**
+     * A recruitment cost, split by part: either {@link #SALARY_MONTHS} months' salary, or a training-based cost.
+     *
+     * @param salaryCost   the salary-based cost; zero if the recruit is priced by their training
+     * @param trainingCost the training-based cost, or {@code null} if the recruit is priced by their salary
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public record RecruitmentCostBreakdown(Money salaryCost, @Nullable TrainingCostBreakdown trainingCost) {
+        /**
+         * @return the combined cost of every part
+         */
+        public Money total() {
+            return trainingCost == null ? salaryCost : salaryCost.plus(trainingCost.total());
+        }
+    }
+
+    /**
+     * A training-based recruitment cost, split by part. Recruitment multipliers have already been applied.
+     *
+     * @param skillCosts the cost of the recruit's skills in each {@link SkillTrainingCategory}; every category is
+     *                   present
+     * @param spaCost    the cost of the recruit's SPAs
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public record TrainingCostBreakdown(Map<SkillTrainingCategory, Money> skillCosts, Money spaCost) {
+        /**
+         * @return the combined cost of every part
+         */
+        public Money total() {
+            return spaCost.plus(List.copyOf(skillCosts.values()));
+        }
     }
 }

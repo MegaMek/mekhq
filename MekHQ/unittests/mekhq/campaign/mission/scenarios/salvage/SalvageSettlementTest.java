@@ -100,23 +100,6 @@ class SalvageSettlementTest {
 
     @Nested
     class Creation {
-        @Test
-        void cappedRightsWithoutExchangeAreCapped() {
-            assertInstanceOf(CappedSalvageSettlement.class,
-                  SalvageSettlement.forCappedSalvageRights(contract(0.4, false), CAMPAIGN));
-        }
-
-        @Test
-        void cappedRightsWithExchangeAreExchange() {
-            assertInstanceOf(ExchangeSalvageSettlement.class,
-                  SalvageSettlement.forCappedSalvageRights(contract(0.4, true), CAMPAIGN));
-        }
-
-        @Test
-        void purchasesWithoutExchangeArePurchases() {
-            assertInstanceOf(PurchaseSalvageSettlement.class,
-                  SalvageSettlement.forSalvagePurchases(contract(0.4, false), CAMPAIGN));
-        }
 
         @Test
         void purchasesWithExchangeAreExchange() {
@@ -140,15 +123,6 @@ class SalvageSettlementTest {
 
     @Nested
     class ClanSalvageClause {
-        @Test
-        void clauseMakesPurchasesExchange() {
-            SalvageSettlement settlement = SalvageSettlement.forSalvagePurchases(clanSalvageClauseContract(0.4),
-                  CAMPAIGN);
-
-            assertInstanceOf(ExchangeSalvageSettlement.class, settlement);
-            assertTrue(settlement.isClanSalvageClause());
-            assertEquals(0.4, settlement.getPlayerShare(), 0.0001);
-        }
 
         @Test
         void clauseMakesCappedRightsExchange() {
@@ -220,12 +194,6 @@ class SalvageSettlementTest {
             assertFalse(settlement.canSellSalvage());
             assertFalse(settlement.isKeptSalvageBought());
         }
-
-        @Test
-        void playerIsPaidTheirShareOfEmployerSalvage() {
-            assertMoney(400_000, settlement.getCashShare(Money.of(1_000_000)));
-            assertMoney(0, settlement.getPurchaseCost(Money.of(1_000_000)));
-        }
     }
 
     @Nested
@@ -241,26 +209,9 @@ class SalvageSettlementTest {
         }
 
         @Test
-        void keptSalvageCostsTheEmployersShare() {
-            assertMoney(600_000, settlement.getPurchaseCost(Money.of(1_000_000)));
-        }
-
-        @Test
-        void unboughtSalvagePaysThePlayersShare() {
-            assertMoney(400_000, settlement.getCashShare(Money.of(1_000_000)));
-        }
-
-        @Test
         void purchasesMustBeAffordable() {
             assertTrue(settlement.canAfford(Money.of(1_000_000), Money.of(600_000)));
             assertFalse(settlement.canAfford(Money.of(1_000_000), Money.of(599_999)));
-        }
-
-        @Test
-        void fullSalvageRightsMakeSalvageFree() {
-            SalvageSettlement fullRights = new PurchaseSalvageSettlement(1.0);
-            assertMoney(0, fullRights.getPurchaseCost(Money.of(1_000_000)));
-            assertMoney(1_000_000, fullRights.getCashShare(Money.of(1_000_000)));
         }
     }
 

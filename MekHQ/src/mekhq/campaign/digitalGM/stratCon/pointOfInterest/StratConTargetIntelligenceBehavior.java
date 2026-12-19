@@ -55,8 +55,8 @@ import mekhq.campaign.mission.contract.AbstractContract;
  * <p>Which intelligence leads to a facility is settled when the contract is accepted: one per point of the contract's
  * scale, at most (see {@link #onScheduled}), so the facilities it turns up never overwhelm the contract. When any
  * formation deploys onto a lead's hex, there is no roll: a random hostile facility is placed at an eligible hex
- * elsewhere in the sector and revealed, and destroying it becomes a strategic objective of the sector (see
- * {@link StratConContractInitializer#spawnObjectiveFacility}).</p>
+ * elsewhere in the sector and revealed, and destroying it becomes a strategic objective of the sector, which pays the
+ * contract's combat bonus, once, when met (see {@link StratConContractInitializer#spawnObjectiveFacility}).</p>
  *
  * <p>Any other intelligence is followed up with the usual scenario roll. With no scenario, it proves worthless. With
  * one, the enemy was waiting, and the formation is ambushed in a template suited to its unit type; the intelligence is
@@ -91,8 +91,8 @@ public class StratConTargetIntelligenceBehavior extends StratConAmbushPointOfInt
     }
 
     /**
-     * Target intelligence pays no combat bonus of its own: a fight won at an objective facility it turns up pays it, as
-     * any strategic-objective facility's scenario does.
+     * Target intelligence pays no combat bonus of its own: meeting the objective of a facility it turns up pays it,
+     * once (see {@link mekhq.campaign.digitalGM.stratCon.StratConRulesManager#awardFacilityObjectiveCombatBonus}).
      *
      * @author Illiani
      * @since 0.51.01

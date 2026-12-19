@@ -46,7 +46,6 @@ import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.M
 import static mekhq.campaign.personnel.PersonUtility.overrideSkills;
 import static mekhq.campaign.unit.Unit.SITE_FIELD_WORKSHOP;
 import static mekhq.utilities.MHQInternationalization.getFormattedText;
-import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getText;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
@@ -103,7 +102,6 @@ import mekhq.campaign.events.RepairStatusChangedEvent;
 import mekhq.campaign.events.units.UnitChangedEvent;
 import mekhq.campaign.events.units.UnitLogEvent;
 import mekhq.campaign.finances.Money;
-import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.Refit;
@@ -111,7 +109,6 @@ import mekhq.campaign.parts.RefitPartOrders;
 import mekhq.campaign.parts.enums.PartQuality;
 import mekhq.campaign.parts.equipment.AmmoBin;
 import mekhq.campaign.personnel.Person;
-import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.quartermaster.ArmorKitCatalog;
 import mekhq.campaign.personnel.quartermaster.EquipmentKitCatalog;
 import mekhq.campaign.unit.BombUnloader;
@@ -138,13 +135,14 @@ import mekhq.gui.dialog.LargeCraftAmmoSwapDialog;
 import mekhq.gui.dialog.MarkdownEditorDialog;
 import mekhq.gui.dialog.MassMothballDialog;
 import mekhq.gui.dialog.QuirksDialog;
+import mekhq.gui.dialog.SetPartQualityDialog;
 import mekhq.gui.dialog.SmallSVAmmoSwapDialog;
+import mekhq.gui.dialog.crewAssignment.CrewAssignmentDialog;
 import mekhq.gui.dialog.quartermaster.IssueEquipmentDialog;
 import mekhq.gui.dialog.reportDialogs.MaintenanceReportDialog;
 import mekhq.gui.dialog.reportDialogs.MonthlyUnitCostReportDialog;
 import mekhq.gui.dialog.reportDialogs.PartQualityReportDialog;
 import mekhq.gui.menus.AssignUnitToForceMenu;
-import mekhq.gui.menus.AssignUnitToPersonMenu;
 import mekhq.gui.menus.ExportUnitSpriteMenu;
 import mekhq.gui.menus.LocationMenu;
 import mekhq.gui.menus.TransportAssignmentMenus;
@@ -155,7 +153,6 @@ import mekhq.gui.utilities.StaticChecks;
 public class UnitTableMouseAdapter extends JPopupMenuAdapter {
     private static final MMLogger LOGGER = MMLogger.create(UnitTableMouseAdapter.class);
 
-    private static final String RESOURCE_BUNDLE = "mekhq.resources.GUI";
 
     // region Variable Declarations
     private final CampaignGUI gui;
@@ -189,8 +186,6 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
     public static final String COMMAND_EDIT_REPAIR_LOG = "EDIT_REPAIR_LOG";
 
     public static final String COMMAND_HIRE_FULL = "HIRE_FULL";
-    public static final String COMMAND_FILL_TEMP_CREW = "FILL_TEMP_CREW";
-    public static final String COMMAND_REMOVE_TEMP_CREW = "REMOVE_TEMP_CREW";
     public static final String COMMAND_DISBAND = "DISBAND";
     public static final String COMMAND_SELL = "SELL";
     public static final String COMMAND_LOSS = "LOSS";
@@ -233,6 +228,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
     public static final String COMMAND_EDIT_DAMAGE = "EDIT_DAMAGE";
     public static final String COMMAND_RESTORE_UNIT = "RESTORE_UNIT";
     public static final String COMMAND_SET_QUALITY = "SET_QUALITY";
+    public static final String COMMAND_SET_PART_QUALITY = "SET_PART_QUALITY";
     // endregion GM Commands
     // endregion Commands
 
@@ -344,6 +340,9 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                     MekHQ.triggerEvent(new UnitChangedEvent(unit));
                 }
             }
+        } else if (command.equals(COMMAND_SET_PART_QUALITY)) { // Single Unit only
+            boolean reverse = gui.getCampaign().getCampaignOptions().get(CampaignOption.REVERSE_QUALITY_NAMES);
+            new SetPartQualityDialog(gui.getFrame(), selectedUnit, reverse).setVisible(true);
         } else if (command.equals(COMMAND_SELL)) {
             Money totalValue = Money.zero();
             List<Unit> sellableUnits = new ArrayList<>();
@@ -353,7 +352,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                 }
                 if (!unit.isDeployed()) {
                     sellableUnits.add(unit);
-                    totalValue = totalValue.plus(unit.getSellValue());
+                    totalValue = totalValue.plus(unit.getSalePrice());
                 }
             }
 
@@ -370,23 +369,21 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
 
             // Cancel is first (index 0), so closing dialog via X defaults to cancel
             List<String> buttons = List.of(
-                  getFormattedTextAt(RESOURCE_BUNDLE, "sellUnit.buttonCancel"),
-                  getFormattedTextAt(RESOURCE_BUNDLE, "sellUnit.buttonConfirm"));
+                  getFormattedText("sellUnit.buttonCancel"),
+                  getFormattedText("sellUnit.buttonConfirm"));
 
             final int confirmDialogIndex = 1;
 
             String message;
             if (sellableUnits.size() == 1) {
                 Unit unit = sellableUnits.getFirst();
-                message = getFormattedTextAt(
-                      RESOURCE_BUNDLE,
+                message = getFormattedText(
                       "sellUnit.message.single",
                       commanderAddress,
                       unit.getName(),
                       unit.getSellValueBreakdown());
             } else {
-                message = getFormattedTextAt(
-                      RESOURCE_BUNDLE,
+                message = getFormattedText(
                       "sellUnit.message.multiple",
                       commanderAddress,
                       totalValue.toAmountString());
@@ -541,58 +538,6 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                     }
                 }
             }
-        } else if (command.equals(COMMAND_FILL_TEMP_CREW)) {
-            // Only works on single selected unit
-            if (units.length == 1) {
-                Unit unit = units[0];
-                int currentCrew = unit.getActiveCrew().size();
-                int fullCrew = unit.getFullCrewSize();
-
-                // Can't add temp crew if no real Person exists
-                if (currentCrew == 0) {
-                    return;
-                }
-
-                // Maximum temp crew for this unit is (fullCrewSize - currentCrew)
-                // This ensures the unit is at full strength
-                int maxTempCrewForUnit = fullCrew - currentCrew;
-
-                // Determine the appropriate crew role for this unit
-                PersonnelRole crewRole = unit.getDriverRole();
-
-                if (crewRole != null) {
-                    mekhq.campaign.Campaign campaign = gui.getCampaign();
-                    if (campaign.getPlayerForce()
-                              .getHumanResources()
-                              .isBlobCrewEnabled(crewRole, campaign.getCampaignOptions())) {
-                        int currentTempCrew = unit.getTempCrewByPersonnelRole(crewRole);
-                        int needed = maxTempCrewForUnit - currentTempCrew;
-
-                        if (needed > 0) {
-                            // Check available pool for this crew type
-                            Campaign campaign1 = gui.getCampaign();
-                            int availableInPool = campaign1.getPlayerForce()
-                                                        .getHumanResources()
-                                                        .getAvailableTempCrewPool(campaign1, crewRole);
-                            int toAssign = Math.min(needed, availableInPool);
-
-                            if (toAssign > 0) {
-                                unit.setTempCrew(crewRole, currentTempCrew + toAssign);
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (command.equals(COMMAND_REMOVE_TEMP_CREW)) {
-            // Remove all temp crew from selected unit(s)
-            for (Unit unit : units) {
-                // Clear all temp crew by iterating through all personnel roles
-                for (PersonnelRole role : PersonnelRole.values()) {
-                    if (unit.getTempCrewByPersonnelRole(role) > 0) {
-                        unit.setTempCrew(role, 0);
-                    }
-                }
-            }
         } else if (command.equals(COMMAND_CUSTOMIZE)) { // Single Unit only
             gui.getMekLabTab().loadUnit(selectedUnit);
             gui.setSelectedTab(gui.getMekLabTab());
@@ -654,17 +599,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
         } else if (command.equals(COMMAND_CANCEL_ORDER)) {
             for (Unit u : units) {
-                Money refundAmount = u.getBuyCost()
-                                           .multipliedBy(gui.getCampaign()
-                                                               .getCampaignOptions()
-                                                               .get(CampaignOption.CANCELLED_ORDER_REFUND_MULTIPLIER));
-                if (gui.getCampaign().removeUnit(u.getId())) {
-                    gui.getCampaign().getPlayerForce().getFinances()
-                          .credit(TransactionType.EQUIPMENT_PURCHASE,
-                                gui.getCampaign().getLocalDate(),
-                                refundAmount,
-                                "refund for cancelled equipment sale");
-                }
+                gui.getCampaign().getQuartermaster().cancelUnitOrder(u);
             }
         } else if (command.equals(COMMAND_ARRIVE)) {
             for (Unit u : units) {
@@ -742,8 +677,8 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             MekHQ.triggerEvent(new UnitChangedEvent(selectedUnit));
         } else if (command.equals(COMMAND_FLUFF_NAME)) { // Single Unit only
             String fluffName = (String) JOptionPane.showInputDialog(gui.getFrame(),
-                  "Name for this unit?",
-                  "Unit Name",
+                  getText("editUnitName.message"),
+                  getText("editUnitName.title"),
                   JOptionPane.QUESTION_MESSAGE,
                   null,
                   null,
@@ -806,7 +741,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
 
             for (Unit unit : units) {
                 if (unit.isSalvage()) {
-                    campaign.addReport(TECHNICAL, getFormattedTextAt(RESOURCE_BUNDLE, "maintenanceAdHoc.salvage",
+                    campaign.addReport(TECHNICAL, getFormattedText("maintenanceAdHoc.salvage",
                           unit.getHyperlinkedName()));
                     continue;
                 }
@@ -816,7 +751,13 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                     continue;
                 }
 
+                boolean wasMaintenanceDue = unit.getDaysSinceMaintenance() != 0;
                 Maintenance.performImmediateMaintenance(campaign, unit);
+
+                boolean wasMaintained = wasMaintenanceDue && (unit.getDaysSinceMaintenance() == 0);
+                if (wasMaintained && (units.length == 1)) {
+                    new MaintenanceReportDialog(gui.getFrame(), unit).setVisible(true);
+                }
             }
         }
     }
@@ -845,11 +786,10 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                     // that the mothballing only gets the minutes left over
                     if (JOptionPane.YES_OPTION !=
                               JOptionPane.showConfirmDialog(gui.getFrame(),
-                                    getFormattedTextAt(RESOURCE_BUNDLE,
-                                          "mothballUnit.maintenanceFirst.text",
+                                    getFormattedText("mothballUnit.maintenanceFirst.text",
                                           tech.getFullName(),
                                           tech.getTechUnits().size()),
-                                    getFormattedTextAt(RESOURCE_BUNDLE, "mothballUnit.maintenanceFirst.title"),
+                                    getFormattedText("mothballUnit.maintenanceFirst.title"),
                                     JOptionPane.YES_NO_OPTION)) {
                         tech = null;
                     }
@@ -1085,7 +1025,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
 
             // Unload all bombs, from one aircraft or a whole selection
             if (isAnyCarryingBombs(units)) {
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "unloadAllBombs.text"));
+                menuItem = new JMenuItem(getText("unloadAllBombs.text"));
                 menuItem.setActionCommand(COMMAND_UNLOAD_ALL_BOMBS);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
@@ -1110,14 +1050,14 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
 
             if (oneActive) {
-                menuItem = new JMenuItem(oneSelected ? "Mothball" : "Mass Mothball");
+                menuItem = new JMenuItem(getText(oneSelected ? "mothballUnit.text" : "mothballUnit.mass.text"));
                 menuItem.setActionCommand(COMMAND_MOTHBALL);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
             }
 
             if (oneMothballed) {
-                menuItem = new JMenuItem(oneSelected ? "Activate" : "Mass Activate");
+                menuItem = new JMenuItem(getText(oneSelected ? "activateUnit.text" : "activateUnit.mass.text"));
                 menuItem.setActionCommand(COMMAND_ACTIVATE);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
@@ -1130,7 +1070,11 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                 popup.add(menuItem);
             }
 
-            JMenuHelpers.addMenuIfNonEmpty(popup, new AssignUnitToPersonMenu(gui.getCampaign(), units));
+            menuItem = new JMenuItem(resources.getString("crewAssignment.text"));
+            menuItem.setToolTipText(resources.getString("crewAssignment.toolTipText"));
+            menuItem.addActionListener(evt -> CrewAssignmentDialog.showFor(gui.getFrame(), gui.getCampaign(),
+                  List.of(units), List.of()));
+            popup.add(menuItem);
 
             JMenuHelpers.addMenuIfNonEmpty(popup, new AssignUnitToForceMenu(gui.getCampaign(), units));
 
@@ -1186,7 +1130,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
 
             if (oneSelected && gui.getCampaign().getCampaignOptions().get(CampaignOption.CHECK_MAINTENANCE)) {
-                menuItem = new JMenuItem("Show Part Quality Report");
+                menuItem = new JMenuItem(getText("partsQualityReport.text"));
                 menuItem.setActionCommand(COMMAND_PARTS_REPORT);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
@@ -1245,9 +1189,9 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                       && RefitPartOrders.isEverythingOrderedAheadHere(gui.getCampaign(), unit);
                 if (isPendingRefitReady) {
                     String pendingRefitModel = unit.getPendingRefitModel();
-                    menuItem = new JMenuItem(getFormattedTextAt(RESOURCE_BUNDLE, "beginPendingRefit.text",
+                    menuItem = new JMenuItem(getFormattedText("beginPendingRefit.text",
                           pendingRefitModel));
-                    menuItem.setToolTipText(getFormattedTextAt(RESOURCE_BUNDLE, "beginPendingRefit.tooltip",
+                    menuItem.setToolTipText(getFormattedText("beginPendingRefit.tooltip",
                           pendingRefitModel));
                     menuItem.addActionListener(event -> gui.beginPendingRefit(unit));
                     menu.add(menuItem);
@@ -1261,8 +1205,8 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                     }
                 }
                 if (isAnyRefitPending) {
-                    menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "forgetPendingRefit.text"));
-                    menuItem.setToolTipText(getTextAt(RESOURCE_BUNDLE, "forgetPendingRefit.tooltip"));
+                    menuItem = new JMenuItem(getText("forgetPendingRefit.text"));
+                    menuItem.setToolTipText(getText("forgetPendingRefit.tooltip"));
                     menuItem.setActionCommand(COMMAND_FORGET_PENDING_REFIT);
                     menuItem.addActionListener(this);
                     menu.add(menuItem);
@@ -1279,7 +1223,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                           && (unit.getRefit().getTech() == null)
                           && !unit.isSelfCrewed();
                     if (isRefitWithoutTech) {
-                        menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "assignRefitTech.text"));
+                        menuItem = new JMenuItem(getText("assignRefitTech.text"));
                         menuItem.setActionCommand(COMMAND_ASSIGN_REFIT_TECH);
                         menuItem.addActionListener(this);
                         menu.add(menuItem);
@@ -1314,55 +1258,6 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                 }
             }
 
-            // fill with temp crew (blob crew)
-            if (oneSelected && canUnitUseTempCrew(unit)) {
-                int currentCrew = unit.getActiveCrew().size();
-                int currentTempCrew = unit.getTotalTempCrew();
-                int fullCrew = unit.getFullCrewSize();
-
-                // Determine why filling might not be possible
-                String fillDisabledReason = null;
-                if (currentCrew == 0) {
-                    fillDisabledReason = getText("tempCrew.fillWithTempCrew.noCommander");
-                } else if (currentCrew + currentTempCrew >= fullCrew) {
-                    fillDisabledReason = getText("tempCrew.fillWithTempCrew.atFullStrength");
-                } else {
-                    PersonnelRole crewRole = unit.getDriverRole();
-                    mekhq.campaign.Campaign campaign = gui.getCampaign();
-                    Campaign campaign1 = gui.getCampaign();
-                    boolean hasPool = crewRole != null
-                                            &&
-                                            campaign.getPlayerForce()
-                                                  .getHumanResources()
-                                                  .isBlobCrewEnabled(crewRole, campaign.getCampaignOptions())
-                                            &&
-                                            campaign1.getPlayerForce()
-                                                  .getHumanResources()
-                                                  .getAvailableTempCrewPool(campaign1, crewRole) > 0;
-                    if (!hasPool) {
-                        fillDisabledReason = getText("tempCrew.fillWithTempCrew.noPoolAvailable");
-                    }
-                }
-
-                menuItem = new JMenuItem(getText("tempCrew.fillWithTempCrew"));
-                menuItem.setActionCommand(COMMAND_FILL_TEMP_CREW);
-                menuItem.addActionListener(this);
-                if (fillDisabledReason != null) {
-                    menuItem.setEnabled(false);
-                    menuItem.setToolTipText(fillDisabledReason);
-                }
-                popup.add(menuItem);
-
-                menuItem = new JMenuItem(getText("tempCrew.removeTempCrew"));
-                menuItem.setActionCommand(COMMAND_REMOVE_TEMP_CREW);
-                menuItem.addActionListener(this);
-                if (currentTempCrew == 0) {
-                    menuItem.setEnabled(false);
-                    menuItem.setToolTipText(getText("tempCrew.removeTempCrew.noTempCrew"));
-                }
-                popup.add(menuItem);
-            }
-
             if (Stream.of(units).allMatch(u -> u.getCamouflage().equals(units[0].getCamouflage()))) {
                 menuItem = new JMenuItem(gui.getResourceMap().getString("customizeMenu.individualCamo.text"));
                 menuItem.setActionCommand(COMMAND_INDI_CAMO);
@@ -1385,43 +1280,43 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
 
             if (oneSelected && gui.getCampaign().getCampaignOptions().get(CampaignOption.USE_QUIRKS)) {
-                menuItem = new JMenuItem("Edit Quirks");
+                menuItem = new JMenuItem(getText("editUnitQuirks.text"));
                 menuItem.setActionCommand(COMMAND_QUIRKS);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
             }
 
             if (oneSelected) {
-                JMenu unitHistoryMenu = new JMenu(getTextAt(RESOURCE_BUNDLE, "unitHistoryMenu.text"));
+                JMenu unitHistoryMenu = new JMenu(getText("unitHistoryMenu.text"));
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitHistory.text"));
+                menuItem = new JMenuItem(getText("editUnitHistory.text"));
                 menuItem.setActionCommand(COMMAND_CHANGE_HISTORY);
                 menuItem.addActionListener(this);
                 unitHistoryMenu.add(menuItem);
 
-                JMenu editLogsMenu = new JMenu(getTextAt(RESOURCE_BUNDLE, "editUnitLogsMenu.text"));
+                JMenu editLogsMenu = new JMenu(getText("editUnitLogsMenu.text"));
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitLog.text"));
+                menuItem = new JMenuItem(getText("editUnitLog.text"));
                 menuItem.setActionCommand(COMMAND_EDIT_UNIT_LOG);
                 menuItem.addActionListener(this);
                 editLogsMenu.add(menuItem);
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitKillLog.text"));
+                menuItem = new JMenuItem(getText("editUnitKillLog.text"));
                 menuItem.setActionCommand(COMMAND_EDIT_KILL_LOG);
                 menuItem.addActionListener(this);
                 editLogsMenu.add(menuItem);
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitCrewLog.text"));
+                menuItem = new JMenuItem(getText("editUnitCrewLog.text"));
                 menuItem.setActionCommand(COMMAND_EDIT_CREW_LOG);
                 menuItem.addActionListener(this);
                 editLogsMenu.add(menuItem);
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitDeploymentLog.text"));
+                menuItem = new JMenuItem(getText("editUnitDeploymentLog.text"));
                 menuItem.setActionCommand(COMMAND_EDIT_DEPLOYMENT_LOG);
                 menuItem.addActionListener(this);
                 editLogsMenu.add(menuItem);
 
-                menuItem = new JMenuItem(getTextAt(RESOURCE_BUNDLE, "editUnitRepairLog.text"));
+                menuItem = new JMenuItem(getText("editUnitRepairLog.text"));
                 menuItem.setActionCommand(COMMAND_EDIT_REPAIR_LOG);
                 menuItem.addActionListener(this);
                 editLogsMenu.add(menuItem);
@@ -1432,7 +1327,7 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
             }
 
             if (oneSelected) {
-                menuItem = new JMenuItem("Name Unit");
+                menuItem = new JMenuItem(getText("nameUnit.text"));
                 menuItem.setActionCommand(COMMAND_FLUFF_NAME);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
@@ -1453,12 +1348,12 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
 
             // transport assignment (ship / tactical / tow), same actions as the TO&E tab
             TransportAssignmentMenus.addTransportMenus(gui.getFrame(), popup, gui.getCampaign(),
-                  Arrays.asList(units));
+                  Arrays.asList(units), false);
 
             // sell unit
             if (!allDeployed && gui.getCampaign().getCampaignOptions().get(CampaignOption.SELL_UNITS)) {
                 popup.addSeparator();
-                menuItem = new JMenuItem("Sell Unit");
+                menuItem = new JMenuItem(getText(oneSelected ? "sellUnit.text" : "sellUnit.multiple.text"));
                 menuItem.setActionCommand(COMMAND_SELL);
                 menuItem.addActionListener(this);
                 popup.add(menuItem);
@@ -1574,6 +1469,13 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
                 menuItem.addActionListener(this);
                 menu.add(menuItem);
 
+                if (oneSelected) {
+                    menuItem = new JMenuItem(getText("setPartQuality.text"));
+                    menuItem.setActionCommand(COMMAND_SET_PART_QUALITY);
+                    menuItem.addActionListener(this);
+                    menu.add(menuItem);
+                }
+
                 if (oneNotPresent) {
                     menuItem = new JMenuItem("Unit Arrives Immediately");
                     menuItem.setActionCommand(COMMAND_ARRIVE);
@@ -1646,50 +1548,4 @@ public class UnitTableMouseAdapter extends JPopupMenuAdapter {
         MekSummaryCache.refreshUnitData(false);
     }
 
-    /**
-     * Determines if the specified unit can use temporary crew based on its type and campaign settings.
-     *
-     * @param unit the unit to check
-     *
-     * @return true if the unit can use temp crew, false otherwise
-     */
-    private boolean canUnitUseTempCrew(Unit unit) {
-        if (unit == null || unit.getEntity() == null) {
-            return false;
-        }
-
-        PersonnelRole driverRole = unit.getDriverRole();
-        PersonnelRole gunnerRole = unit.getGunnerRole();
-
-        // Check if driver role is enabled
-        if (driverRole != null) {
-            mekhq.campaign.Campaign campaign = gui.getCampaign();
-            if (campaign.getPlayerForce()
-                      .getHumanResources()
-                      .isBlobCrewEnabled(driverRole, campaign.getCampaignOptions())) {
-                return true;
-            }
-        }
-
-        // Check if gunner role is enabled (and different from driver)
-        if (gunnerRole != null && !gunnerRole.equals(driverRole)) {
-            mekhq.campaign.Campaign campaign = gui.getCampaign();
-            if (campaign.getPlayerForce()
-                      .getHumanResources()
-                      .isBlobCrewEnabled(gunnerRole, campaign.getCampaignOptions())) {
-                return true;
-            }
-        }
-
-        // For vessels, also check vessel crew
-        if (unit.getEntity().isSmallCraft() || unit.getEntity().isLargeCraft()) {
-            mekhq.campaign.Campaign campaign = gui.getCampaign();
-            return campaign.getPlayerForce()
-                         .getHumanResources()
-                         .isBlobCrewEnabled(mekhq.campaign.personnel.enums.PersonnelRole.VESSEL_CREW,
-                               campaign.getCampaignOptions());
-        }
-
-        return false;
-    }
 }

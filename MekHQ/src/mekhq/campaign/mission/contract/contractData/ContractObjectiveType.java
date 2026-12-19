@@ -47,7 +47,7 @@ public enum ContractObjectiveType {
           MissionLocationProfile.DEEP_RAID),
     CADRE_DUTY("ContractObjectiveType.CADRE_DUTY.text", "ContractObjectiveType.CADRE_DUTY.toolTipText",
           ChaosObjectiveType.CADRE_DUTY,
-          EnemySelectionProfile.RAIDERS,
+          EnemySelectionProfile.EMPLOYER,
           MissionLocationProfile.REAR_AREA),
     DIVERSIONARY_RAID("ContractObjectiveType.DIVERSIONARY_RAID.text",
           "ContractObjectiveType.DIVERSIONARY_RAID.toolTipText",
@@ -263,6 +263,11 @@ public enum ContractObjectiveType {
         return this == UNDEFINED;
     }
 
+    /**
+     * @return {@code true} for the garrison-type objectives: Garrison Duty, Cadre Duty, Security Duty, Riot Duty, and
+     *       Retainer. These follow the garrison raid model: the contract begins peaceful, and each month there is a
+     *       chance the enemy raids (see {@link mekhq.campaign.mission.contract.utilities.MHQMorale#checkMorale}).
+     */
     public boolean isGarrisonType() {
         return isGarrisonDuty() || isCadreDuty() || isSecurityDuty() || isRiotDuty() || isRetainer();
     }

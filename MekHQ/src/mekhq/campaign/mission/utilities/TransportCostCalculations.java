@@ -37,11 +37,7 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 import static java.lang.Math.round;
 import static megamek.common.units.Jumpship.DRIVE_CORE_NONE;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_ELITE;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_HEROIC;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_LEGENDARY;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_REGULAR;
-import static mekhq.campaign.personnel.skills.SkillType.EXP_VETERAN;
+import static mekhq.campaign.mission.contract.contractGeneration.AbstractContractDeterminationPay.DEFAULT_TRANSPORT_COST_MULTIPLIER;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.ReportingUtilities.CLOSING_SPAN_TAG;
 import static mekhq.utilities.ReportingUtilities.getNegativeColor;
@@ -52,6 +48,7 @@ import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.codeUtilities.MathUtility;
@@ -67,9 +64,13 @@ import megamek.common.units.PlatoonType;
 import megamek.common.units.SpaceStation;
 import megamek.logging.MMLogger;
 import mekhq.campaign.JumpPath;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.chaosCampaign.ChaosCampaignUtilities;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
+import mekhq.campaign.mission.contract.contractGeneration.ChaosContractDeterminationScale;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
@@ -78,15 +79,22 @@ import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.PlanetarySystem;
 
 /**
- * Calculates transportation costs and requirements for moving a force, based on the units, personnel, hangar space, and
- * cargo present.
+ * Calculates the transport a force lacks and what its jumps cost.
  *
- * <p>This class supports cost estimation for DropShip bays, JumpShip collars, cargo space, and passenger transport
- * based on BattleTech Campaign Operations and other related rulesets. It handles per-day cost scaling, as well as cost
- * multipliers based on crew experience.</p>
+ * <p>The requirements (DropShip bays, JumpShip collars, cargo space and passenger berths the force must hire) follow
+ * BattleTech Campaign Operations, pg 43. Each is weighted by its Campaign Operations daily hire rate, which is used only
+ * to work out how much of the force's transport has to be hired: its transport need.</p>
  *
- * <p>Usage: Create an instance with the unit's hangar, relevant personnel, and statistics, then
- * call {@link #calculateJumpCostForEachDay()} or {@link #calculateJumpCostForEntireJourney(int, int)}.</p>
+ * <p>The money charged for travel follows the Chaos Campaign (Hot Spots: Draconis Reach first printing pg 26): a
+ * journey of one or more jumps costs 50 support points plus 50 support points per jump, per point of travel Scale,
+ * multiplied by the transport need. The flat part is a {@link #getJourneyFee journey fee} paid once per journey; the
+ * rest is the {@link #getCostPerJump cost per jump}. A force that carries itself pays nothing, and travel within a
+ * system is free. Contract transport pay is worked out from the same cost, so the employer reimburses what the trip
+ * actually costs.</p>
+ *
+ * <p>Usage: create an instance for the traveling units, personnel and spare parts, then call
+ * {@link #calculateJourneyCost(CampaignOptions, int)}, {@link #getJourneyFee(CampaignOptions)} or
+ * {@link #getCostPerJump(CampaignOptions)}.</p>
  *
  * <p><b>A Rules Note:</b> The rules state that Space Stations must be shut down for jump transit. We received a
  * rule clarification that this was intended to take them out of combat and not render them wholly inoperable for
@@ -107,15 +115,11 @@ public class TransportCostCalculations {
     // Collar hiring is per week. There are 7 days in a week. Therefore, the cost/day is the base cost divided by 7
     private static final double PER_DAY_WEEK = 7.0;
 
-    private static final double LEGENDARY_CREW_MULTIPLIER = 3.0; // Unofficial
-    private static final double HEROIC_CREW_MULTIPLIER = 2.5; // Unofficial
-    private static final double ELITE_CREW_MULTIPLIER = 2.0;
-    private static final double VETERAN_CREW_MULTIPLIER = 1.5;
-    private static final double OTHER_CREW_MULTIPLIER = 1.0;
-
     static final double COLLARS_PER_JUMPSHIP = 4.0;
-    static final Money COST_PER_JUMP_PER_JUMPSHIP = Money.of(100000);
-    public static final int COST_PER_JUMP_PER_JUMPSHIP_AS_INT = 100000;
+
+    // The flat part of a journey's cost, in support points per point of travel Scale (Draconis Reach first printing
+    // pg 26)
+    static final int JOURNEY_FEE_SUPPORT_POINTS = 50;
 
     // This value is derived from the Union (2708). We do make some assumptions, however. Namely, we assume that the
     // player is always able to find a DropShip that has the exact bay types they need. Use of this magical DropShip
@@ -181,13 +185,14 @@ public class TransportCostCalculations {
     private final Collection<Unit> travelingUnits;
     private final Collection<Person> travelingPersonnel;
     private final Collection<Part> travelingSpareParts;
-    private final int jumpShipCrewExperienceLevel;
+    /** When set, the force's own bays, cargo holds, berths and docking collars are ignored, as if it owned none. */
+    private final boolean ignoreOwnedTransport;
+    private Set<Unit> unitsToMothball = Set.of();
 
     private double additionalCargoSpaceRequired;
     private double spareBayCargoCapacity;
     private double cargoBayCost;
     private double tetrisMasterMultiplier = 1.0;
-    private boolean hasTransportNegotiatorSPA;
     private int requiredCargoDropShips;
 
     private int additionalSmallCraftBaysRequired;
@@ -233,14 +238,22 @@ public class TransportCostCalculations {
     private double battleArmorBayTonnageRequired;
     private int otherUnitCount;
 
-    private Money totalCost = null;
+    /** The Campaign Operations daily hire cost of the transport the force lacks; see {@link #calculateRequirements()} */
+    private Money dailyHireCost = null;
+    private boolean areRequirementsCalculated;
+    private Double transportNeed = null;
+    private Integer travelingBattleValue = null;
 
-    public @Nullable Money getTotalCost() {
-        return totalCost;
+    /**
+     * @return the Campaign Operations daily hire cost of the transport the force lacks, or {@code null} if
+     *       {@link #calculateRequirements()} hasn't been run
+     */
+    @Nullable Money getDailyHireCost() {
+        return dailyHireCost;
     }
 
-    void setTotalCost(Money totalCost) {
-        this.totalCost = totalCost;
+    void setDailyHireCost(Money dailyHireCost) {
+        this.dailyHireCost = dailyHireCost;
     }
 
     public double getAdditionalCargoSpaceRequired() {
@@ -470,25 +483,46 @@ public class TransportCostCalculations {
     }
 
     /**
-     * Constructs a new TransportCostCalculations class for evaluating jump and transport costs.
+     * Constructs a new TransportCostCalculations class for evaluating transport requirements and jump costs.
      *
-     * @param travelingUnits              The collection of {@link Unit}s being evaluated for transport.
-     * @param travelingSpareParts         The {@link Part} collection representing spare parts to be transported as
-     *                                    cargo.
-     * @param travelingPersonnel          The {@link Person} list representing personnel to be transported.
-     * @param jumpShipCrewExperienceLevel The experience level to use for crew-related cost multipliers.
+     * @param travelingUnits      The collection of {@link Unit}s being evaluated for transport.
+     * @param travelingSpareParts The {@link Part} collection representing spare parts to be transported as cargo.
+     * @param travelingPersonnel  The {@link Person} list representing personnel to be transported.
      *
      * @author Illiani
      * @since 50.10
      */
     public TransportCostCalculations(final Collection<Unit> travelingUnits, final Collection<Part> travelingSpareParts,
-          final Collection<Person> travelingPersonnel, final int jumpShipCrewExperienceLevel) {
+          final Collection<Person> travelingPersonnel) {
+        this(travelingUnits, travelingSpareParts, travelingPersonnel, false);
+    }
+
+    private TransportCostCalculations(final Collection<Unit> travelingUnits,
+          final Collection<Part> travelingSpareParts, final Collection<Person> travelingPersonnel,
+          final boolean ignoreOwnedTransport) {
         this.travelingUnits = travelingUnits;
         this.travelingSpareParts = travelingSpareParts;
-        this.jumpShipCrewExperienceLevel = jumpShipCrewExperienceLevel;
         this.travelingPersonnel = travelingPersonnel;
+        this.ignoreOwnedTransport = ignoreOwnedTransport;
 
         setSPAValues();
+    }
+
+    /**
+     * Prices the journey as if these units were already mothballed, for a projection made before they are: they travel
+     * as cargo rather than in bays. Call it before anything is calculated.
+     *
+     * @param units the traveling units that will be mothballed before departure
+     *
+     * @return these calculations, for chaining
+     */
+    public TransportCostCalculations withUnitsMothballed(final Collection<Unit> units) {
+        unitsToMothball = Set.copyOf(units);
+        return this;
+    }
+
+    private boolean isMothballed(final Unit unit) {
+        return unit.isMothballed() || unitsToMothball.contains(unit);
     }
 
     /**
@@ -503,9 +537,8 @@ public class TransportCostCalculations {
      * @since 0.51.01
      */
     public static double calculateSpareBayCargoCapacity(final Collection<Unit> units) {
-        TransportCostCalculations calculations = new TransportCostCalculations(units, List.of(), List.of(),
-              EXP_REGULAR);
-        calculations.totalCost = Money.zero();
+        TransportCostCalculations calculations = new TransportCostCalculations(units, List.of(), List.of());
+        calculations.dailyHireCost = Money.zero();
         calculations.countUnitsByType();
         calculations.calculateAdditionalBayRequirementsFromUnits();
         return calculations.getSpareBayCargoCapacity();
@@ -522,62 +555,28 @@ public class TransportCostCalculations {
      * @since 0.50.10
      */
     private void setSPAValues() {
-        Collection<Person> activePersonnel = travelingPersonnel.stream()
-                                                   .filter(p -> p.getStatus().isActive())
-                                                   .toList();
-        for (Person person : activePersonnel) {
-            PersonnelOptions personnelOptions = person.getOptions();
-
-            boolean isAdministrator = person.isAdministrator();
-            if (isAdministrator && personnelOptions.booleanOption(PersonnelOptions.ADMIN_TETRIS_MASTER)) {
+        for (Person person : travelingPersonnel) {
+            if (person.getStatus().isActive() && person.isAdministrator()
+                      && person.getOptions().booleanOption(PersonnelOptions.ADMIN_TETRIS_MASTER)) {
                 tetrisMasterMultiplier += 0.05;
             }
-
-            if (isAdministrator && personnelOptions.booleanOption(PersonnelOptions.UNOFFICIAL_TRANSPORT_NEGOTIATOR)) {
-                hasTransportNegotiatorSPA = true;
-            }
         }
     }
 
     /**
-     * Calculates and returns the total cost of transporting all units and personnel over a specified number of days.
-     *
-     * <p>This method first ensures the single-day jump cost is calculated and stored in {@link #totalCost}. It then
-     * multiplies this per-day cost by the given number of days to account for the full journey duration.</p>
-     *
-     * <p>The calculated total is also stored in {@link #totalCost} if it was previously uninitialized.</p>
-     *
-     * @param days       the total number of days in the journey; must be a positive integer
-     * @param totalJumps the total number of jumps in the journey; must be a positive integer
-     *
-     * @return the total {@link Money} cost for the journey of the specified duration
+     * Works out the transport the force lacks: the bays, cargo space, passenger berths, DropShips and docking collars it
+     * must hire, and their Campaign Operations daily hire cost. Running it again does nothing, so callers can share
+     * one set of calculations.
      *
      * @author Illiani
      * @since 50.10
      */
-    public Money calculateJumpCostForEntireJourney(final int days, final int totalJumps) {
-        if (totalCost == null) { // totalCost will be null if calculateJumpCostForEachDay hasn't yet been run
-            calculateJumpCostForEachDay();
+    public void calculateRequirements() {
+        if (areRequirementsCalculated) {
+            return;
         }
-
-        Money runningTotal = totalCost.multipliedBy(days);
-        Money perJumpCost = COST_PER_JUMP_PER_JUMPSHIP.multipliedBy(jumpShipsRequired);
-        Money totalJumpsCost = perJumpCost.multipliedBy(totalJumps);
-
-        return runningTotal.plus(totalJumpsCost).round();
-    }
-
-    /**
-     * Calculates the cost of transporting the current hangar for a single day. This includes bay, collar, and
-     * per-bay/per-collar costs, scaled for crew experience. The result is stored in {@link #totalCost} and also
-     * returned.
-     *
-     * @author Illiani
-     * @since 50.10
-     */
-    public void calculateJumpCostForEachDay() {
-        // Initialize totalCost
-        totalCost = Money.zero();
+        areRequirementsCalculated = true;
+        dailyHireCost = Money.zero();
 
         countUnitsByType();
         calculateAdditionalBayRequirementsFromUnits();
@@ -585,69 +584,192 @@ public class TransportCostCalculations {
         calculateCargoRequirements();
         calculateAdditionalBayRequirementsFromPassengers(getTotalLargeCraftPassengerCapacity());
         additionalDropShipsRequired += (int) ceil(totalAdditionalBaysRequired / BAYS_PER_DROPSHIP);
-
         calculateAdditionalJumpCollarsRequirements();
 
-        adjustForCrewExperienceLevel();
-
-        if (hasTransportNegotiatorSPA) {
-            totalCost = totalCost.multipliedBy(1.05);
-        }
-
-        totalCost = totalCost.round();
+        dailyHireCost = dailyHireCost.round();
     }
 
     /**
-     * Adjusts the total transport cost by applying a multiplier determined by the crew's experience level.
+     * How much of its transport the force must hire: the daily hire cost of the transport it lacks, as a share of the
+     * daily hire cost of all the transport it would need if it owned none. Its own DropShips still need docking
+     * collars either way.
      *
-     * <p>The method selects a specific multiplier based on {@link #jumpShipCrewExperienceLevel}:</p>
-     *
-     * <ul>
-     *   <li>{@code EXP_LEGENDARY}: uses {@code LEGENDARY_CREW_MULTIPLIER}</li>
-     *   <li>{@code EXP_HEROIC}: uses {@code HEROIC_CREW_MULTIPLIER}</li>
-     *   <li>{@code EXP_ELITE}: uses {@code ELITE_CREW_MULTIPLIER}</li>
-     *   <li>{@code EXP_VETERAN}: uses {@code VETERAN_CREW_MULTIPLIER}</li>
-     *   <li>Any other value: uses {@code OTHER_CREW_MULTIPLIER}</li>
-     * </ul>
-     *
-     * <p>This multiplier is applied to the {@code totalCost} field, updating it to reflect the adjusted cost after
-     * considering crew quality.</p>
-     *
-     * @author Illiani
-     * @since 50.10
+     * @return the transport need, from {@code 0} (the force carries itself) to {@code 1} (it owns no transport)
      */
-    private void adjustForCrewExperienceLevel() {
-        double crewExperienceLevelMultiplier = switch (jumpShipCrewExperienceLevel) {
-            case EXP_LEGENDARY -> LEGENDARY_CREW_MULTIPLIER;
-            case EXP_HEROIC -> HEROIC_CREW_MULTIPLIER;
-            case EXP_ELITE -> ELITE_CREW_MULTIPLIER;
-            case EXP_VETERAN -> VETERAN_CREW_MULTIPLIER;
-            default -> OTHER_CREW_MULTIPLIER;
-        };
+    public double getTransportNeed() {
+        if (transportNeed == null) {
+            calculateRequirements();
+            TransportCostCalculations withoutOwnedTransport = new TransportCostCalculations(travelingUnits,
+                  travelingSpareParts, travelingPersonnel, true).withUnitsMothballed(unitsToMothball);
+            withoutOwnedTransport.calculateRequirements();
 
-        totalCost = totalCost.multipliedBy(crewExperienceLevelMultiplier);
+            double fullHireCost = withoutOwnedTransport.dailyHireCost.getAmount().doubleValue();
+            double hireCost = dailyHireCost.getAmount().doubleValue();
+            transportNeed = (fullHireCost <= 0) ? 0.0 : min(1.0, hireCost / fullHireCost);
+        }
+        return transportNeed;
+    }
+
+    /**
+     * The Scale travel is priced at: the Battle Value of every traveling unit, mothballed and non-combat units
+     * included, as all of them have to be moved. It is converted to Scale the way contract Scale is, and is never below
+     * the smallest Scale; a force with nothing to move has no transport need, so it pays nothing anyway.
+     *
+     * @param useFractionalScale                whether the Fractional Scale option is set
+     * @param convertSupportPointsToBattleValue whether the per-Scale battlefield support point allotment is folded into
+     *                                          the per-Scale Battle Value
+     *
+     * @return the travel Scale
+     */
+    public double getTravelScale(boolean useFractionalScale, boolean convertSupportPointsToBattleValue) {
+        double exactScale = ChaosContractDeterminationScale.convertBattleValueToExactScale(getTravelingBattleValue(),
+              convertSupportPointsToBattleValue);
+        double minimumScale = useFractionalScale ? ChaosContractDeterminationScale.MINIMUM_FRACTIONAL_SCALE : 1.0;
+        return max(minimumScale, ChaosContractDeterminationScale.getEconomicScale(exactScale, useFractionalScale));
+    }
+
+    private int getTravelingBattleValue() {
+        if (travelingBattleValue == null) {
+            int total = 0;
+            for (Unit unit : travelingUnits) {
+                Entity entity = unit.getEntity();
+                // Support carriers are an organisational wrapper, not a unit that is moved
+                if (!unit.isCarrier() && (entity != null)) {
+                    total += entity.calculateBattleValue(true, true);
+                }
+            }
+            travelingBattleValue = total;
+        }
+        return travelingBattleValue;
+    }
+
+    /**
+     * @param campaignOptions the campaign's options
+     *
+     * @return the travel Scale under the campaign's Scale options
+     *
+     * @see #getTravelScale(boolean, boolean)
+     */
+    public double getTravelScale(CampaignOptions campaignOptions) {
+        return getTravelScale(campaignOptions.get(CampaignOption.USE_FRACTIONAL_SCALE),
+              campaignOptions.get(CampaignOption.USE_CHAOS_SCALE_SUPPORT_POINT_CONVERSION));
+    }
+
+    /**
+     * The cost of one jump for a force that owns no transport: 50 support points per point of travel Scale (Hot Spots:
+     * Draconis Reach first printing pg 26).
+     *
+     * @param campaignOptions the campaign's options
+     *
+     * @return the cost of one jump before the transport need is applied
+     */
+    public Money getBaseCostPerJump(CampaignOptions campaignOptions) {
+        return toMoney(campaignOptions, DEFAULT_TRANSPORT_COST_MULTIPLIER * getTravelScale(campaignOptions));
+    }
+
+    /**
+     * @param campaignOptions the campaign's options
+     *
+     * @return the cost of one jump: the {@link #getBaseCostPerJump base cost} multiplied by the
+     *       {@link #getTransportNeed() transport need}
+     */
+    public Money getCostPerJump(CampaignOptions campaignOptions) {
+        return getBaseCostPerJump(campaignOptions).multipliedBy(getTransportNeed()).round();
+    }
+
+    /**
+     * The flat part of a journey's cost for a force that owns no transport: 50 support points per point of travel
+     * Scale, paid once for any journey of one or more jumps (Hot Spots: Draconis Reach first printing pg 26).
+     *
+     * @param campaignOptions the campaign's options
+     *
+     * @return the journey fee before the transport need is applied
+     */
+    public Money getBaseJourneyFee(CampaignOptions campaignOptions) {
+        return toMoney(campaignOptions, JOURNEY_FEE_SUPPORT_POINTS * getTravelScale(campaignOptions));
+    }
+
+    /**
+     * @param campaignOptions the campaign's options
+     *
+     * @return the flat fee paid once for any journey of one or more jumps: the {@link #getBaseJourneyFee base fee}
+     *       multiplied by the {@link #getTransportNeed() transport need}
+     */
+    public Money getJourneyFee(CampaignOptions campaignOptions) {
+        return getBaseJourneyFee(campaignOptions).multipliedBy(getTransportNeed()).round();
+    }
+
+    /**
+     * Calculates the cost of a journey: the {@link #getJourneyFee journey fee} plus the
+     * {@link #getCostPerJump cost per jump} for each jump. Only journeys with jumps are charged: travel within a system
+     * is free.
+     *
+     * @param campaignOptions the campaign's options
+     * @param jumps           the number of jumps in the journey
+     *
+     * @return the cost of the journey
+     */
+    public Money calculateJourneyCost(CampaignOptions campaignOptions, int jumps) {
+        if (jumps <= 0) {
+            return Money.zero();
+        }
+        return getJourneyFee(campaignOptions).plus(getCostPerJump(campaignOptions).multipliedBy(jumps));
+    }
+
+    /**
+     * Calculates what is left to pay for a journey already under way. The {@link #getJourneyFee journey fee} was paid
+     * when the force set out, so only the {@link #getCostPerJump cost per jump} of the remaining jumps counts.
+     *
+     * @param campaignOptions the campaign's options
+     * @param remainingJumps  the number of jumps left in the journey
+     *
+     * @return the cost of the remaining jumps
+     */
+    public Money calculateRemainingJourneyCost(CampaignOptions campaignOptions, int remainingJumps) {
+        if (remainingJumps <= 0) {
+            return Money.zero();
+        }
+        return getCostPerJump(campaignOptions).multipliedBy(remainingJumps);
+    }
+
+    /**
+     * Converts support points to money, at the Chaos Campaign rate when the campaign uses it and one for one
+     * otherwise.
+     */
+    private static Money toMoney(CampaignOptions campaignOptions, double supportPoints) {
+        if (!campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)) {
+            return Money.of(supportPoints).round();
+        }
+        return Money.of(supportPoints * ChaosCampaignUtilities.SUPPORT_POINTS_TO_MONEY_CONVERSION).round();
+    }
+
+    /**
+     * @param campaignOptions the campaign's options
+     * @param path            the route being travelled
+     *
+     * @return the cost of travelling {@code path}
+     *
+     * @see #calculateJourneyCost(CampaignOptions, int)
+     */
+    public Money calculateJourneyCost(CampaignOptions campaignOptions, JumpPath path) {
+        return calculateJourneyCost(campaignOptions, path.getJumps());
     }
 
     /**
      * Calculates and updates the number of additional JumpShip docking collars required for transportation based on the
      * current number of available docking collars and DropShips present.
      *
-     * <p>The method determines collar usage by subtracting the number of DropShips in the hangar from the total
-     * docking collars. If the number of DropShips exceeds the available collars, the shortage is recorded in
-     * {@link #additionalCollarsRequired}. Any additional DropShips required by bay requirements are also added to the
-     * total collars needed.</p>
+     * <p>Every DropShip that travels, owned or hired, needs a collar. Collars on the force's own JumpShips are used
+     * first; the shortage is recorded in {@link #additionalCollarsRequired}.</p>
      *
      * @author Illiani
      * @since 50.10
      */
     void calculateAdditionalJumpCollarsRequirements() {
-        int totalCollars = getTotalDockingCollars();
-        int collarUsage = totalCollars - dropShipCount;
-        additionalCollarsRequired = -min(0, collarUsage);
-        additionalCollarsRequired += additionalDropShipsRequired;
+        additionalCollarsRequired = max(0, dropShipCount + additionalDropShipsRequired - getTotalDockingCollars());
 
         dockingCollarCost = round(additionalCollarsRequired * JUMP_SHIP_COLLAR_COST);
-        totalCost = totalCost.plus(dockingCollarCost);
+        dailyHireCost = dailyHireCost.plus(dockingCollarCost);
 
         jumpShipsRequired = ceil(additionalCollarsRequired / COLLARS_PER_JUMPSHIP);
     }
@@ -664,6 +786,7 @@ public class TransportCostCalculations {
 
         double totalCargoUsage = CargoStatistics.getCargoTonnage(travelingUnits, travelingSpareParts, false, false);
         totalCargoUsage += CargoStatistics.getCargoTonnage(travelingUnits, travelingSpareParts, false, true);
+        totalCargoUsage += getProjectedMothballedTonnage();
 
         additionalCargoSpaceRequired = max(0, totalCargoUsage - totalCargoCapacity);
         cargoBayCost = round(additionalCargoSpaceRequired * CARGO_PER_TON_COST);
@@ -672,11 +795,23 @@ public class TransportCostCalculations {
 
         additionalDropShipsRequired += requiredCargoDropShips;
 
-        totalCost = totalCost.plus(cargoBayCost);
+        dailyHireCost = dailyHireCost.plus(cargoBayCost);
+    }
+
+    /** The tonnage of the units that are only projected to be mothballed, which travel as cargo once they are. */
+    private double getProjectedMothballedTonnage() {
+        double tonnage = 0;
+        for (Unit unit : unitsToMothball) {
+            Entity entity = unit.getEntity();
+            if (!unit.isMothballed() && unit.isPresent() && (entity != null) && travelingUnits.contains(unit)) {
+                tonnage += entity.getWeight();
+            }
+        }
+        return tonnage;
     }
 
     private double getTotalCargoCapacity() {
-        double totalCargoCapacity = CargoStatistics.getTotalCargoCapacity(travelingUnits);
+        double totalCargoCapacity = CargoStatistics.getTotalCargoCapacity(getOwnedTransport());
         totalCargoCapacity *= tetrisMasterMultiplier;
         totalCargoCapacity += spareBayCargoCapacity;
         return totalCargoCapacity;
@@ -696,7 +831,7 @@ public class TransportCostCalculations {
         int smallCraftBayUsage = smallCraftBays - smallCraftCount;
         additionalSmallCraftBaysRequired = -min(0, smallCraftBayUsage);
         additionalSmallCraftBaysCost = round(additionalSmallCraftBaysRequired * SMALL_CRAFT_COST);
-        totalCost = totalCost.plus(additionalSmallCraftBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalSmallCraftBaysCost);
         int smallCraftSpareCapacity = max(0, smallCraftBayUsage);
 
         // ASF (including Conv Fighters)
@@ -712,14 +847,14 @@ public class TransportCostCalculations {
 
         additionalASFBaysRequired = -min(0, asfBayUsage);
         additionalASFBaysCost = round(additionalASFBaysRequired * ASF_COST);
-        totalCost = totalCost.plus(additionalASFBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalASFBaysCost);
 
         // Meks
         int mekBays = getTotalMekBays();
         int mekBayUsage = mekBays - (mekCount + lamCount);
         additionalMekBaysRequired = -min(0, mekBayUsage);
         additionalMekBaysCost = round(additionalMekBaysRequired * MEK_COST);
-        totalCost = totalCost.plus(additionalMekBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalMekBaysCost);
 
         // Super Heavy Vehicles
         int superHeavyVehicleBays = getTotalSuperHeavyVehicleBays();
@@ -727,7 +862,7 @@ public class TransportCostCalculations {
         additionalSuperHeavyVehicleBaysRequired = -min(0, superHeavyVehicleBayUsage);
         int superHeavyVehicleSpareCapacity = max(0, superHeavyVehicleBayUsage);
         additionalSuperHeavyVehicleBaysCost = round(additionalSuperHeavyVehicleBaysRequired * SUPER_HEAVY_VEHICLE_COST);
-        totalCost = totalCost.plus(additionalSuperHeavyVehicleBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalSuperHeavyVehicleBaysCost);
 
         // Heavy Vehicles`
         int heavyVehicleBays = getTotalHeavyVehicleBays() + superHeavyVehicleSpareCapacity;
@@ -735,7 +870,7 @@ public class TransportCostCalculations {
         additionalHeavyVehicleBaysRequired = -min(0, heavyVehicleBayUsage);
         int heavyVehicleSpareCapacity = max(0, heavyVehicleBayUsage);
         additionalHeavyVehicleBaysCost = round(additionalHeavyVehicleBaysRequired * HEAVY_VEHICLE_COST);
-        totalCost = totalCost.plus(additionalHeavyVehicleBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalHeavyVehicleBaysCost);
 
         // Light Vehicles
         // heavyVehicleSpareCapacity also factors in any surplus super heavy vehicle bays
@@ -743,7 +878,7 @@ public class TransportCostCalculations {
         int lightVehicleBayUsage = lightVehicleBays - lightVehicleCount;
         additionalLightVehicleBaysRequired = -min(0, lightVehicleBayUsage);
         additionalLightVehicleBaysCost = round(additionalLightVehicleBaysRequired * LIGHT_VEHICLE_COST);
-        totalCost = totalCost.plus(additionalLightVehicleBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalLightVehicleBaysCost);
 
         // ProtoMeks
         int protoMekBays = getTotalProtoMekBays();
@@ -752,7 +887,7 @@ public class TransportCostCalculations {
         int adjustedProtoMekBayUsage = MathUtility.roundAwayFromZero(protoMekBayUsage);
         additionalProtoMekBaysRequired = -min(0, adjustedProtoMekBayUsage);
         additionalProtoMekBaysCost = round(additionalProtoMekBaysRequired * PROTOMEK_COST);
-        totalCost = totalCost.plus(additionalProtoMekBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalProtoMekBaysCost);
 
         // Battle Armor
         int battleArmorBays = getTotalBattleArmorBays();
@@ -761,7 +896,7 @@ public class TransportCostCalculations {
         int adjustedBattleArmorBayUsage = MathUtility.roundAwayFromZero(battleArmorBayUsage);
         additionalBattleArmorBaysRequired = -min(0, adjustedBattleArmorBayUsage);
         additionalBattleArmorBaysCost = round(additionalBattleArmorBaysRequired * BATTLE_ARMOR_COST);
-        totalCost = totalCost.plus(additionalBattleArmorBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalBattleArmorBaysCost);
 
         // Infantry
         int infantryBays = getTotalInfantryBays();
@@ -770,7 +905,7 @@ public class TransportCostCalculations {
         int adjustedInfantryBayUsage = MathUtility.roundAwayFromZero(infantryBayUsage);
         additionalInfantryBaysRequired = -min(0, adjustedInfantryBayUsage);
         additionalInfantryBaysCost = round(additionalInfantryBaysRequired * INFANTRY_COST);
-        totalCost = totalCost.plus(additionalInfantryBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalInfantryBaysCost);
 
         // Spare bays left over after all units have been allocated can carry cargo. Surplus larger bays cascade down
         // into smaller bay categories, and are only used once the smaller category's own bays are full. So whatever
@@ -797,7 +932,7 @@ public class TransportCostCalculations {
 
         // Other Units
         additionalOtherUnitBaysCost = round(otherUnitCount * OTHER_UNIT_COST);
-        totalCost = totalCost.plus(additionalOtherUnitBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalOtherUnitBaysCost);
 
         // Total of all requirements
         totalAdditionalBaysRequired += additionalSmallCraftBaysRequired +
@@ -823,7 +958,7 @@ public class TransportCostCalculations {
     void countUnitsByType() {
         for (Unit unit : travelingUnits) {
             // Support carriers are an organisational wrapper; their occupants are counted as passengers instead
-            if (unit.isMothballed() || unit.isCarrier()) {
+            if (isMothballed(unit) || unit.isCarrier()) {
                 continue;
             }
 
@@ -933,7 +1068,7 @@ public class TransportCostCalculations {
         int additionalPassengerNeeds = max(0, passengerCount - passengerCapacity);
         additionalPassengerBaysRequired = (int) ceil(additionalPassengerNeeds / PASSENGERS_PER_BAY);
         additionalPassengerBaysCost = round(additionalPassengerBaysRequired * PASSENGERS_COST);
-        totalCost = totalCost.plus(additionalPassengerBaysCost);
+        dailyHireCost = dailyHireCost.plus(additionalPassengerBaysCost);
         totalAdditionalBaysRequired += additionalPassengerBaysRequired;
     }
 
@@ -983,19 +1118,28 @@ public class TransportCostCalculations {
      * <p>If the account lacks sufficient funds, returns a formatted message indicating payment failure. If the
      * transaction succeeds, returns an empty string.</p>
      *
-     * @param finances      The {@link Finances} object to debit the jump cost from.
-     * @param jumpPath      The {@link JumpPath} representing the journey, used to construct the report.
-     * @param today         The current {@link LocalDate}, used to date the transaction and report.
-     * @param journeyCost   The {@link Money} amount required for the jump.
-     * @param currentSystem The {@link PlanetarySystem} where the journey begins.
+     * <p>When {@code isPayForTransport} is {@code false} the campaign is not paying for transport, and when
+     * {@code journeyCost} is zero there is nothing to pay; either way nothing is debited and the journey always goes ahead (an empty string is returned) regardless of available funds.</p>
      *
-     * @return An HTML-formatted report string if payment failed, or an empty string if the transaction succeeded.
+     * @param finances          The {@link Finances} object to debit the jump cost from.
+     * @param jumpPath          The {@link JumpPath} representing the journey, used to construct the report.
+     * @param today             The current {@link LocalDate}, used to date the transaction and report.
+     * @param journeyCost       The {@link Money} amount required for the jump.
+     * @param currentSystem     The {@link PlanetarySystem} where the journey begins.
+     * @param isPayForTransport Whether the campaign's 'Pay for Transport' option is enabled.
+     *
+     * @return An HTML-formatted report string if payment failed, or an empty string if the transaction succeeded or
+     *       no payment was required.
      *
      * @author Illiani
      * @since 50.10
      */
     public static String performJumpTransaction(Finances finances, JumpPath jumpPath, LocalDate today,
-          Money journeyCost, PlanetarySystem currentSystem) {
+          Money journeyCost, PlanetarySystem currentSystem, boolean isPayForTransport) {
+        if (!isPayForTransport || journeyCost.isZero()) {
+            return "";
+        }
+
         String jumpReport = getFormattedTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.transactionReport",
               currentSystem.getName(today), jumpPath.getLastSystem().getName(today));
         if (!finances.debit(TransactionType.TRANSPORTATION, today, journeyCost, jumpReport)) {
@@ -1009,7 +1153,7 @@ public class TransportCostCalculations {
     int getTotalSmallCraftBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getSmallCraftCapacity();
         }
 
@@ -1019,7 +1163,7 @@ public class TransportCostCalculations {
     int getTotalASFBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getASFCapacity();
         }
 
@@ -1029,7 +1173,7 @@ public class TransportCostCalculations {
     int getTotalMekBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getMekCapacity();
         }
 
@@ -1039,7 +1183,7 @@ public class TransportCostCalculations {
     int getTotalSuperHeavyVehicleBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getSuperHeavyVehicleCapacity();
         }
 
@@ -1049,7 +1193,7 @@ public class TransportCostCalculations {
     int getTotalHeavyVehicleBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getHeavyVehicleCapacity();
         }
 
@@ -1059,7 +1203,7 @@ public class TransportCostCalculations {
     int getTotalLightVehicleBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getLightVehicleCapacity();
         }
 
@@ -1069,7 +1213,7 @@ public class TransportCostCalculations {
     int getTotalProtoMekBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getProtoMekCapacity();
         }
 
@@ -1079,7 +1223,7 @@ public class TransportCostCalculations {
     int getTotalBattleArmorBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getBattleArmorCapacity();
         }
 
@@ -1089,7 +1233,7 @@ public class TransportCostCalculations {
     int getTotalInfantryBays() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             total += unit.getInfantryCapacity();
         }
 
@@ -1183,7 +1327,7 @@ public class TransportCostCalculations {
     double getTotalInfantryBayTonnage(PlatoonType platoonType) {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             for (Bay bay : getTransportBays(unit)) {
                 if (bay instanceof InfantryBay infantryBay && infantryBay.getPlatoonType() == platoonType) {
                     // Infantry bay capacity is already tracked in bay tons
@@ -1204,7 +1348,7 @@ public class TransportCostCalculations {
     double getTotalBattleArmorBayTonnage() {
         double total = 0.0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             for (Bay bay : getTransportBays(unit)) {
                 if (bay instanceof BattleArmorBay) {
                     // The bay's tonnage already accounts for IS, Clan, or ComStar squad sizes
@@ -1214,6 +1358,14 @@ public class TransportCostCalculations {
         }
 
         return total;
+    }
+
+    /**
+     * @return the traveling units whose transport capacity the force can use: none when working out the cost of a
+     *       force that owns no transport
+     */
+    private Collection<Unit> getOwnedTransport() {
+        return ignoreOwnedTransport ? List.of() : travelingUnits;
     }
 
     private static List<Bay> getTransportBays(Unit unit) {
@@ -1227,7 +1379,7 @@ public class TransportCostCalculations {
     public int getTotalDockingCollars() {
         int total = 0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             Entity entity = unit.getEntity();
             if (!(entity instanceof Jumpship)) {
                 continue;
@@ -1241,7 +1393,7 @@ public class TransportCostCalculations {
     public int getTotalLargeCraftPassengerCapacity() {
         int total = 0;
 
-        for (Unit unit : travelingUnits) {
+        for (Unit unit : getOwnedTransport()) {
             Entity entity = unit.getEntity();
 
             if (!entity.isLargeCraft() && !entity.isSmallCraft() && !entity.isSpaceStation()) {

@@ -61,6 +61,7 @@ import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.OrganizationChangedEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBScenario;
 import mekhq.campaign.mission.utilities.CombatRole;
@@ -178,11 +179,10 @@ public class CombatTeam {
         List<AbstractContract> activeContracts = campaign.getActiveContracts();
         AbstractContract defaultContract = activeContracts.isEmpty() ? null : activeContracts.getFirst();
         UUID defaultMissionId = (defaultContract == null) ? NO_MISSION : defaultContract.getId();
-        LocalDate today = campaign.getLocalDate();
         int reassignedTeams = 0;
         for (CombatTeam combatTeam : campaign.getPlayerForce().getCombatTeamsAsMap(campaign).values()) {
             AbstractContract contract = combatTeam.getContract(campaign);
-            boolean hasActiveContract = (contract != null) && contract.isActiveOn(today);
+            boolean hasActiveContract = (contract != null) && activeContracts.contains(contract);
             boolean isAlreadyOnDefault = Objects.equals(combatTeam.getMissionId(), defaultMissionId);
             if (hasActiveContract || isAlreadyOnDefault) {
                 continue;
@@ -230,7 +230,8 @@ public class CombatTeam {
     }
 
     /**
-     * Worker function that calculates the total weight of a formation with the given ID
+     * Worker function that calculates the total weight of a formation with the given ID. Units away from the main
+     * force don't fight with it, so they are not weighed.
      *
      * @param campaign    Campaign in which the formation resides
      * @param formationId Formation for which to calculate weight
@@ -243,6 +244,9 @@ public class CombatTeam {
         for (UUID id : campaign.getPlayerForce().getFormation(formationId).getUnits()) {
             try {
                 Unit unit = campaign.getUnit(id);
+                if ((unit == null) || LocationUtils.isAwayFromMainForce(unit, campaign)) {
+                    continue;
+                }
                 Entity entity = unit.getEntity();
                 long entityType = entity.getEntityType();
 
@@ -277,7 +281,7 @@ public class CombatTeam {
     /**
      * This static method updates the combat teams across the campaign. It starts at the top level formation, and
      * calculates the combat teams for each sub-formation. It keeps only the eligible combat teams and imports them into
-     * the campaign. After every formation is processed, an 'OrganizationChangedEvent' is triggered by that formation.
+     * the campaign. Once every formation is processed, a single 'OrganizationChangedEvent' is triggered.
      *
      * @param campaign the current campaign.
      */
@@ -307,17 +311,18 @@ public class CombatTeam {
             formation.setCombatTeamStatus(isEligible);
         }
 
-        // Update the TO&E and then begin recursively walking it
-        MekHQ.triggerEvent(new OrganizationChangedEvent(formation));
+        // Walk the rest of the TO&E, then tell the TO&E once. An event per formation made a single unit move fire
+        // hundreds of events on a large campaign, and every listener only needs to know that something changed.
         recalculateSubFormationStrategicStatus(campaign,
               campaign.getPlayerForce().getCombatTeamsAsMap(campaign), formation);
+        MekHQ.triggerEvent(new OrganizationChangedEvent(formation));
     }
 
     /**
      * This method is used to update the combat teams for the campaign working downwards from a specified node, through
      * all of its sub-formations. It creates a new {@link CombatTeam} for each sub-formation and checks its eligibility.
      * Eligible formations are imported into the campaign, and the combat team status of the respective formation is set
-     * to {@code true}. After every formation is processed, an 'OrganizationChangedEvent' is triggered. This function
+     * to {@code true}. This function
      * runs recursively on each sub-formation, effectively traversing the complete TO&E.
      *
      * @param campaign    the current {@link Campaign}.
@@ -352,8 +357,7 @@ public class CombatTeam {
                 formation.setCombatTeamStatus(isEligible);
             }
 
-            // Update the TO&E and then continue recursively walking it
-            MekHQ.triggerEvent(new OrganizationChangedEvent(formation));
+            // Continue recursively walking the TO&E; recalculateCombatTeams fires the one event when the walk ends
             recalculateSubFormationStrategicStatus(campaign,
                   campaign.getPlayerForce().getCombatTeamsAsMap(campaign), formation);
         }

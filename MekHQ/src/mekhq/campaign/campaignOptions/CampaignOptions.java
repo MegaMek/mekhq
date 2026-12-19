@@ -46,8 +46,6 @@ import megamek.common.TechConstants;
 import megamek.common.enums.NeuralInterfaceMode;
 import megamek.common.enums.SkillLevel;
 import megamek.common.options.GameOptions;
-import megamek.common.preference.ClientPreferences;
-import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConPlayType;
 import mekhq.campaign.finances.Money;
@@ -68,7 +66,6 @@ import mekhq.service.mrms.MRMSOption;
  */
 public class CampaignOptions {
     private static final MMLogger LOGGER = MMLogger.create(CampaignOptions.class);
-    private static final ClientPreferences CLIENT_PREFERENCES = PreferenceManager.getClientPreferences();
     // region Magic Numbers
     public static final int TECH_INTRO = 0;
     public static final int TECH_STANDARD = 1;
@@ -117,23 +114,21 @@ public class CampaignOptions {
         for (final PartRepairType type : PartRepairType.getMRMSValidTypes()) {
             get(CampaignOption.MRMS_OPTIONS).add(new MRMSOption(type));
         }
+        // Regressed tech and F industry or output have no modifier: those worlds supply nothing (Planet#getAcquisitionMods)
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.ADVANCED, -2); // TODO: needs to be verified
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.A, -1);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.B, 0);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.C, 1);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.D, 2);
         get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.F, 8);
-        get(CampaignOption.PLANET_TECH_ACQUISITION_BONUS).put(PlanetarySophistication.REGRESSED, 16); // TODO: needs to be verified
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.A, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.B, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.C, 0);
         get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.D, 0);
-        get(CampaignOption.PLANET_INDUSTRY_ACQUISITION_BONUS).put(PlanetaryRating.F, 0);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.A, -1);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.B, 0);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.C, 1);
         get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.D, 2);
-        get(CampaignOption.PLANET_OUTPUT_ACQUISITION_BONUS).put(PlanetaryRating.F, 8);
         set(CampaignOption.USE_AMMO_BY_TYPE, false);
         set(CampaignOption.USE_ADVANCED_MEDICAL, false);
         get(CampaignOption.SALARY_XP_MULTIPLIERS).put(SkillLevel.NONE, 0.5);
@@ -227,8 +222,6 @@ public class CampaignOptions {
         Arrays.fill(get(CampaignOption.USE_PORTRAIT_FOR_ROLE), false);
         get(CampaignOption.USE_PORTRAIT_FOR_ROLE)[PersonnelRole.MEKWARRIOR.ordinal()] = true;
 
-        set(CampaignOption.STRATEGIC_VIEW_MINIMAP_THEME, "gbc green.theme");
-
         set(CampaignOption.ATB_BATTLE_CHANCE, new int[CombatRole.values().length - 1]);
         get(CampaignOption.ATB_BATTLE_CHANCE)[CombatRole.MANEUVER.ordinal()] = 40;
         get(CampaignOption.ATB_BATTLE_CHANCE)[CombatRole.FRONTLINE.ordinal()] = 20;
@@ -314,6 +307,19 @@ public class CampaignOptions {
      */
     public boolean isUseAdvancedMedical() {
         return get(CampaignOption.USE_ADVANCED_MEDICAL) || get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL);
+    }
+
+    /**
+     * Checks whether a character's Talent should change their XP costs.
+     *
+     * <p>Talent only affects XP costs when both <b>Assign Random Talent</b> and <b>Talent Influences XP Costs</b>
+     * are enabled. Without Random Talent, Talent scores are hidden, so they should not quietly change what players
+     * pay.</p>
+     *
+     * @return {@code true} if Talent-based XP cost multipliers should be applied, {@code false} otherwise
+     */
+    public boolean isUseTalentXpCostMultiplier() {
+        return get(CampaignOption.USE_RANDOM_TALENT) && get(CampaignOption.USE_REASONING_XP_MULTIPLIER);
     }
 
     // endregion Medical
@@ -529,7 +535,7 @@ public class CampaignOptions {
 
     /**
      * Pushes the options that MegaMek holds globally rather than per campaign into MegaMek: the gender generator's
-     * percent female, the name generator's faction and the strategic view minimap theme. Call this whenever these
+     * percent female and the name generator's faction. Call this whenever these
      * options become the active campaign's options (loading a campaign, applying the options dialog), and never for
      * options that only belong to a preset.
      *
@@ -539,7 +545,6 @@ public class CampaignOptions {
     public void applyGlobalSettings() {
         RandomGenderGenerator.setPercentFemale(get(CampaignOption.PERCENT_FEMALE));
         RandomNameGenerator.getInstance().setChosenFaction(get(CampaignOption.NAME_GENERATOR_FACTION));
-        CLIENT_PREFERENCES.setStrategicViewTheme(get(CampaignOption.STRATEGIC_VIEW_MINIMAP_THEME));
     }
 
     /**
@@ -563,13 +568,6 @@ public class CampaignOptions {
         return get(CampaignOption.TRACK_FACTION_STANDING) && get(CampaignOption.USE_FACTION_STANDING_RESUPPLY);
     }
 
-    /**
-     * Checks whether tracking faction standing is enabled and if the use of faction standing command circuits are
-     * active.
-     *
-     * @return {@code true} if both faction standing tracking and faction standing command circuit usage are enabled;
-     *       {@code false} otherwise.
-     */
     /**
      * Hot Spots upkeep replaces unit maintenance, so maintenance is never charged alongside it, whatever its own option
      * says. The options dialog already prevents combining them; this also covers presets and hand-edited saves.
@@ -596,18 +594,70 @@ public class CampaignOptions {
     }
 
     /**
-     * Hot Spots upkeep replaces peacetime operating costs, so they are never charged alongside it, whatever their own
-     * option says.
+     * Whether any part of peacetime operating costs (spare parts, training munitions, fuel) is selected, regardless of
+     * Hot Spots upkeep.
      *
-     * @return {@code true} if peacetime operating costs are charged
+     * @return {@code true} if at least one peacetime operating cost is selected
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isAnyPeacetimeCostSelected() {
+        return get(CampaignOption.PAY_FOR_PEACETIME_SPARE_PARTS)
+                     || get(CampaignOption.PAY_FOR_TRAINING_MUNITIONS)
+                     || get(CampaignOption.PAY_FOR_PEACETIME_FUEL);
+    }
+
+    /**
+     * Hot Spots upkeep replaces peacetime operating costs, so they are never charged alongside it, whatever their own
+     * options say.
+     *
+     * @return {@code true} if any peacetime operating cost is charged
      *
      * @author Illiani
      * @since 0.51.01
      */
     public boolean isChargingPeacetimeCost() {
-        return get(CampaignOption.USE_PEACETIME_COST) && !get(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP);
+        return isAnyPeacetimeCostSelected() && !get(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP);
     }
 
+    /**
+     * @return {@code true} if peacetime spare parts are charged
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isChargingPeacetimeSpareParts() {
+        return get(CampaignOption.PAY_FOR_PEACETIME_SPARE_PARTS) && !get(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP);
+    }
+
+    /**
+     * @return {@code true} if peacetime training munitions are charged
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isChargingPeacetimeTrainingMunitions() {
+        return get(CampaignOption.PAY_FOR_TRAINING_MUNITIONS) && !get(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP);
+    }
+
+    /**
+     * @return {@code true} if peacetime fuel is charged
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isChargingPeacetimeFuel() {
+        return get(CampaignOption.PAY_FOR_PEACETIME_FUEL) && !get(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP);
+    }
+
+    /**
+     * Checks whether tracking faction standing is enabled and if the use of faction standing command circuits are
+     * active.
+     *
+     * @return {@code true} if both faction standing tracking and faction standing command circuit usage are enabled;
+     *       {@code false} otherwise.
+     */
     public boolean isUseFactionStandingCommandCircuitSafe() {
         return get(CampaignOption.TRACK_FACTION_STANDING) && get(CampaignOption.USE_FACTION_STANDING_COMMAND_CIRCUIT);
     }
@@ -758,8 +808,13 @@ public class CampaignOptions {
         boolean useNPCArmorKits = get(CampaignOption.NPC_FACTION_ARMOR_KITS);
         boolean useMekWarriorArmorKit = !get(CampaignOption.MEKWARRIOR_DEFAULT_KIT).equals(ArmorKitCatalog.DEFAULT_ARMOR_KIT_NAME);
         boolean useVehicleArmorKit = !get(CampaignOption.VEHICLE_CREW_DEFAULT_KIT).equals(ArmorKitCatalog.DEFAULT_ARMOR_KIT_NAME);
+        boolean useSpaceCrewArmorKit = !get(CampaignOption.SPACE_CREW_DEFAULT_KIT).equals(ArmorKitCatalog.DEFAULT_ARMOR_KIT_NAME);
         boolean useAeroArmorKit = !get(CampaignOption.AIRCRAFT_DEFAULT_KIT).equals(ArmorKitCatalog.DEFAULT_ARMOR_KIT_NAME);
         gameOptions.getOption(RPG_COMBAT_SUITS)
-              .setValue(useNPCArmorKits || useMekWarriorArmorKit || useVehicleArmorKit || useAeroArmorKit);
+              .setValue(useNPCArmorKits
+                              || useMekWarriorArmorKit
+                              || useVehicleArmorKit
+                              || useSpaceCrewArmorKit
+                              || useAeroArmorKit);
     }
 }

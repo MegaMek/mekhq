@@ -32,6 +32,7 @@
  */
 package mekhq.gui.campaignOptions.contents;
 
+import static megamek.client.ui.WrapLayout.wordWrap;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.LEGACY_RULE_BEFORE_METADATA;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.createTipPanelUpdater;
 import static mekhq.gui.campaignOptions.CampaignOptionsUtilities.getCampaignOptionsResourceBundle;
@@ -117,12 +118,13 @@ class TechLimitsPage {
         // Canon Purchases/Refits
         allowCanonOnlyBox = new CampaignOptionsCheckBox("AllowCanonOnlyBox");
         allowCanonOnlyBox.addMouseListener(createTipPanelUpdater("AllowCanonOnlyBox"));
-        allowCanonRefitOnlyBox = new CampaignOptionsCheckBox("AllowCanonRefitOnlyBox");
+        allowCanonRefitOnlyBox = new CampaignOptionsCheckBox("AllowCanonRefitOnlyBox",
+              getMetadata(new Version("0.43.02")));
         allowCanonRefitOnlyBox.addMouseListener(createTipPanelUpdater("AllowCanonRefitOnlyBox"));
 
         // Clan Tech Refits Pre 3052
         limitClanTechBox = new CampaignOptionsCheckBox("LimitClanTechBox",
-              getMetadata(new Version(0, 51, 1)));
+              getMetadata(new Version("0.51.01.1")));
         limitClanTechBox.addMouseListener(createTipPanelUpdater("LimitClanTechBox"));
 
         // Maximum Tech Level
@@ -130,12 +132,12 @@ class TechLimitsPage {
         lblChoiceTechLevel.addMouseListener(createTipPanelUpdater("ChoiceTechLevel"));
         choiceTechLevel = new MMComboBox<>("choiceTechLevel", getMaximumTechLevelOptions());
         choiceTechLevel.addMouseListener(createTipPanelUpdater("ChoiceTechLevel"));
-        choiceTechLevel.setToolTipText(String.format("<html>%s</html>",
-              getTextAt(getCampaignOptionsResourceBundle(), "lblChoiceTechLevel.tooltip")));
+        choiceTechLevel.setToolTipText(wordWrap(getTextAt(getCampaignOptionsResourceBundle(),
+              "lblChoiceTechLevel.tooltip")));
 
         // Variable Tech Level
         variableTechLevelBox = new CampaignOptionsCheckBox("VariableTechLevelBox",
-              getMetadata(LEGACY_RULE_BEFORE_METADATA, CampaignOptionFlag.CUSTOM_SYSTEM));
+              getMetadata(new Version("0.43.04"), CampaignOptionFlag.CUSTOM_SYSTEM));
         variableTechLevelBox.addMouseListener(createTipPanelUpdater("VariableTechLevelBox"));
 
         // Ammo by Type

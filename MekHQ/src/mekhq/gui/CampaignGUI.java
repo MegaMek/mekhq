@@ -33,6 +33,7 @@
  */
 package mekhq.gui;
 
+import static megamek.client.ui.WrapLayout.wordWrap;
 import static mekhq.campaign.force.Formation.NO_ASSIGNED_SCENARIO;
 import static mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle.PERSONNEL_MARKET_DISABLED;
 import static mekhq.campaign.personnel.skills.SkillType.getExperienceLevelName;
@@ -104,8 +105,10 @@ import mekhq.campaign.events.units.UnitRefitEvent;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.icons.StandardFormationIcon;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.market.personnelMarket.enums.PersonnelMarketStyle;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.parts.Part;
 import mekhq.campaign.parts.Refit;
@@ -125,6 +128,7 @@ import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.NewsItem;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.campaign.utilities.AutomatedTechAssignments;
+import mekhq.campaign.work.RepairTechEligibility;
 import mekhq.campaign.work.TechTaskEstimate;
 import mekhq.campaign.work.WorkTimeEstimate;
 import mekhq.gui.baseComponents.ScalingWidthConstrainedPanel;
@@ -135,23 +139,14 @@ import mekhq.gui.baseComponents.roundedComponents.RoundedJButton;
 import mekhq.gui.baseComponents.roundedComponents.RoundedLineBorder;
 import mekhq.gui.baseComponents.roundedComponents.RoundedMMToggleButton;
 import mekhq.gui.commandGeneration.CommandGenerationDialog;
-import mekhq.gui.dialog.AdvanceDaysDialog;
-import mekhq.gui.dialog.ChooseRefitDialog;
-import mekhq.gui.dialog.EasyBugReportDialog;
-import mekhq.gui.dialog.HireBulkPersonnelDialog;
-import mekhq.gui.dialog.MekHQUnitSelectorDialog;
-import mekhq.gui.dialog.NewsDialog;
-import mekhq.gui.dialog.PartsStoreDialog;
-import mekhq.gui.dialog.RefitNameDialog;
-import mekhq.gui.dialog.RefitPartsArrivedNotice;
-import mekhq.gui.dialog.RetirementDefectionDialog;
-import mekhq.gui.dialog.UnitMarketDialog;
-import mekhq.gui.dialog.glossary.GlossaryDialog;
+import mekhq.gui.dialog.*;
+import mekhq.gui.dialog.glossary.GlossaryConsole;
 import mekhq.gui.dialog.markets.contractMarket.ChaosContractMarketDialog;
 import mekhq.gui.enums.MHQTabType;
 import mekhq.gui.menus.MekHQMenuBar;
 import mekhq.gui.model.LocationFilterItem;
 import mekhq.gui.model.PartsTableModel;
+import mekhq.gui.preferences.TabOrderPreference;
 import mekhq.gui.roleplay.OracleConsole;
 import mekhq.gui.view.AdvanceTimePanel;
 import mekhq.gui.view.CommandSummaryPanel;
@@ -166,6 +161,7 @@ public class CampaignGUI extends JPanel {
     /** The buttons of the refit site question, in the order they are shown */
     private static final int REFIT_SITE_CANCEL = 0;
     private static final int REFIT_SITE_MOVE = 2;
+    private static final int REFIT_CONFIRM_BEGIN = 1;
 
     @Serial
     private static final long serialVersionUID = 3126634639249129512L;
@@ -191,6 +187,8 @@ public class CampaignGUI extends JPanel {
 
     /* for the main panel */
     private EnhancedTabbedPane tabMain;
+    /** The user's preferred order of the main tabs, holding every tab type, including hidden and detached tabs. */
+    private final List<MHQTabType> tabOrder = new ArrayList<>(List.of(MHQTabType.values()));
 
     private MekHQMenuBar windowMenu;
 
@@ -208,6 +206,9 @@ public class CampaignGUI extends JPanel {
     private final FinancesTab financesTab;
 
     private boolean isDayAdvanceBatchInProgress;
+
+    /** The Advance Multiple Days dialog most recently opened, kept so a second one is never opened alongside it. */
+    private AdvanceDaysDialog advanceDaysDialog;
 
     /* Components for the status panel */
     private JPanel statusPanel;
@@ -355,6 +356,22 @@ public class CampaignGUI extends JPanel {
         tabMain.setToolTipText("");
         tabMain.setMinimumSize(new Dimension(600, 200));
         tabMain.setPreferredSize(new Dimension(900, 300));
+        applyTabLockOptions();
+
+        // While the tab order is locked, a tab dropped back onto the tab strip returns to its usual place rather than
+        // wherever it was dropped
+        tabMain.addTabStateListener(new EnhancedTabbedPane.TabStateListener() {
+            @Override
+            public void onTabReattached(int tabIndex, Component component) {
+                if (MekHQ.getMHQOptions().getLockMainTabOrder() && (component instanceof CampaignGuiTab tab)) {
+                    tabMain.remove(tab);
+                    int index = tabInsertIndex(tab);
+                    tabMain.insertTab(tab.getTabName(), null, tab, null, index);
+                    tabMain.setMnemonicAt(index, tab.tabType().getMnemonic());
+                    tabMain.setSelectedIndex(index);
+                }
+            }
+        });
 
         boolean isMaplessMode = getCampaign().getCampaignOptions().isUseStratConMaplessMode();
         int stratConTabIndex = tabMain.indexOfTab(MHQTabType.STRAT_CON.toString());
@@ -366,9 +383,22 @@ public class CampaignGUI extends JPanel {
         // check to see if we just selected the command center tab
         // and if so change its color to standard
         tabMain.addChangeListener(evt -> {
-            if (tabMain.getSelectedIndex() == 0) {
-                tabMain.setBackgroundAt(0, null);
+            if ((commandCenterTab != null) && (tabMain.getSelectedComponent() == commandCenterTab)) {
+                tabMain.setBackgroundAt(tabMain.getSelectedIndex(), null);
                 logNagActive = false;
+            }
+        });
+
+        // Remember the order the user drags the tabs into, so it can be restored on the next launch
+        tabMain.addTabStateListener(new EnhancedTabbedPane.TabStateListener() {
+            @Override
+            public void onTabMoved(int oldIndex, int tabIndex, Component component) {
+                recordTabOrder();
+            }
+
+            @Override
+            public void onTabReattached(int tabIndex, Component component) {
+                recordTabOrder();
             }
         });
 
@@ -442,6 +472,7 @@ public class CampaignGUI extends JPanel {
             PreferencesNode preferences = MekHQ.getMHQPreferences().forClass(CampaignGUI.class);
             frame.setName("mainWindow");
             preferences.manage(new JWindowPreference(frame));
+            preferences.manage(new TabOrderPreference("mainTabOrder", tabOrder));
             UIUtil.keepOnScreen(frame);
         } catch (Exception ex) {
             logger.error("Failed to set user preferences", ex);
@@ -525,7 +556,7 @@ public class CampaignGUI extends JPanel {
         pnlTop.add(new CommandSummaryPanel(250, 280, getCampaign()));
         pnlTop.add(Box.createHorizontalGlue());
         AdvanceTimePanel advanceTimePanel = new AdvanceTimePanel(170, 240, getCampaign().getLocalDate(),
-              getCampaignController()::advanceDay, () -> new AdvanceDaysDialog(getFrame(), this).setVisible(true));
+              getCampaignController()::advanceDay, this::openAdvanceDaysDialog);
         pnlTop.add(createCommandGeneratorButton());
         pnlTop.add(Box.createHorizontalStrut(SMALL_GAP));
         pnlTop.add(createOracleButton());
@@ -542,6 +573,23 @@ public class CampaignGUI extends JPanel {
         btnOracle.setMinimumSize(new Dimension(side, side));
         btnOracle.setPreferredSize(new Dimension(side, side));
         btnOracle.setMaximumSize(new Dimension(side, side));
+    }
+
+    /**
+     * Opens the Advance Multiple Days dialog. If one is already showing, it is brought to the front instead, as two
+     * of these dialogs open at once could each advance the campaign independently of the other.
+     *
+     * @return the Advance Multiple Days dialog that is now showing
+     */
+    public AdvanceDaysDialog openAdvanceDaysDialog() {
+        if ((advanceDaysDialog != null) && advanceDaysDialog.isVisible()) {
+            advanceDaysDialog.toFront();
+            advanceDaysDialog.requestFocus();
+        } else {
+            advanceDaysDialog = new AdvanceDaysDialog(getFrame(), this);
+            advanceDaysDialog.setVisible(true);
+        }
+        return advanceDaysDialog;
     }
 
     /**
@@ -572,7 +620,7 @@ public class CampaignGUI extends JPanel {
         // regularly miss that they have to press something to get a starting force at all.
         btnCommandGenerator = new AccentRoundedJButton(resourceMap.getString("btnCommandGenerator.text"),
               Accent.CAUTION);
-        btnCommandGenerator.setToolTipText(resourceMap.getString("btnCommandGenerator.toolTipText"));
+        btnCommandGenerator.setToolTipText(wordWrap(resourceMap.getString("btnCommandGenerator.toolTipText")));
         btnCommandGenerator.setHorizontalAlignment(SwingConstants.CENTER);
         btnCommandGenerator.addActionListener(event -> {
             new CommandGenerationDialog(getFrame(), getCampaign()).setVisible(true);
@@ -635,7 +683,7 @@ public class CampaignGUI extends JPanel {
         AccentRoundedJButton btnGlossary = new AccentRoundedJButton(resourceMap.getString("btnGlossary.text"),
               Accent.REFERENCE);
         btnGlossary.setToolTipText(resourceMap.getString("btnGlossary.toolTipText"));
-        btnGlossary.addActionListener(event -> new GlossaryDialog(getFrame()));
+        btnGlossary.addActionListener(event -> GlossaryConsole.showFor(getFrame()));
         gridBagConstraints.gridy = 0;
         gridBagConstraints.insets = new Insets(MEDIUM_GAP - 2, SMALL_GAP, -2, SMALL_GAP);
         pnlButton.add(btnGlossary, gridBagConstraints);
@@ -746,7 +794,8 @@ public class CampaignGUI extends JPanel {
     }
 
     /**
-     * Checks if tab is present in the tab panel. If not, adds it to the panel and activates it.
+     * Checks if tab is present in the tab panel. If not, adds it to the panel at its place in the user's preferred tab
+     * order and activates it.
      *
      * @param tab The tab to activate
      */
@@ -754,15 +803,31 @@ public class CampaignGUI extends JPanel {
         if (tabMain.indexOfComponent(tab) >= 0) {
             return;
         }
-        int index =
-              IntStream.range(0, tabMain.getTabCount()).filter(
-                          i -> ((CampaignGuiTab) tabMain.getComponentAt(i)).tabType().ordinal() >
-                                     tab.tabType().ordinal())
-                    .findFirst()
-                    .orElse(tabMain.getTabCount());
+        int index = tabInsertIndex(tab);
         tabMain.insertTab(tab.getTabName(), null, tab, null, index);
         tabMain.setMnemonicAt(index, tab.tabType().getMnemonic());
         SwingUtilities.invokeLater(tab::refreshAll);
+    }
+
+    /**
+     * @param tab a tab that is not currently in the tab panel
+     *
+     * @return the index the tab belongs at in the tab panel, before the first tab that comes after it
+     */
+    private int tabInsertIndex(CampaignGuiTab tab) {
+        int position = tabOrder.indexOf(tab.tabType());
+        return IntStream.range(0, tabMain.getTabCount())
+                     .filter(i -> tabOrder.indexOf(((CampaignGuiTab) tabMain.getComponentAt(i)).tabType()) > position)
+                     .findFirst()
+                     .orElse(tabMain.getTabCount());
+    }
+
+    /**
+     * Applies the client options that lock the main tabs against being reordered or detached.
+     */
+    private void applyTabLockOptions() {
+        tabMain.setTabReorderingEnabled(!MekHQ.getMHQOptions().getLockMainTabOrder());
+        tabMain.setTabDetachingEnabled(!MekHQ.getMHQOptions().getLockMainTabDetaching());
     }
 
     /**
@@ -772,6 +837,18 @@ public class CampaignGUI extends JPanel {
      */
     private void deactivateTab(CampaignGuiTab tab) {
         tabMain.remove(tab);
+    }
+
+    /**
+     * Updates the preferred tab order to match the tabs currently in the tab panel. Tabs not in the panel (hidden or
+     * detached) keep their existing slots, so they return to the same place when shown again.
+     */
+    private void recordTabOrder() {
+        List<MHQTabType> attachedOrder = IntStream.range(0, tabMain.getTabCount())
+                                               .mapToObj(i -> ((CampaignGuiTab) tabMain.getComponentAt(i)).tabType())
+                                               .toList();
+        Iterator<MHQTabType> attached = attachedOrder.iterator();
+        tabOrder.replaceAll(tabType -> attachedOrder.contains(tabType) ? attached.next() : tabType);
     }
 
     public boolean showRetirementDefectionDialog() {
@@ -973,7 +1050,9 @@ public class CampaignGUI extends JPanel {
      * Determines whether the contract market should be inaccessible because the campaign already holds a contract.
      *
      * <p>Access is only permitted while a contract is held if StratCon is disabled campaign-wide and none of the held
-     * contracts (including accepted contracts that have not yet started) have StratCon enabled.</p>
+     * contracts (including accepted contracts that have not yet started) have StratCon enabled. Shell contracts never
+     * block it, as they are never tied into StratCon, so a shell can be followed by a market contract. The reverse is
+     * not true: shells are created from the market, so none can be added while a StratCon contract blocks it.</p>
      *
      * @return {@code true} if the contract market should be blocked
      *
@@ -982,7 +1061,12 @@ public class CampaignGUI extends JPanel {
      */
     private boolean isContractMarketBlockedByActiveContract() {
         Campaign campaign = getCampaign();
-        List<AbstractContract> heldContracts = campaign.getActiveContracts(true);
+        List<AbstractContract> heldContracts = new ArrayList<>();
+        for (AbstractContract contract : campaign.getActiveContracts(true)) {
+            if (!(contract instanceof ShellContract)) {
+                heldContracts.add(contract);
+            }
+        }
         if (heldContracts.isEmpty()) {
             return false;
         }
@@ -1135,7 +1219,7 @@ public class CampaignGUI extends JPanel {
         List<String> techLabels = new ArrayList<>();
         int lastRightTechIndex = 0;
         for (Person tech : techs) {
-            if (humanResources.isWorkingOnRefit(hangar, tech) || tech.isEngineer()) {
+            if ((RepairTechEligibility.findUnitRefitBy(campaign, tech) != null) || tech.isEngineer()) {
                 continue;
             }
             // Only offer techs who can actually do the work: at the unit's location, with a possible target
@@ -1208,8 +1292,30 @@ public class CampaignGUI extends JPanel {
         MekHQ.triggerEvent(new UnitRefitEvent(refit.getUnit()));
     }
 
+    /**
+     * Tells the player a refit cannot begin while the unit is deployed. The notice that a refit's parts have arrived
+     * can come while the unit is in a scenario, and a deployed unit can neither move to the site its refit needs nor
+     * be worked on.
+     *
+     * @return {@code true} if the unit is deployed, so the refit must not begin
+     */
+    private boolean isRefusedAsDeployed(Unit unit) {
+        if (!unit.isDeployed()) {
+            return false;
+        }
+        logger.debug("[RefitStart] {}: refused, the unit is deployed", unit.getName());
+        JOptionPane.showMessageDialog(frame,
+              getFormattedTextAt(REFIT_RESOURCE_BUNDLE, "refitUnitDeployed.text", unit.getName()),
+              getTextAt(REFIT_RESOURCE_BUNDLE, "refitUnitDeployed.title"),
+              JOptionPane.WARNING_MESSAGE);
+        return true;
+    }
+
     public void refitUnit(Refit refit, boolean selectModelName) {
         Campaign campaign = getCampaign();
+        if (isRefusedAsDeployed(refit.getOriginalUnit())) {
+            return;
+        }
         // Settled before the tech is chosen, so the tech list shows the target number at the site the work is done
         if (!isRefitSiteSettled(refit)) {
             return;
@@ -1257,6 +1363,18 @@ public class CampaignGUI extends JPanel {
             }
             logger.debug("[RefitStart] {}: new model named", refit.getUnit().getName());
         }
+        if (refit.isSavingNewDesign()) {
+            // Asked where to save the new design, as "Save For Later" does; cancelling backs out like cancelling the
+            // naming above, so nothing has started
+            File designFile = getMekLabTab().chooseDesignFile(refit.getNewEntity());
+            if (designFile == null) {
+                logger.debug("[RefitStart] {}: choosing the design file was cancelled", refit.getUnit().getName());
+                refit.setTech(null);
+                refit.setDesignFile(null);
+                return;
+            }
+            refit.setDesignFile(designFile);
+        }
         // TODO: allow overtime work?
         // The chosen tech briefs the commander on the refit class and why. Every dialog here has the main window as
         // its parent: a dialog without one can open behind MekHQ, which then looks frozen while it waits for an answer
@@ -1294,9 +1412,11 @@ public class CampaignGUI extends JPanel {
     /**
      * Offers to move the unit to the repair site its refit needs when its site is too low for the refit's class, by
      * Campaign Operations p.211 (issue #3437). For example, a Class C refit of a unit in an improvised site needs a
-     * field workshop or better. The player may move the unit, keep it where it is, or cancel the refit.
+     * field workshop or better. The player may move the unit, keep it where it is, or cancel the refit. If the player
+     * chooses to move it but no such site can be had, such as a factory while the force is travelling, the refit is
+     * cancelled.
      *
-     * @return {@code false} if the player cancelled the refit
+     * @return {@code false} if the player cancelled the refit, or the unit could not be moved
      */
     private boolean isRefitSiteSettled(Refit refit) {
         Campaign campaign = getCampaign();
@@ -1320,8 +1440,9 @@ public class CampaignGUI extends JPanel {
         List<String> buttons = List.of(getTextAt(REFIT_RESOURCE_BUNDLE, "refitSite.button.cancel"),
               getFormattedTextAt(REFIT_RESOURCE_BUNDLE, "refitSite.button.stay", currentSiteName),
               getFormattedTextAt(REFIT_RESOURCE_BUNDLE, "refitSite.button.move", requiredSiteName));
+        // Cancel stays first, so closing with X cancels, but the move the rules call for has focus
         ImmersiveDialogSimple dialog = new ImmersiveDialogSimple(campaign, speaker, null, inCharacter, buttons,
-              getTextAt(REFIT_RESOURCE_BUNDLE, "refitSite.rules"), null, false);
+              getTextAt(REFIT_RESOURCE_BUNDLE, "refitSite.rules"), null, false, REFIT_SITE_MOVE);
 
         return switch (dialog.getDialogChoice()) {
             case REFIT_SITE_CANCEL -> {
@@ -1329,10 +1450,12 @@ public class CampaignGUI extends JPanel {
                 yield false;
             }
             case REFIT_SITE_MOVE -> {
+                // When no facility can be had, such as a factory while travelling, the player has already been told
+                // why, so the refit stops here rather than going on to the choice of tech
                 boolean isMoved = UnitSiteChange.moveToSite(campaign, new Unit[] { unit }, requiredSite);
-                logger.debug("[RefitFacility] {}: {} to {}", unit.getName(), isMoved ? "moved" : "could not move",
-                      requiredSiteName);
-                yield true;
+                logger.debug("[RefitFacility] {}: {} to {}", unit.getName(),
+                      isMoved ? "moved" : "could not move, so the refit is cancelled", requiredSiteName);
+                yield isMoved;
             }
             default -> {
                 logger.debug("[RefitFacility] {}: stays at {} for the refit", unit.getName(), currentSiteName);
@@ -1408,6 +1531,10 @@ public class CampaignGUI extends JPanel {
     }
 
     private void beginPendingRefit(Unit unit, @Nullable Refit plannedRefit) {
+        // Checked before Choose Refit Kit can open below, so the player does not pick a kit for nothing
+        if (isRefusedAsDeployed(unit)) {
+            return;
+        }
         String fixableProblem = (plannedRefit == null) ? null : plannedRefit.checkFixable();
         if ((plannedRefit == null) || (fixableProblem != null)) {
             // Fall back to choosing the refit by hand, with the ordered design selected
@@ -1430,10 +1557,11 @@ public class CampaignGUI extends JPanel {
     private boolean isRefitConfirmed(Refit refit) {
         List<String> buttons = List.of(getTextAt(REFIT_RESOURCE_BUNDLE, "refitConfirm.button.cancel"),
               getTextAt(REFIT_RESOURCE_BUNDLE, "refitConfirm.button.begin"));
+        // Cancel stays first, so closing with X cancels, but Begin has focus: the player just chose the tech
         ImmersiveDialogSimple dialog = new ImmersiveDialogSimple(getCampaign(), refit.getTech(), null,
               RefitBriefing.describeInCharacter(getCampaign(), refit), buttons,
-              RefitBriefing.describeOutOfCharacter(getCampaign(), refit), null, false);
-        return dialog.getDialogChoice() == 1;
+              RefitBriefing.describeOutOfCharacter(getCampaign(), refit), null, false, REFIT_CONFIRM_BEGIN);
+        return dialog.getDialogChoice() == REFIT_CONFIRM_BEGIN;
     }
 
     /**
@@ -1452,7 +1580,7 @@ public class CampaignGUI extends JPanel {
         Campaign campaign = getCampaign();
         for (Person tech : campaign.getPlayerForce()
                                  .getHumanResources()
-                                 .getTechsExpanded(campaign.getPlayerForce().getHangar().getUnits(),
+                                 .getTechsExpanded(campaign.getAllUnits(),
                                        campaign.getCampaignOptions(),
                                        campaign.getPlayerForce().isClanForce(),
                                        campaign.getLocalDate())) {
@@ -1473,7 +1601,8 @@ public class CampaignGUI extends JPanel {
                 }
             }
 
-            if (!tech.isMothballing() && tech.canTech(unit.getEntity())) {
+            if (!tech.isMothballing() && tech.canTech(unit.getEntity())
+                      && LocationUtils.areSameEffectiveLocation(tech, unit)) {
                 int time = tech.getMinutesLeft();
                 if (!ignoreMaintenance) {
                     time -= Math.max(0, tech.getMaintenanceTimeUsing());
@@ -1665,6 +1794,18 @@ public class CampaignGUI extends JPanel {
             if (backupFile.exists()) {
                 Utilities.copyfile(backupFile, file);
                 backupFile.delete();
+            }
+        }
+    }
+
+    @Override
+    public void updateUI() {
+        super.updateUI();
+        // Tab backgrounds are not reset by a theme change, so recolor an active Command Center nag for the new theme
+        if (logNagActive && (tabMain != null) && (commandCenterTab != null)) {
+            int commandCenterIndex = tabMain.indexOfComponent(commandCenterTab);
+            if (commandCenterIndex >= 0) {
+                tabMain.setBackgroundAt(commandCenterIndex, UIUtil.uiDarkBlue());
             }
         }
     }
@@ -2618,6 +2759,7 @@ public class CampaignGUI extends JPanel {
     @Subscribe
     public void handle(final MHQOptionsChangedEvent mhqOptionsChangedEvent) {
         refreshGuiScale();
+        applyTabLockOptions();
     }
     // endregion Subscriptions
 }

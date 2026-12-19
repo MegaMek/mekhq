@@ -47,8 +47,10 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonChangedEvent;
+import mekhq.campaign.location.LocationUtils;
 import mekhq.campaign.log.PersonalLogger;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.education.EducationController;
 import mekhq.campaign.personnel.enums.MergingSurnameStyle;
 import mekhq.campaign.personnel.enums.RandomMarriageMethod;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
@@ -182,7 +184,7 @@ public abstract class AbstractMarriage {
         // Can't marry yourself
         // Can't marry someone who can't currently marry
         // Can't marry a close relative
-        // TODO : GitHub #1672 : can't marry anyone who is not located at the same planet as the person
+        // Random marriages only happen between people at the same place
         // Prisoners are based on whether it is for random marriage or not. You can manually marry
         // a prisoner to any member of the force, but cannot the opposite way. However, random
         // marriages are limited to non-prisoner to non-prisoner marriages and prisoner to prisoner
@@ -195,8 +197,9 @@ public abstract class AbstractMarriage {
                               campaign.getCampaignOptions().get(CampaignOption.CHECK_MUTUAL_ANCESTORS_DEPTH))) {
             return false;
         } else if (randomMarriage) {
-            return person.getPrisonerStatus().isCurrentPrisoner() ==
-                         potentialSpouse.getPrisonerStatus().isCurrentPrisoner();
+            return LocationUtils.areSameEffectiveLocation(person, potentialSpouse) &&
+                         (person.getPrisonerStatus().isCurrentPrisoner() ==
+                                potentialSpouse.getPrisonerStatus().isCurrentPrisoner());
         } else {
             return !potentialSpouse.getPrisonerStatus().isCurrentPrisoner() ||
                          person.getPrisonerStatus().isCurrentPrisoner();
@@ -269,9 +272,10 @@ public abstract class AbstractMarriage {
         origin.getGenealogy().setOriginSpouse(origin);
         spouse.getGenealogy().setOriginSpouse(origin);
 
-        // recruit the spouse if they're not already in the unit
+        // recruit the spouse if they're not already in the unit, and have them join their partner
         if ((!isBackground) && (spouse.getJoinedCampaign() == null)) {
             campaign.getPlayerForce().getHumanResources().recruitPerson(campaign, spouse, PrisonerStatus.FREE, true, false, false);
+            EducationController.joinRelative(campaign, today, spouse, origin);
 
             ResourceBundle recruitmentResources = ResourceBundle.getBundle("mekhq.resources.Campaign",
                   MekHQ.getMHQOptions().getLocale());
@@ -370,7 +374,7 @@ public abstract class AbstractMarriage {
         }
 
         if (!isInterUnit) {
-            if (campaign.getPlayerForce().getForceDetachment().getCurrentLocation().isOnPlanet()) {
+            if (LocationUtils.findCurrentLocation(person, campaign).isOnPlanet()) {
                 java.util.List<megamek.common.enums.Gender> possibleGenders = getPossibleGenders(person);
                 if (possibleGenders.isEmpty()) {
                     return;

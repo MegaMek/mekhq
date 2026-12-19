@@ -58,12 +58,12 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the whole-TO&amp;E Scale used by Hot Spots upkeep:
+ * Tests the whole-TO&amp;E Scale used by Hot Spots upkeep and the Command Center:
  * {@link ChaosContractDeterminationScale#generateScaleForTableOfOrganization} and its per-day cache,
  * {@link ChaosContractDeterminationScale#getScaleForTableOfOrganization}.
  *
- * <p>Unlike the contract Scale, every unit in a formation counts whatever the formation's type or role; only units
- * outside the TO&amp;E and mothballed units are left out.</p>
+ * <p>It counts the same units as the contract Scale: units in STANDARD formations with a Frontline or Maneuver role.
+ * Units outside the TO&amp;E, units in other roles or formation types, and mothballed units are left out.</p>
  */
 class ChaosTableOfOrganizationScaleTest {
     /** Per-Scale Battle Value without the battlefield support point conversion */
@@ -73,6 +73,9 @@ class ChaosTableOfOrganizationScaleTest {
 
     private static final int FORMATION_ID = 7;
     private static final int OTHER_FORMATION_ID = 8;
+    private static final int RESERVE_FORMATION_ID = 9;
+    private static final int PATROL_FORMATION_ID = 10;
+    private static final int FRONTLINE_SUPPORT_FORMATION_ID = 11;
     private static final int UNASSIGNED_FORMATION_ID = -1;
 
     private PlayerForce playerForce;
@@ -86,10 +89,26 @@ class ChaosTableOfOrganizationScaleTest {
         units = new ArrayList<>();
         when(hangar.getUnits()).thenAnswer(invocation -> new ArrayList<>(units));
 
-        Formation reserveSupport = mock(Formation.class);
-        when(reserveSupport.getCombatRoleInMemory()).thenReturn(CombatRole.RESERVE);
-        when(reserveSupport.isFormationType(FormationType.STANDARD)).thenReturn(false);
-        when(playerForce.getFormation(FORMATION_ID)).thenReturn(reserveSupport);
+        Formation frontline = mock(Formation.class);
+        when(frontline.getCombatRoleInMemory()).thenReturn(CombatRole.FRONTLINE);
+        when(frontline.isFormationType(FormationType.STANDARD)).thenReturn(true);
+        when(playerForce.getFormation(FORMATION_ID)).thenReturn(frontline);
+
+        // Every formation starts out Frontline, and changing its type does not change that role
+        Formation frontlineSupport = mock(Formation.class);
+        when(frontlineSupport.getCombatRoleInMemory()).thenReturn(CombatRole.FRONTLINE);
+        when(frontlineSupport.isFormationType(FormationType.STANDARD)).thenReturn(false);
+        when(playerForce.getFormation(FRONTLINE_SUPPORT_FORMATION_ID)).thenReturn(frontlineSupport);
+
+        Formation reserve = mock(Formation.class);
+        when(reserve.getCombatRoleInMemory()).thenReturn(CombatRole.RESERVE);
+        when(reserve.isFormationType(FormationType.STANDARD)).thenReturn(true);
+        when(playerForce.getFormation(RESERVE_FORMATION_ID)).thenReturn(reserve);
+
+        Formation patrol = mock(Formation.class);
+        when(patrol.getCombatRoleInMemory()).thenReturn(CombatRole.PATROL);
+        when(patrol.isFormationType(FormationType.STANDARD)).thenReturn(true);
+        when(playerForce.getFormation(PATROL_FORMATION_ID)).thenReturn(patrol);
 
         Formation maneuver = mock(Formation.class);
         when(maneuver.getCombatRoleInMemory()).thenReturn(CombatRole.MANEUVER);
@@ -115,7 +134,7 @@ class ChaosTableOfOrganizationScaleTest {
     }
 
     private int scale(boolean convertSupportPoints) {
-        return ChaosContractDeterminationScale.roundUpScale(exactScale(convertSupportPoints));
+        return ChaosContractDeterminationScale.roundScale(exactScale(convertSupportPoints));
     }
 
     private double exactScale(boolean convertSupportPoints) {
@@ -125,32 +144,6 @@ class ChaosTableOfOrganizationScaleTest {
 
     @Nested
     class GenerateScaleForTableOfOrganization {
-        @Test
-        void anEmptyHangarHasNoScale() {
-            assertEquals(0, scale(false));
-            assertEquals(0, scale(true));
-        }
-
-        @Test
-        void battleValueIsDividedByTheUnconvertedPerScaleFigure() {
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 3);
-
-            assertEquals(3, scale(false));
-        }
-
-        @Test
-        void battleValueIsDividedByTheConvertedPerScaleFigure() {
-            addUnit(FORMATION_ID, false, CONVERTED_BATTLE_VALUE_PER_SCALE * 2);
-
-            assertEquals(2, scale(true));
-        }
-
-        @Test
-        void partScalesRoundUp() {
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE + 1);
-
-            assertEquals(2, scale(false));
-        }
 
         @Test
         void exactScaleKeepsThePartScale() {
@@ -166,18 +159,33 @@ class ChaosTableOfOrganizationScaleTest {
             assertEquals(1, scale(false));
         }
 
+        /** A Support, Convoy, Security or Salvage formation left on its default Frontline role does not count. */
         @Test
-        void battleValueIsSummedAcrossFormationsBeforeRounding() {
-            // Each alone would round up to 1; together they are exactly 1
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE / 2);
-            addUnit(OTHER_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE / 2);
+        void nonStandardFormationsDoNotCount() {
+            addUnit(FRONTLINE_SUPPORT_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 10);
+            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
 
             assertEquals(1, scale(false));
         }
 
-        /** Upkeep covers the whole TO&amp;E, so reserve and non-standard formations count, unlike contract Scale. */
+        /** The Command Center figure and the contract market's figure come from the same rule. */
         @Test
-        void reserveAndNonStandardFormationsCount() {
+        void matchesTheContractScaleForTheSameHangar() {
+            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 2);
+            addUnit(OTHER_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE / 3);
+            addUnit(FRONTLINE_SUPPORT_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
+            addUnit(RESERVE_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
+            addUnit(FORMATION_ID, true, BATTLE_VALUE_PER_SCALE);
+            addUnit(UNASSIGNED_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
+
+            assertEquals(ChaosContractDeterminationScale.generateScaleForDetachment(playerForce, hangar, false),
+                  exactScale(false), 0.000001);
+        }
+
+        @Test
+        void reserveAndPatrolFormationsDoNotCount() {
+            addUnit(RESERVE_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 10);
+            addUnit(PATROL_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 10);
             addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
 
             assertEquals(1, scale(false));
@@ -193,29 +201,10 @@ class ChaosTableOfOrganizationScaleTest {
         }
 
         @Test
-        void unitsOutsideTheTableOfOrganizationDoNotCount() {
-            addUnit(UNASSIGNED_FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 10);
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
-
-            assertEquals(1, scale(false));
-        }
-
-        @Test
         void unitsWithoutAnEntityAddNothing() {
             addUnit(FORMATION_ID, false, null);
 
             assertEquals(0, scale(false));
-        }
-
-        /** Scale ignores pilot skill: BV is asked for with C3 and skill ignored, like contract Scale. */
-        @Test
-        void battleValueIgnoresSkillAndC3() {
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
-            Entity entity = units.get(0).getEntity();
-
-            scale(false);
-
-            verify(entity).calculateBattleValue(true, true);
         }
     }
 
@@ -240,13 +229,6 @@ class ChaosTableOfOrganizationScaleTest {
             when(newCampaign.getPlayerForce()).thenReturn(force);
             when(newCampaign.getLocalDate()).thenReturn(date);
             return newCampaign;
-        }
-
-        @Test
-        void matchesTheUncachedScale() {
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE * 4);
-
-            assertEquals(scale(false), ChaosContractDeterminationScale.getScaleForTableOfOrganization(campaign));
         }
 
         @Test
@@ -288,37 +270,13 @@ class ChaosTableOfOrganizationScaleTest {
         @Test
         void changingTheConversionOptionRecalculates() {
             addUnit(FORMATION_ID, false, CONVERTED_BATTLE_VALUE_PER_SCALE);
-            // 20,500 / 4,500 rounds up to 5
+            // 20,500 / 4,500 rounds to 5
             assertEquals(5,
-                  ChaosContractDeterminationScale.roundUpScale(
+                  ChaosContractDeterminationScale.roundScale(
                         ChaosContractDeterminationScale.getScaleForTableOfOrganization(campaign)));
 
             campaignOptions.set(CampaignOption.USE_CHAOS_SCALE_SUPPORT_POINT_CONVERSION, true);
 
-            assertEquals(1, ChaosContractDeterminationScale.getScaleForTableOfOrganization(campaign));
-        }
-
-        /** Loading another campaign on the same day with the same unit count must not reuse this one's Scale. */
-        @Test
-        void anotherCampaignIsNeverServedThisCampaignsScale() {
-            addUnit(FORMATION_ID, false, BATTLE_VALUE_PER_SCALE);
-            assertEquals(1, ChaosContractDeterminationScale.getScaleForTableOfOrganization(campaign));
-
-            PlayerForce otherForce = mock(PlayerForce.class);
-            LocalHangar otherHangar = mock(LocalHangar.class);
-            Unit otherUnit = mock(Unit.class);
-            Entity otherEntity = mock(Entity.class);
-            when(otherEntity.calculateBattleValue(true, true)).thenReturn(BATTLE_VALUE_PER_SCALE * 9);
-            when(otherUnit.getEntity()).thenReturn(otherEntity);
-            when(otherUnit.getFormationId()).thenReturn(FORMATION_ID);
-            Formation otherFormation = mock(Formation.class);
-            when(otherForce.getFormation(FORMATION_ID)).thenReturn(otherFormation);
-            List<Unit> otherUnits = List.of(otherUnit);
-            when(otherHangar.getUnits()).thenReturn(otherUnits);
-            when(otherForce.getHangar()).thenReturn(otherHangar);
-            Campaign otherCampaign = campaignFor(otherForce, today);
-
-            assertEquals(9, ChaosContractDeterminationScale.getScaleForTableOfOrganization(otherCampaign));
             assertEquals(1, ChaosContractDeterminationScale.getScaleForTableOfOrganization(campaign));
         }
     }

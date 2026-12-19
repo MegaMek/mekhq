@@ -38,12 +38,10 @@ import static java.lang.Math.min;
 import static megamek.client.ui.WrapLayout.wordWrap;
 import static megamek.client.ui.util.FlatLafStyleBuilder.setFontScaling;
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
-import static megamek.common.icons.Portrait.DEFAULT_PORTRAIT_FILENAME;
-import static megamek.common.icons.Portrait.NO_PORTRAIT_NAME;
 import static megamek.utilities.ImageUtilities.scaleImageIcon;
 import static mekhq.campaign.force.Formation.FORMATION_NONE;
-import static mekhq.gui.dialog.glossary.GlossaryDialog.DOCUMENTATION_COMMAND_STRING;
-import static mekhq.gui.dialog.glossary.GlossaryDialog.GLOSSARY_COMMAND_STRING;
+import static mekhq.gui.dialog.glossary.GlossaryConsole.DOCUMENTATION_COMMAND_STRING;
+import static mekhq.gui.dialog.glossary.GlossaryConsole.GLOSSARY_COMMAND_STRING;
 import static mekhq.utilities.MHQInternationalization.getText;
 
 import java.awt.*;
@@ -66,11 +64,9 @@ import jakarta.annotation.Nullable;
 import megamek.client.ratgenerator.RATGenerator;
 import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.codeUtilities.MathUtility;
-import megamek.common.icons.Portrait;
 import megamek.common.ui.AppIcons;
 import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
-import mekhq.MHQConstants;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.force.Formation;
@@ -82,8 +78,7 @@ import mekhq.campaign.utilities.glossary.DocumentationEntry;
 import mekhq.campaign.utilities.glossary.GlossaryEntry;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.baseComponents.JScrollablePanel;
-import mekhq.gui.dialog.glossary.GlossaryDocumentationEntryDialog;
-import mekhq.gui.dialog.glossary.GlossaryEntryDialog;
+import mekhq.gui.dialog.glossary.GlossaryConsole;
 import mekhq.gui.utilities.WrapLayout;
 
 /**
@@ -110,6 +105,11 @@ public class ImmersiveDialogCore extends JDialog {
     public final static String SCENARIO_COMMAND_STRING = "SCENARIO";
     /** Links to a StratCon sector, as {@code STRATCON_SECTOR:<contract UUID>:<track index>}. */
     public final static String STRATCON_SECTOR_COMMAND_STRING = "STRATCON_SECTOR";
+    /**
+     * The response button that has keyboard focus unless a dialog asks for another: the first, which is also what
+     * closing the dialog with X returns.
+     */
+    public static final int FIRST_RESPONSE = 0;
 
     private final Campaign campaign;
 
@@ -123,6 +123,8 @@ public class ImmersiveDialogCore extends JDialog {
     private final Person rightSpeaker;
     private final TransmissionSignalQuality signalQuality;
     private final ResponseActivationController responseActivationController;
+    /** The index of the response button that has keyboard focus when the dialog opens, so Space presses it */
+    private final int focusedResponseIndex;
 
     private JSpinner spinner;
     private int spinnerValue;
@@ -278,6 +280,38 @@ public class ImmersiveDialogCore extends JDialog {
           String centerMessage, List<ButtonLabelTooltipPair> buttons, @Nullable String outOfCharacterMessage,
           @Nullable Integer centerWidth, boolean isVerticalLayout, @Nullable JPanel supplementalPanel,
           @Nullable ImageIcon imageIcon, TransmissionSignalQuality signalQuality, boolean isModal) {
+        this(campaign,
+              leftSpeaker,
+              rightSpeaker,
+              centerMessage,
+              buttons,
+              outOfCharacterMessage,
+              centerWidth,
+              isVerticalLayout,
+              supplementalPanel,
+              imageIcon,
+              signalQuality,
+              FIRST_RESPONSE,
+              isModal);
+    }
+
+    /**
+     * Constructs an immersive dialog that opens with keyboard focus on a chosen response button, so pressing Space
+     * picks it. Closing the dialog with X still returns the first response, so a dialog can keep a safe choice such as
+     * Cancel first while focusing the choice the player most likely wants.
+     *
+     * <p>The remaining parameters inherit the contracts documented by the adjacent constructors.</p>
+     *
+     * @param focusedResponseIndex the index in {@code buttons} of the response to focus; an index outside the list
+     *                             leaves focus on the first response
+     *
+     * @throws NullPointerException if {@code signalQuality} is {@code null}
+     */
+    public ImmersiveDialogCore(Campaign campaign, @Nullable Person leftSpeaker, @Nullable Person rightSpeaker,
+          String centerMessage, List<ButtonLabelTooltipPair> buttons, @Nullable String outOfCharacterMessage,
+          @Nullable Integer centerWidth, boolean isVerticalLayout, @Nullable JPanel supplementalPanel,
+          @Nullable ImageIcon imageIcon, TransmissionSignalQuality signalQuality, int focusedResponseIndex,
+          boolean isModal) {
         super(resolveOwner(campaign));
         if (getOwner() == null) {
             // Unowned dialogs get their own taskbar entry, so give it the MekHQ icon instead of the Java default
@@ -289,6 +323,7 @@ public class ImmersiveDialogCore extends JDialog {
         this.leftSpeaker = leftSpeaker;
         this.rightSpeaker = rightSpeaker;
         this.signalQuality = Objects.requireNonNull(signalQuality, "signalQuality");
+        this.focusedResponseIndex = focusedResponseIndex;
         responseActivationController = new ResponseActivationController(this::dispose);
 
         CENTER_WIDTH = (centerWidth != null) ? centerWidth : CENTER_WIDTH;
@@ -356,7 +391,7 @@ public class ImmersiveDialogCore extends JDialog {
             // Add pnlRightSpeaker to mainPanel
             constraints.gridx = gridx;
             constraints.gridy = 0;
-            constraints.weightx = 0;
+            constraints.weightx = getRightSpeakerWeightX();
             constraints.weighty = 1;
             mainPanel.add(pnlRightSpeaker, constraints);
         }
@@ -416,7 +451,7 @@ public class ImmersiveDialogCore extends JDialog {
      * Sets the title of the dialog window using localized text.
      */
     protected void setTitle() {
-        setTitle(MHQConstants.PROJECT_NAME);
+        setTitle(getText("incomingTransmission.title"));
     }
 
     private String getSourceLabel(Person speaker) {
@@ -656,7 +691,7 @@ public class ImmersiveDialogCore extends JDialog {
      *
      * <b>Supported Commands:</b>
      * <ul>
-     *   <li>{@code GLOSSARY_COMMAND_STRING}: Opens a new {@link GlossaryEntryDialog} to display the
+     *   <li>{@code GLOSSARY_COMMAND_STRING}: Opens the {@link GlossaryConsole} to display the
      *   referenced glossary entry.</li>
      *   <li>{@code PERSON_COMMAND_STRING}: Focuses on a specific person in the campaign using
      *   their unique identifier (UUID). If using this, you will need to ensure your dialog has
@@ -690,7 +725,7 @@ public class ImmersiveDialogCore extends JDialog {
                 return;
             }
 
-            new GlossaryEntryDialog(parent, glossaryEntry);
+            GlossaryConsole.showEntry(parent, glossaryEntry);
         } else if (commandKey.equalsIgnoreCase(DOCUMENTATION_COMMAND_STRING)) {
             DocumentationEntry documentationEntry = DocumentationEntry.getDocumentationEntryFromLookUpName(entryKey);
 
@@ -699,11 +734,7 @@ public class ImmersiveDialogCore extends JDialog {
                 return;
             }
 
-            try {
-                new GlossaryDocumentationEntryDialog(parent, documentationEntry);
-            } catch (Exception ex) {
-                LOGGER.error("Failed to open PDF", ex);
-            }
+            GlossaryConsole.showDocument(parent, documentationEntry);
         } else if (commandKey.equalsIgnoreCase(PERSON_COMMAND_STRING)) {
             final UUID id = UUID.fromString(reference.split(":")[1]);
             campaignGUI.focusOnPerson(id);
@@ -874,6 +905,7 @@ public class ImmersiveDialogCore extends JDialog {
         gbc.weightx = isVerticalLayout ? 1 : 0;
 
         List<TransmissionResponseButton> buttonList = new ArrayList<>();
+        TransmissionResponseButton focusedButton = null;
 
         // First pass: Create buttons and determine the largest size
         for (ButtonLabelTooltipPair buttonStrings : buttons) {
@@ -926,11 +958,15 @@ public class ImmersiveDialogCore extends JDialog {
             int responseIndex = buttons.indexOf(buttonStrings);
             button.addActionListener(evt -> responseActivationController.activate(
                 () -> captureResponseState(responseIndex)));
+            if (responseIndex == focusedResponseIndex) {
+                focusedButton = button;
+            }
 
             buttonList.add(button);
         }
 
         applyUniformButtonSizes(buttonList);
+        focusOnOpen(focusedButton);
 
         // Final pass: Add buttons to the panel
         for (TransmissionResponseButton button : buttonList) {
@@ -959,6 +995,28 @@ public class ImmersiveDialogCore extends JDialog {
 
     static String resolveHorizontalButtonText(String label, String tooltip) {
         return label != null ? label : tooltip;
+    }
+
+    /**
+     * Gives the chosen response button keyboard focus when the dialog opens, in place of the first one.
+     *
+     * @param focusedButton the button for {@link #focusedResponseIndex}, or {@code null} if no button has that index
+     */
+    private void focusOnOpen(@Nullable JButton focusedButton) {
+        if (focusedResponseIndex == FIRST_RESPONSE) {
+            return;
+        }
+        if (focusedButton == null) {
+            LOGGER.debug("[ImmersiveDialog] No response {} to focus; the first response keeps focus",
+                  focusedResponseIndex);
+            return;
+        }
+        setFocusTraversalPolicy(new LayoutFocusTraversalPolicy() {
+            @Override
+            public Component getInitialComponent(Window window) {
+                return focusedButton;
+            }
+        });
     }
 
     static void applyUniformButtonSizes(List<? extends JButton> buttons) {
@@ -1116,6 +1174,21 @@ public class ImmersiveDialogCore extends JDialog {
     }
 
     /**
+     * The share of any extra width the right speaker column takes when the dialog is widened, relative to the message
+     * column's share of 1.
+     *
+     * <p>The default speaker column has a fixed width, so it takes none. Override this when
+     * {@link #buildRightSpeakerPanel(Person, Campaign)} builds content that benefits from more room.</p>
+     *
+     * <p>This is called from the constructor, so overrides must not rely on subclass fields.</p>
+     *
+     * @return the horizontal weight of the right speaker column
+     */
+    protected double getRightSpeakerWeightX() {
+        return 0;
+    }
+
+    /**
      * Assembles the speaker description based on the provided speaker and campaign details.
      *
      * <p>
@@ -1170,9 +1243,9 @@ public class ImmersiveDialogCore extends JDialog {
 
     /**
      * Retrieves the speaker's icon for dialogs. If no speaker is supplied, the faction icon for the campaign is
-     * returned instead. A speaker with a non-default portrait always shows that portrait, whether or not they belong
-     * to the campaign. A speaker with the default portrait shows the campaign faction icon if they belong to the
-     * campaign, or their origin faction's logo otherwise.
+     * returned instead. A speaker with an installed portrait of their own always shows that portrait, whether or not
+     * they belong to the campaign. A speaker with the default portrait, or one whose image isn't installed, shows the
+     * campaign faction icon if they belong to the campaign, or their origin faction's logo otherwise.
      *
      * @param campaign the {@link Campaign} instance containing the faction icon; can be {@code null} to use a default
      *                 image.
@@ -1189,22 +1262,20 @@ public class ImmersiveDialogCore extends JDialog {
             return campaign.getCampaignFactionIcon();
         }
 
-        Image baseImage;
-        Portrait portrait = speaker.getPortrait();
-        boolean hasDefaultPortrait = portrait == null ||
-                                           portrait.getFilename().equalsIgnoreCase(DEFAULT_PORTRAIT_FILENAME) ||
-                                           portrait.getFilename().equalsIgnoreCase(NO_PORTRAIT_NAME);
-        if (!hasDefaultPortrait) {
-            baseImage = portrait.getBaseImage();
+        Image baseImage = null;
+        if (speaker.hasPortraitImage()) {
+            baseImage = speaker.getPortrait().getBaseImage();
         } else if (campaign.getPlayerForce().getHumanResources().getPersonnel().contains(speaker)) {
             return campaign.getCampaignFactionIcon();
         } else {
             ImageIcon factionLogo = RATGenerator.getFactionLogo(campaign.getGameYear(),
                   speaker.getOriginFaction().getShortName(), Color.BLACK);
-            if (factionLogo == null) {
-                return campaign.getCampaignFactionIcon();
+            if (factionLogo != null) {
+                baseImage = factionLogo.getImage();
             }
-            baseImage = factionLogo.getImage();
+        }
+        if (baseImage == null) {
+            return campaign.getCampaignFactionIcon();
         }
 
         // The following sorcery is due to the compressed manner in which personnel portraits are stored.

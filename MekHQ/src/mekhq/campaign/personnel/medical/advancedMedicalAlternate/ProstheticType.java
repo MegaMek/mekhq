@@ -1375,6 +1375,21 @@ public enum ProstheticType {
         return prostheticType == CLONE;
     }
 
+    /**
+     * Checks whether healing injuries at the location this surgery treats takes the prosthetic penalty.
+     *
+     * <p>Cloned limbs are biological replacements, and cosmetic surgery and fracture repair fit nothing artificial,
+     * so none of them incur the penalty.</p>
+     *
+     * @return {@code true} if this surgery leaves an artificial part that makes healing harder
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean incursProstheticHealingPenalty() {
+        return !isClonedLimb() && this != COSMETIC_SURGERY && this != FRACTURE_REPAIR;
+    }
+
     public boolean isElectiveImplant() {
         return this == ELECTIVE_MYOMER_ARM ||
                      this == ELECTIVE_MYOMER_HAND ||
@@ -1692,6 +1707,28 @@ public enum ProstheticType {
 
     public boolean isBurnRemoveOnly() {
         return this == COSMETIC_SURGERY;
+    }
+
+    /**
+     * @return {@code true} if this surgery only mends broken bones, leaving every other injury at the location (and
+     *       any prosthetic there) in place
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isFractureRemoveOnly() {
+        return this == FRACTURE_REPAIR;
+    }
+
+    /**
+     * @return {@code true} if this surgery takes out the prosthetics at a limb, leaving the limb missing only where a
+     *       prosthetic stood in for it
+     *
+     * @author Illiani
+     * @since 0.51.01
+     */
+    public boolean isProstheticRemoval() {
+        return this == REMOVE_ARM || this == REMOVE_HAND || this == REMOVE_LEG || this == REMOVE_FOOT;
     }
 
     /**
