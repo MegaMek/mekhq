@@ -85,13 +85,16 @@ import mekhq.campaign.universe.PlanetarySystem;
  * BattleTech Campaign Operations, pg 43. Each is weighted by its Campaign Operations daily hire rate, which is used only
  * to work out how much of the force's transport has to be hired: its transport need.</p>
  *
- * <p>The money charged for travel follows the Chaos Campaign: 50 support points per point of travel Scale per jump
- * (Hot Spots: Draconis Reach first printing pg 26), multiplied by the transport need. A force that carries itself
- * pays nothing, and travel within a system is free. Contract transport pay is worked out from the same cost, so the
- * employer reimburses what the trip actually costs.</p>
+ * <p>The money charged for travel follows the Chaos Campaign (Hot Spots: Draconis Reach first printing pg 26): a
+ * journey of one or more jumps costs 50 support points plus 50 support points per jump, per point of travel Scale,
+ * multiplied by the transport need. The flat part is a {@link #getJourneyFee journey fee} paid once per journey; the
+ * rest is the {@link #getCostPerJump cost per jump}. A force that carries itself pays nothing, and travel within a
+ * system is free. Contract transport pay is worked out from the same cost, so the employer reimburses what the trip
+ * actually costs.</p>
  *
  * <p>Usage: create an instance for the traveling units, personnel and spare parts, then call
- * {@link #calculateJourneyCost(CampaignOptions, int)} or {@link #getCostPerJump(CampaignOptions)}.</p>
+ * {@link #calculateJourneyCost(CampaignOptions, int)}, {@link #getJourneyFee(CampaignOptions)} or
+ * {@link #getCostPerJump(CampaignOptions)}.</p>
  *
  * <p><b>A Rules Note:</b> The rules state that Space Stations must be shut down for jump transit. We received a
  * rule clarification that this was intended to take them out of combat and not render them wholly inoperable for
@@ -113,6 +116,10 @@ public class TransportCostCalculations {
     private static final double PER_DAY_WEEK = 7.0;
 
     static final double COLLARS_PER_JUMPSHIP = 4.0;
+
+    // The flat part of a journey's cost, in support points per point of travel Scale (Draconis Reach first printing
+    // pg 26)
+    static final int JOURNEY_FEE_SUPPORT_POINTS = 50;
 
     // This value is derived from the Union (2708). We do make some assumptions, however. Namely, we assume that the
     // player is always able to find a DropShip that has the exact bay types they need. Use of this magical DropShip
@@ -657,11 +664,7 @@ public class TransportCostCalculations {
      * @return the cost of one jump before the transport need is applied
      */
     public Money getBaseCostPerJump(CampaignOptions campaignOptions) {
-        double supportPoints = DEFAULT_TRANSPORT_COST_MULTIPLIER * getTravelScale(campaignOptions);
-        if (!campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)) {
-            return Money.of(supportPoints).round();
-        }
-        return Money.of(supportPoints * ChaosCampaignUtilities.SUPPORT_POINTS_TO_MONEY_CONVERSION).round();
+        return toMoney(campaignOptions, DEFAULT_TRANSPORT_COST_MULTIPLIER * getTravelScale(campaignOptions));
     }
 
     /**
@@ -675,7 +678,31 @@ public class TransportCostCalculations {
     }
 
     /**
-     * Calculates the cost of a journey. Only jumps are charged: travel within a system is free.
+     * The flat part of a journey's cost for a force that owns no transport: 50 support points per point of travel
+     * Scale, paid once for any journey of one or more jumps (Hot Spots: Draconis Reach first printing pg 26).
+     *
+     * @param campaignOptions the campaign's options
+     *
+     * @return the journey fee before the transport need is applied
+     */
+    public Money getBaseJourneyFee(CampaignOptions campaignOptions) {
+        return toMoney(campaignOptions, JOURNEY_FEE_SUPPORT_POINTS * getTravelScale(campaignOptions));
+    }
+
+    /**
+     * @param campaignOptions the campaign's options
+     *
+     * @return the flat fee paid once for any journey of one or more jumps: the {@link #getBaseJourneyFee base fee}
+     *       multiplied by the {@link #getTransportNeed() transport need}
+     */
+    public Money getJourneyFee(CampaignOptions campaignOptions) {
+        return getBaseJourneyFee(campaignOptions).multipliedBy(getTransportNeed()).round();
+    }
+
+    /**
+     * Calculates the cost of a journey: the {@link #getJourneyFee journey fee} plus the
+     * {@link #getCostPerJump cost per jump} for each jump. Only journeys with jumps are charged: travel within a system
+     * is free.
      *
      * @param campaignOptions the campaign's options
      * @param jumps           the number of jumps in the journey
@@ -686,7 +713,34 @@ public class TransportCostCalculations {
         if (jumps <= 0) {
             return Money.zero();
         }
-        return getCostPerJump(campaignOptions).multipliedBy(jumps);
+        return getJourneyFee(campaignOptions).plus(getCostPerJump(campaignOptions).multipliedBy(jumps));
+    }
+
+    /**
+     * Calculates what is left to pay for a journey already under way. The {@link #getJourneyFee journey fee} was paid
+     * when the force set out, so only the {@link #getCostPerJump cost per jump} of the remaining jumps counts.
+     *
+     * @param campaignOptions the campaign's options
+     * @param remainingJumps  the number of jumps left in the journey
+     *
+     * @return the cost of the remaining jumps
+     */
+    public Money calculateRemainingJourneyCost(CampaignOptions campaignOptions, int remainingJumps) {
+        if (remainingJumps <= 0) {
+            return Money.zero();
+        }
+        return getCostPerJump(campaignOptions).multipliedBy(remainingJumps);
+    }
+
+    /**
+     * Converts support points to money, at the Chaos Campaign rate when the campaign uses it and one for one
+     * otherwise.
+     */
+    private static Money toMoney(CampaignOptions campaignOptions, double supportPoints) {
+        if (!campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)) {
+            return Money.of(supportPoints).round();
+        }
+        return Money.of(supportPoints * ChaosCampaignUtilities.SUPPORT_POINTS_TO_MONEY_CONVERSION).round();
     }
 
     /**

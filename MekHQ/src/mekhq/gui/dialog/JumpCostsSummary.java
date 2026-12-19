@@ -48,6 +48,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import jakarta.annotation.Nullable;
+import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.JumpPath;
 import mekhq.campaign.campaignOptions.CampaignOption;
@@ -87,7 +88,7 @@ public class JumpCostsSummary {
         JPanel report = new JPanel();
         report.setLayout(new BoxLayout(report, BoxLayout.Y_AXIS));
         report.setOpaque(false);
-        report.add(getJumpCostSummary(campaign.getCampaignOptions(), path));
+        report.add(getJumpCostSummary(campaign, path));
         report.add(getCargoAndPassengersSummary());
         JPanel unitsSummary = getUnitsSummary();
         if (unitsSummary != null) {
@@ -108,9 +109,11 @@ public class JumpCostsSummary {
 
     /**
      * @return the section working out the cost of a jump: the travel Scale, the cost of one jump for a force that owns
-     *       no transport, the transport need, and the resulting cost of one jump and of the route
+     *       no transport, the transport need, the resulting cost of one jump, the flat fee paid once per journey and the
+     *       cost of the route
      */
-    private JPanel getJumpCostSummary(CampaignOptions campaignOptions, @Nullable JumpPath path) {
+    private JPanel getJumpCostSummary(Campaign campaign, @Nullable JumpPath path) {
+        CampaignOptions campaignOptions = campaign.getCampaignOptions();
         JPanel summary = createSection(getTextAt(RESOURCE_BUNDLE, "TransportCostCalculations.report.header.all"));
 
         boolean useFractionalScale = campaignOptions.get(CampaignOption.USE_FRACTIONAL_SCALE);
@@ -123,11 +126,19 @@ public class JumpCostsSummary {
               (int) round(calculations.getTransportNeed() * 100));
         addEntry(summary, "TransportCostCalculations.report.entry.costPerJump",
               calculations.getCostPerJump(campaignOptions).toAmountString());
+        addEntry(summary, "TransportCostCalculations.report.entry.journeyFee",
+              calculations.getJourneyFee(campaignOptions).toAmountString());
 
         int jumps = (path == null) ? 0 : path.getJumps();
         if (jumps > 0) {
-            addEntry(summary, "TransportCostCalculations.report.entry.routeCost", jumps,
-                  calculations.calculateJourneyCost(campaignOptions, jumps).toAmountString());
+            if (isActiveRoute(campaign, path)) {
+                // The journey fee was paid when the force set out
+                addEntry(summary, "TransportCostCalculations.report.entry.remainingRouteCost", jumps,
+                      calculations.calculateRemainingJourneyCost(campaignOptions, jumps).toAmountString());
+            } else {
+                addEntry(summary, "TransportCostCalculations.report.entry.routeCost", jumps,
+                      calculations.calculateJourneyCost(campaignOptions, jumps).toAmountString());
+            }
         }
 
         if (!campaignOptions.get(CampaignOption.PAY_FOR_TRANSPORT)) {
@@ -135,6 +146,14 @@ public class JumpCostsSummary {
             addEntry(summary, "TransportCostCalculations.report.entry.transportNotCharged");
         }
         return summary;
+    }
+
+    /**
+     * @return whether {@code path} is the route the force is travelling now, rather than one being planned
+     */
+    private static boolean isActiveRoute(Campaign campaign, JumpPath path) {
+        AbstractLocation currentLocation = campaign.getPlayerForce().getForceDetachment().getCurrentLocation();
+        return (currentLocation != null) && (currentLocation.getJumpPath() == path);
     }
 
     private JPanel getCargoAndPassengersSummary() {

@@ -1120,7 +1120,11 @@ public final class MapTab extends CampaignGuiTab implements ActionListener,
         String costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  " + unavailable;
         if (isCostVisible) {
             TransportCostCalculations calculations = getCampaign().getTransportCostCalculation();
-            Money journeyCost = calculations.calculateJourneyCost(getCampaign().getCampaignOptions(), displayedPath);
+            // An active route's journey fee was paid when the force set out
+            Money journeyCost = isPlannedRoute
+                  ? calculations.calculateJourneyCost(getCampaign().getCampaignOptions(), displayedPath)
+                  : calculations.calculateRemainingJourneyCost(getCampaign().getCampaignOptions(),
+                        displayedPath.getJumps());
             costText = MHQInternationalization.getTextAt(RESOURCE_BUNDLE, "routeStrip.estimatedCost.text") + "  "
                 + journeyCost.toAmountAndSymbolString();
         }
