@@ -407,6 +407,8 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
     /**
      * Generates jump cost summary line.
      *
+     * <p>The journey's flat fee is paid when the force sets out, so only the cost of the remaining jumps is shown.</p>
+     *
      * @return a formatted HTML string with the cost of the remaining jumps (or the cost of one jump, when the force is
      *       only travelling within the system), or an empty string if not traveling
      */
@@ -418,7 +420,8 @@ public class CurrentLocationPanel extends ScalingWidthConstrainedPanel {
         }
         TransportCostCalculations calculation = campaign.getTransportCostCalculation();
         if (jumpPath.getJumps() > 0) {
-            Money jumpCost = calculation.calculateJourneyCost(campaign.getCampaignOptions(), jumpPath);
+            Money jumpCost = calculation.calculateRemainingJourneyCost(campaign.getCampaignOptions(),
+                  jumpPath.getJumps());
             return getFormattedTextAt("info.jumpCost.remaining", jumpCost.toAmountString());
         } else {
             Money jumpCost = calculation.getCostPerJump(campaign.getCampaignOptions());
