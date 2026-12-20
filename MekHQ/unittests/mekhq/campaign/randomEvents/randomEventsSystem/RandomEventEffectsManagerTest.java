@@ -45,6 +45,7 @@ import static mekhq.campaign.personnel.skills.SkillType.S_SURGERY;
 import static mekhq.campaign.personnel.skills.enums.SkillAttribute.NO_ATTRIBUTE;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventEffectedPersonnelType.COMBAT_PERSONNEL;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventEffectedPersonnelType.PRISONERS;
+import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventEffectedPersonnelType.SUPPORT_PERSONNEL;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventResponseQuality.RESPONSE_NEUTRAL;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventResultEffect.*;
 import static mekhq.utilities.ReportingUtilities.stripHtmlTags;
@@ -812,57 +813,93 @@ class RandomEventEffectsManagerTest {
     // UNIQUE — POISON (fatigue with poison-resistance check)
     // -----------------------------------------------------------------------
 
-    @Test
-    void testEffectUniquePoison_fatigueEnabled_allNonResistantPersonnelFatigued() {
-        enableFatigue();
-
-        Person soldier0 = new Person(mockCampaign);
-        soldier0.setPrimaryRoleDirect(SOLDIER);
-        Person soldier1 = new Person(mockCampaign);
-        soldier1.setPrimaryRoleDirect(SOLDIER);
-        Person soldier2 = new Person(mockCampaign);
-        soldier2.setPrimaryRoleDirect(SOLDIER);
-        stubAllPersonnel(soldier0, soldier1, soldier2);
-
-        runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 5);
-
-        long fatigued = Stream.of(soldier0, soldier1, soldier2)
-                              .filter(p -> p.getFatigueDirect() > 0)
-                              .count();
-        assertEquals(3, fatigued, "All 3 personnel without poison resistance should be fatigued");
+    private Person makeSoldier() {
+        Person soldier = new Person(mockCampaign);
+        soldier.setPrimaryRoleDirect(SOLDIER);
+        return soldier;
     }
 
     @Test
-    void testEffectUniquePoison_resistantPerson_isSkipped() {
+    void testEffectUniquePoison_rollsFatigueOncePerSelectedPerson() {
         enableFatigue();
+        when(mockCampaignOptions.get(CampaignOption.FATIGUE_RATE)).thenReturn(2);
+        when(mockCampaignOptions.get(CampaignOption.FATIGUE_LEAVE_THRESHOLD)).thenReturn(10);
+        Person[] soldiers = Stream.generate(this::makeSoldier).limit(73).toArray(Person[]::new);
+        stubAllPersonnel(soldiers);
 
-        Person soldier0 = new Person(mockCampaign);
-        soldier0.setPrimaryRoleDirect(SOLDIER);
-        soldier0.getOptions().getOption(ATOW_POISON_RESISTANCE).setValue(true);
+        try (MockedStatic<Compute> dice = mockStatic(Compute.class)) {
+            dice.when(() -> Compute.d6(2)).thenReturn(2, 6);
+            String report = runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 2).getMechanicalEffectsReport();
 
-        Person soldier1 = new Person(mockCampaign);
-        soldier1.setPrimaryRoleDirect(SOLDIER);
-        stubAllPersonnel(soldier0, soldier1);
+            assertTrue(report.contains("18 people were poisoned"));
+        }
 
-        int resistantFatigueBefore = soldier0.getFatigueDirect();
+        assertEquals(55, Stream.of(soldiers).filter(person -> person.getFatigueDirect() == 0).count());
+        assertEquals(1, Stream.of(soldiers).filter(person -> person.getFatigueDirect() == 4).count());
+        assertEquals(17, Stream.of(soldiers).filter(person -> person.getFatigueDirect() == 12).count());
+        for (Person soldier : soldiers) {
+            assertEquals(soldier.getFatigueDirect() >= 10, soldier.isOnFatigueLeave());
+        }
+    }
 
-        runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 5);
+    @Test
+    void testEffectUniquePoison_excludesResistantPersonnelBeforeRoundingDown() {
+        enableFatigue();
+        Person[] soldiers = Stream.generate(this::makeSoldier).limit(8).toArray(Person[]::new);
+        soldiers[0].getOptions().getOption(ATOW_POISON_RESISTANCE).setValue(true);
+        stubAllPersonnel(soldiers);
 
-        assertEquals(resistantFatigueBefore, soldier0.getFatigueDirect(),
-              "A person with ATOW_POISON_RESISTANCE must not receive any fatigue from the poison effect");
-        assertTrue(soldier1.getFatigueDirect() > 0,
-              "A person without poison resistance must still receive fatigue");
+        String report = runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 1).getMechanicalEffectsReport();
+
+        assertEquals(0, soldiers[0].getFatigueDirect());
+        assertEquals(1, Stream.of(soldiers).filter(person -> person.getFatigueDirect() > 0).count());
+        assertTrue(report.contains("1 person was poisoned"));
+    }
+
+    @Test
+    void testEffectUniquePoison_singleSusceptiblePersonAndSeparatePrisonerInjury() {
+        enableFatigue();
+        Person administrator = new Person(mockCampaign);
+        administrator.setPrimaryRoleDirect(ADMINISTRATOR);
+        Person prisoner = makePrisoner();
+        prisoner.setPrimaryRoleDirect(SOLDIER);
+        stubAllPersonnel(administrator, prisoner);
+
+        List<RandomEventResult> effects = List.of(
+              new RandomEventResult(UNIQUE, List.of(COMBAT_PERSONNEL, SUPPORT_PERSONNEL), 2, ""),
+              new RandomEventResult(INJURY, List.of(PRISONERS), 3, ""));
+        RandomEventResponseEntry entry = new RandomEventResponseEntry(
+              RESPONSE_NEUTRAL, "", "", NO_ATTRIBUTE, effects, List.of());
+        runEffect(new RandomEventData("POISON", List.of(entry)));
+
+        assertTrue(administrator.getFatigueDirect() > 0);
+        assertEquals(0, prisoner.getFatigueDirect());
+        assertEquals(3, prisoner.getHits());
+    }
+
+    @Test
+    void testEffectUniquePoison_noSusceptiblePersonnel_emptyReport() {
+        enableFatigue();
+        stubAllPersonnel();
+        assertTrue(runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 1).getMechanicalEffectsReport().isBlank());
+
+        Person resistant = makeSoldier();
+        resistant.getOptions().getOption(ATOW_POISON_RESISTANCE).setValue(true);
+        stubAllPersonnel(resistant);
+        assertTrue(runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 1).getMechanicalEffectsReport().isBlank());
+        assertEquals(0, resistant.getFatigueDirect());
     }
 
     @Test
     void testEffectUniquePoison_fatigueDisabled_emptyReport() {
         when(mockCampaignOptions.get(CampaignOption.USE_FATIGUE)).thenReturn(false);
+        when(mockCampaignOptions.get(CampaignOption.FATIGUE_RATE)).thenReturn(1);
 
-        Person soldier = new Person(mockCampaign);
+        Person soldier = makeSoldier();
         stubAllPersonnel(soldier);
 
-        assertTrue(runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 5)
-                         .getMechanicalEffectsReport().isBlank());
+        assertTrue(runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 2).getMechanicalEffectsReport().isBlank());
+        assertEquals(0, soldier.getFatigueDirect());
     }
 
     @Nested

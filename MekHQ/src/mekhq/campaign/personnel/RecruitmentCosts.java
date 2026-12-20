@@ -46,11 +46,11 @@ import mekhq.campaign.personnel.skills.SkillTrainingCosts;
 import mekhq.utilities.spaUtilities.SpaUtilities;
 
 /**
- * The C-bill cost of recruiting a person.
+ * The cost of recruiting a person.
  *
  * <p>Normally a recruit costs {@link #SALARY_MONTHS} months' salary. When recruitment is paid for and skill or SPA
- * training costs C-bills, a recruit instead costs what their training would have cost: every priced experience level
- * their skills have reached if skill training costs C-bills, plus every SPA they hold if SPA training costs C-bills.
+ * training fees are enabled, a recruit instead costs what their training would have cost: every priced experience
+ * level their skills have reached if skill fees are enabled, plus every non-flaw SPA if SPA fees are enabled.
  * Profession, Utility, and Roleplay skills each have their own multiplier (Roleplay defaults to zero, leaving those
  * skills out); SPAs are multiplied by {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}.</p>
  *
@@ -121,7 +121,7 @@ public final class RecruitmentCosts {
     /**
      * Gets what a recruit's training would have cost. Each {@link SkillTrainingCategory} of skills is multiplied by its
      * own recruitment multiplier; SPAs are multiplied by {@link CampaignOption#RECRUITMENT_TRAINING_COST_MULTIPLIER}.
-     * Skill levels are only counted if skill training costs C-bills, and SPAs only if SPA training does.
+     * Skill levels and SPAs are only counted when their respective training fees are enabled.
      *
      * @param campaign the campaign
      * @param person   the recruit
@@ -166,7 +166,8 @@ public final class RecruitmentCosts {
         Money spaCost = Money.zero();
         if (campaignOptions.get(CampaignOption.USE_SPA_TRAINING_COSTS)) {
             double multiplier = campaignOptions.get(CampaignOption.RECRUITMENT_TRAINING_COST_MULTIPLIER);
-            spaCost = SpaUtilities.getAccumulatedSpaTrainingCost(person).multipliedBy(multiplier);
+            spaCost = SpaUtilities.getAccumulatedSpaTrainingCost(person,
+                  campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION)).multipliedBy(multiplier);
         }
 
         return new TrainingCostBreakdown(skillCosts, spaCost);

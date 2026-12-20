@@ -39,6 +39,7 @@ import static mekhq.campaign.personnel.ATOWTraits.TRAIT_MODIFICATION_COST;
 import static mekhq.campaign.personnel.skills.SkillType.S_ARTILLERY;
 
 import jakarta.annotation.Nullable;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.personnel.ATOWTraits;
 import mekhq.campaign.personnel.Person;
@@ -63,7 +64,7 @@ import mekhq.utilities.spaUtilities.enums.AbilityCategory;
 /**
  * Prices a {@link TrainingPurchase} for a person as they will be once everything staged before it is applied, and
  * says whether they can make it. Prices follow the Spend XP menu exactly: the Reasoning and talent multipliers, the
- * campaign's XP cost multiplier, XP already put towards a skill, and the C-bill training fees for skills and
+ * campaign's XP cost multiplier, XP already put towards a skill, and the training fees for skills and
  * abilities when those options are on.
  *
  * @author Illiani
@@ -78,7 +79,7 @@ public final class TrainingPricer {
      *
      * @param refusal         why it can't be made, or {@code null} if it can
      * @param xp              the XP it costs; negative if it gives XP, as taking a flaw does
-     * @param fee             the C-bill training fee, zero if there is none
+     * @param fee             the training fee, zero if there is none
      * @param feeCategory     what the fee pays for, or {@code null} if there is no fee
      * @param reachedLevel    for a skill whose improvement is charged a fee, the experience level it reaches;
      *                        otherwise {@code -1}
@@ -254,7 +255,8 @@ public final class TrainingPricer {
                 return Quote.refused(TrainingRefusal.SPA_CAP);
             }
             if (context.isUseSpaTrainingCosts()) {
-                fee = SpaUtilities.getSpaTrainingCost(held);
+                fee = SpaUtilities.getSpaTrainingCost(held,
+                      context.options().get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION));
                 category = TrainingFeeCategory.ABILITIES;
             }
         }

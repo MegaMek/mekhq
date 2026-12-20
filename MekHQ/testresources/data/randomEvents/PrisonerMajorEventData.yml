@@ -396,11 +396,11 @@ events:
             magnitude: -50
 
   - randomEventType: "POISON"
+    # UNIQUE: roll magnitude d6 Fatigue per person for a random 25% of susceptible personnel (round down, minimum one).
     responseEntries:
       - quality: RESPONSE_POSITIVE
         skillCheckSkill: Investigation
         effectsSuccess:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS
@@ -408,7 +408,6 @@ events:
               - SUPPORT_PERSONNEL
             magnitude: 1
         effectsFailure:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS
@@ -419,7 +418,6 @@ events:
       - quality: RESPONSE_NEUTRAL
         skillCheckSkill: Investigation
         effectsSuccess:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS
@@ -432,7 +430,6 @@ events:
               - PRISONERS
             magnitude: 3
         effectsFailure:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS
@@ -449,7 +446,6 @@ events:
       - quality: RESPONSE_POSITIVE
         skillCheckSkill: Investigation
         effectsSuccess:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS
@@ -457,7 +453,6 @@ events:
               - SUPPORT_PERSONNEL
             magnitude: 1
         effectsFailure:
-          # 'Poison' (xd6 Fatigue) 10% of personnel
           - effect: UNIQUE
             affectedPersonnelTypes:
               - CAMP_FOLLOWERS

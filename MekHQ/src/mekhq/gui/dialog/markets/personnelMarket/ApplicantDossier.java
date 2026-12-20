@@ -277,12 +277,12 @@ final class ApplicantDossier {
                     Money skillCost = training.skillCosts().getOrDefault(category, Money.zero());
                     if (skillCost.isPositive()) {
                         addRow(section, text("dossier.personnelMarket.cost." + category.name()),
-                              skillCost.toAmountAndSymbolString(), null, null, false);
+                              market.formatHiringAmount(skillCost), null, null, false);
                     }
                 }
                 if (training.spaCost().isPositive()) {
                     addRow(section, text("dossier.personnelMarket.cost.spa"),
-                          training.spaCost().toAmountAndSymbolString(), null, null, false);
+                          market.formatHiringAmount(training.spaCost()), null, null, false);
                 }
             }
             if (breakdown.goldenHelloExtra().isPositive()) {
@@ -299,7 +299,7 @@ final class ApplicantDossier {
         Money total = market.facts(person).hiringCost();
         boolean isUnaffordable = market.balance().isLessThan(total);
         addRow(section, text("dossier.personnelMarket.cost.total"),
-              total.isPositive() ? total.toAmountAndSymbolString() : text("board.personnelMarket.free"),
+              total.isPositive() ? market.formatHiringAmount(total) : text("board.personnelMarket.free"),
               isUnaffordable ? DANGER : ACCENT_BRIGHT, null, true);
         addRow(section, text("dossier.personnelMarket.cost.monthly"),
               getFormattedTextAt(RESOURCE_BUNDLE, "dossier.personnelMarket.cost.monthly.value",
@@ -307,7 +307,7 @@ final class ApplicantDossier {
               text("dossier.personnelMarket.cost.monthly.tooltip"), false);
         if (isUnaffordable) {
             HudWrappingLabel warning = new HudWrappingLabel("<html>" + escape(getFormattedTextAt(RESOURCE_BUNDLE,
-                  "dossier.personnelMarket.cost.unaffordable", market.balance().toAmountAndSymbolString()))
+                  "dossier.personnelMarket.cost.unaffordable", market.formatHiringAmount(market.balance())))
                                                                   + "</html>");
             warning.setForeground(DANGER);
             warning.setFont(hudFont(Font.PLAIN, 0.88f, 0.0f));

@@ -62,7 +62,6 @@ import javax.swing.event.DocumentListener;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.WrapLayout;
 import megamek.common.enums.SkillLevel;
-import mekhq.campaign.finances.Money;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.training.TrainingRefusal;
 import mekhq.gui.baseComponents.hud.Hud;
@@ -388,11 +387,6 @@ final class ConsoleWidgets {
             holder.add(leftAligned(label(footnote, 0.74f, TEXT_FAINT)));
         }
         return holder;
-    }
-
-    /** @return the money as the player reads it, or an empty string for zero */
-    static String money(Money money) {
-        return money.isZero() ? "" : money.toAmountAndSymbolString();
     }
 
     /**

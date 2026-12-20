@@ -41,7 +41,7 @@ import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 
 /**
- * C-bill costs of skill improvements, covering training materials and sim pod time. Unofficial, following the table in
+ * Costs of skill improvements, covering training materials and sim pod time. Unofficial, following the table in
  * Hot Spots: Draconis Reach first printing pg 34.
  *
  * <p>Hot Spots skill levels are mapped onto experience levels: Regular = 4, Veteran = 3, Elite = 2, Heroic = 1,
@@ -64,7 +64,7 @@ public final class SkillTrainingCosts {
     private static final int[] PROFESSION_COSTS_IN_SUPPORT_POINTS = { 0, 0, 100, 200, 700, 1200, 1200 };
 
     /**
-     * Gets the C-bill cost of improving a person's skill by one level.
+     * Gets the cost of improving a person's skill by one level.
      *
      * @param campaign  the campaign, for the profession skill and skill modifier options
      * @param person    the person improving the skill
@@ -119,7 +119,7 @@ public final class SkillTrainingCosts {
     }
 
     /**
-     * Gets the C-bill cost of raising a skill by one level from a given level, for callers that price improvements
+     * Gets the cost of raising a skill by one level from a given level, for callers that price improvements
      * that haven't happened yet, such as the Training Console pricing the second of two staged improvements.
      *
      * @param campaignOptions the campaign's options
@@ -150,12 +150,13 @@ public final class SkillTrainingCosts {
         int cappedExperienceLevel = Math.min(nextExperienceLevel, EXP_LEGENDARY);
 
         return ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(
-                    PROFESSION_COSTS_IN_SUPPORT_POINTS[cappedExperienceLevel])
+                    PROFESSION_COSTS_IN_SUPPORT_POINTS[cappedExperienceLevel],
+                    campaignOptions.get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION))
                      .multipliedBy(category.getTrainingCostMultiplier(campaignOptions));
     }
 
     /**
-     * Charges the C-bill cost of improving a person's skill by one level, if skill improvement costs are enabled. Call
+     * Charges the cost of improving a person's skill by one level, if skill improvement costs are enabled. Call
      * this before improving the skill, as the cost depends on the skill's current level.
      *
      * @param campaign  the campaign whose funds pay for the training
@@ -201,7 +202,7 @@ public final class SkillTrainingCosts {
     }
 
     /**
-     * Gets the combined C-bill cost of every priced experience level a person's skills have reached, as though each
+     * Gets the combined cost of every priced experience level a person's skills have reached, as though each
      * skill had been trained up from scratch, split by {@link SkillTrainingCategory}. Used to price recruits, so the
      * improvement cost multipliers are not applied; the caller applies the recruitment multiplier of each category.
      * Unlike {@link #getSkillImprovementCost(Campaign, Person, String)}, this doesn't check
@@ -244,11 +245,11 @@ public final class SkillTrainingCosts {
             supportPointsByCategory.put(category, supportPointsByCategory.get(category) + skillSupportPoints);
         }
 
+        boolean convertToMoney = campaign.getCampaignOptions().get(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION);
         Map<SkillTrainingCategory, Money> costsByCategory = new EnumMap<>(SkillTrainingCategory.class);
         for (Map.Entry<SkillTrainingCategory, Long> entry : supportPointsByCategory.entrySet()) {
-            // Converted here, as a long, rather than through ChaosCampaignUtilities, whose int maths could overflow
             costsByCategory.put(entry.getKey(),
-                  Money.of((double) entry.getValue() * ChaosCampaignUtilities.SUPPORT_POINTS_TO_MONEY_CONVERSION));
+                  ChaosCampaignUtilities.getMoneyFromChaosSupportPoints(entry.getValue(), convertToMoney));
         }
         return costsByCategory;
     }

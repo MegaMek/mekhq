@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -57,6 +58,7 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.SpecialAbility;
@@ -76,7 +78,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 /**
- * Tests the Training Console's pricing of special abilities: the C-bill training fee for the next ability, the
+ * Tests the Training Console's pricing of special abilities: the training fee for the next ability, the
  * ability cap, flaws, and the rule that nothing is staged or committed unless the campaign can pay every fee. These
  * rules were tested on the Spend XP menu before the Training Console replaced it.
  */
@@ -184,6 +186,25 @@ class TrainingAbilityCostsTest {
         assertTrue(quote.isAllowed());
         assertEquals(supportPoints(expectedSupportPoints), quote.fee());
         assertEquals(TrainingFeeCategory.ABILITIES, quote.feeCategory());
+    }
+
+    @Test
+    void rawSupportPointQuoteCanBeCommittedWithExactlyEnoughFunds() {
+        campaignOptions.set(CampaignOption.USE_SPA_TRAINING_COSTS, true);
+        campaignOptions.set(CampaignOption.USE_CHAOS_SUPPORT_POINT_CONVERSION, false);
+        Money fee = Money.of(60);
+        when(finances.getBalance()).thenReturn(fee);
+        when(finances.debit(any(), any(), any(), anyString())).thenReturn(true);
+        TrainingPlan plan = plan(fee);
+
+        plan.stage("first", List.of(new AbilityPurchase(person, ABILITY_NAME, null)));
+        assertEquals(fee, plan.totalFees());
+        assertEquals(fee.toAmountString() + " SP", plan.formatAmount(plan.totalFees()));
+        CommitReport report = TrainingService.commit(campaign, plan);
+
+        assertEquals(2, report.xpSpent());
+        assertEquals(fee, report.feesPaid());
+        verify(finances).debit(eq(TransactionType.EDUCATION), eq(TODAY), eq(fee), anyString());
     }
 
     @Test
