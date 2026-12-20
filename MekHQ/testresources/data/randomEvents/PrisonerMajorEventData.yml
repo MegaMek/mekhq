@@ -680,53 +680,42 @@ events:
             magnitude: -15
 
   - randomEventType: "ABANDONED_TO_DIE"
+    # UNIQUE generates 1d6 prisoners in every outcome. Only failures incur a crime penalty.
     responseEntries:
       - quality: RESPONSE_POSITIVE
         skillCheckSkill: Administration
         effectsSuccess:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
-            magnitude: 1
+            magnitude: 0
           - effect: PRISONER_CAPACITY
             magnitude: -5
         effectsFailure:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
             magnitude: 1
           - effect: PRISONER_CAPACITY
             magnitude: -15
       - quality: RESPONSE_NEGATIVE
         skillCheckSkill: Administration
         effectsSuccess:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
             magnitude: 0
           - effect: PRISONER_CAPACITY
             magnitude: -5
         effectsFailure:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
-            magnitude: 0
+            magnitude: 1
           - effect: PRISONER_CAPACITY
             magnitude: -15
       - quality: RESPONSE_NEGATIVE
         skillCheckSkill: Negotiation
         effectsSuccess:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
             magnitude: 0
           - effect: PRISONER_CAPACITY
             magnitude: -5
         effectsFailure:
-          # Generate 2d6 new prisoners & xd6 crime
           - effect: UNIQUE
-            # We use magnitude to differentiate between the different unique effects
-            magnitude: 0
+            magnitude: 1
           - effect: PRISONER_CAPACITY
             magnitude: -15
 
