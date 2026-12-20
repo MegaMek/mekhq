@@ -146,6 +146,7 @@ public class DailyReportLogPanel extends JPanel {
         List<String> entries = log.getLines(type);
         // The list is live. Reports posted during Swing layout belong to the next refresh.
         int entryCount = entries.size();
+        boolean updated;
         // Only a continuation starts with a separator. A new day's first delta starts with the date instead.
         if (!delta.isEmpty() && DailyReportLog.REPORT_LINEBREAK.equals(delta.getFirst())
               && displayedEntries > 0 && entryCount > displayedEntries && text.startsWith(logText)) {
@@ -157,14 +158,17 @@ public class DailyReportLogPanel extends JPanel {
                 setLogText(text);
                 getTxtLog().setCaretPosition(document.getLength());
                 SwingUtilities.invokeLater(() -> logPanel.getVerticalScrollBar().setValue(0));
+                updated = true;
             } catch (BadLocationException | IOException ex) {
                 LOGGER.error(ex, "Could not append reports; rebuilding the daily log");
-                refreshLog(text, renderEntries(entries, 0, entryCount));
+                updated = refreshLog(text, renderEntries(entries, 0, entryCount));
             }
         } else {
-            refreshLog(text, renderEntries(entries, 0, entryCount));
+            updated = refreshLog(text, renderEntries(entries, 0, entryCount));
         }
-        displayedEntries = entryCount;
+        if (updated) {
+            displayedEntries = entryCount;
+        }
         if (!delta.isEmpty() && !isDateOnly(delta)) {
             getGUI().checkDailyLogNag(type);
         }
@@ -195,9 +199,9 @@ public class DailyReportLogPanel extends JPanel {
         return html.toString();
     }
 
-    private void refreshLog(String text, String html) {
+    private boolean refreshLog(String text, String html) {
         if (text.equals(getLogText())) {
-            return;
+            return false;
         }
 
         final HTMLEditorKit htmlKit = new HTMLEditorKit();
@@ -206,13 +210,14 @@ public class DailyReportLogPanel extends JPanel {
             htmlKit.read(new StringReader(html), blank, 0);
         } catch (BadLocationException | IOException ex) {
             LOGGER.error(ex, "Could not display the daily log");
-            return;
+            return false;
         }
         setLogText(text);
         getTxtLog().setDocument(blank);
         getTxtLog().setCaretPosition(blank.getLength());
 
         SwingUtilities.invokeLater(() -> logPanel.getVerticalScrollBar().setValue(0));
+        return true;
     }
 
     public void appendLog(final List<String> newReports, final DailyReportType type) {
