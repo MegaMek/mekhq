@@ -34,6 +34,7 @@ package mekhq.gui.panes;
 
 import static mekhq.campaign.enums.DailyReportType.ACQUISITIONS;
 import static mekhq.campaign.enums.DailyReportType.FINANCES;
+import static mekhq.utilities.MHQInternationalization.getText;
 
 import java.awt.Component;
 import java.awt.Dimension;
@@ -482,6 +483,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
             return;
         }
 
+        final boolean payForUnits = getCampaign().getCampaignOptions().get(CampaignOption.PAY_FOR_UNITS);
         final Map<UnitMarketOffer, Money> pricesPaid = new HashMap<>();
         for (final Iterator<UnitMarketOffer> offersIterator = offers.iterator(); offersIterator.hasNext(); ) {
             final UnitMarketOffer offer = offersIterator.next();
@@ -494,9 +496,10 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
                 continue;
             }
 
-            final Money price = offer.getPrice(getCampaign().getPlayerForce().getFaction(),
-                  getCampaign().getGameYear());
-            if (getCampaign().getPlayerForce().getFunds().isLessThan(price)) {
+            final Money price = payForUnits
+                  ? offer.getPrice(getCampaign().getPlayerForce().getFaction(), getCampaign().getGameYear())
+                  : Money.zero();
+            if (payForUnits && getCampaign().getPlayerForce().getFunds().isLessThan(price)) {
                 getCampaign().addReport(FINANCES, String.format("<font color='" +
                                                                       ReportingUtilities.getNegativeColor() +
                                                                       "'>" +
@@ -509,30 +512,27 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
 
             final int roll = Compute.d6();
             if (offer.getMarketType().isBlackMarket() && (roll < 3)) {
-                getCampaign().getPlayerForce().getFinances()
-                      .debit(TransactionType.UNIT_PURCHASE,
-                            getCampaign().getLocalDate(),
-                            price.dividedBy(roll),
-                            String.format(resources.getString("UnitMarketPane.PurchasedUnitBlackMarketSwindled.finances"),
-                                  entity.getShortName()));
-                getCampaign().addReport(ACQUISITIONS, "<font color='" +
-                                                            ReportingUtilities.getNegativeColor() +
-                                                            "'>" +
-                                                            resources.getString(
-                                                                  "UnitMarketPane.BlackMarketSwindled.report") +
-                                                            "</font>");
+                if (payForUnits) {
+                    getCampaign().getPlayerForce().getFinances()
+                          .debit(TransactionType.UNIT_PURCHASE, getCampaign().getLocalDate(), price.dividedBy(roll),
+                                String.format(getText("UnitMarketPane.PurchasedUnitBlackMarketSwindled.finances"),
+                                      entity.getShortName()));
+                }
+                String report = payForUnits ? getText("UnitMarketPane.BlackMarketSwindled.report")
+                      : getText("UnitMarketPane.BlackMarketSwindledNoPayment.report");
+                getCampaign().addReport(ACQUISITIONS,
+                      "<font color='" + ReportingUtilities.getNegativeColor() + "'>" + report + "</font>");
                 getCampaign().getUnitMarket().getOffers().remove(offer);
                 offersIterator.remove();
                 continue;
             }
 
-            getCampaign().getPlayerForce().getFinances()
-                  .debit(TransactionType.UNIT_PURCHASE,
-                        getCampaign().getLocalDate(),
-                        price,
-                        String.format(resources.getString("UnitMarketPane.PurchasedUnit.finances"),
-                              entity.getShortName()));
-            pricesPaid.put(offer, price);
+            if (payForUnits) {
+                getCampaign().getPlayerForce().getFinances()
+                      .debit(TransactionType.UNIT_PURCHASE, getCampaign().getLocalDate(), price,
+                            String.format(getText("UnitMarketPane.PurchasedUnit.finances"), entity.getShortName()));
+                pricesPaid.put(offer, price);
+            }
         }
 
         boolean isInstantDelivery = getCampaign().getCampaignOptions().get(CampaignOption.INSTANT_UNIT_MARKET_DELIVERY);
