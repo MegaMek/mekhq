@@ -927,7 +927,7 @@ class RandomEventEffectsManagerTest {
             employee.setCriminalRecord(-2);
             Person follower = new Person(mockCampaign, "MERC");
             follower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
-            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of(employee, follower));
+            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of(follower, employee));
 
             String report = resolve(0, success);
 
@@ -945,7 +945,9 @@ class RandomEventEffectsManagerTest {
         @Test
         void noEmployeesNoCriminalRecordReport() {
             when(mockCampaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(false);
-            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of());
+            Person follower = new Person(mockCampaign, "MERC");
+            follower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of(follower));
 
             assertFalse(resolve(0, false).contains("Criminal Record"));
         }
