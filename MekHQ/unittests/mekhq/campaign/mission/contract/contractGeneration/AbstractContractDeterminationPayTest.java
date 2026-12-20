@@ -248,14 +248,16 @@ class AbstractContractDeterminationPayTest {
 
     // region transport pay
 
+    private static final Money JOURNEY_FEE = Money.of(1_000);
     private static final Money COST_PER_JUMP = Money.of(1_000);
     /** Full-rate Base Pay of 1,000 a day, so travel pay is 1,000 per day travelled. */
     private static final Money FULL_RATE_MONTHLY_PAY = Money.of(1_000 * ContractExpenseProjection.DAYS_PER_MONTH);
 
     /**
-     * Sets up a campaign/contract/location for the transport calculation and runs it. Each jump costs
-     * {@link #COST_PER_JUMP}, or nothing when the force carries itself. The jump path is stubbed via a static mock; a
-     * {@code jumps} of {@code 0} stands in for "no route" (a {@code null} jump path). The journey takes no time.
+     * Sets up a campaign/contract/location for the transport calculation and runs it. A journey costs
+     * {@link #JOURNEY_FEE} plus {@link #COST_PER_JUMP} for each jump, or nothing when the force carries itself. The
+     * jump path is stubbed via a static mock; a {@code jumps} of {@code 0} stands in for "no route" (a {@code null}
+     * jump path). The journey takes no time.
      */
     private static Money transportPay(int jumps, double transportMultiplier, boolean atHiringHall, boolean twoWayPay,
           boolean carriesItself) {
@@ -271,7 +273,9 @@ class AbstractContractDeterminationPayTest {
         when(options.get(CampaignOption.CAP_CONTRACT_SCALE_BY_HIRING_HALL)).thenReturn(false);
         TransportCostCalculations transportCalculations = mock(TransportCostCalculations.class);
         when(transportCalculations.calculateJourneyCost(eq(options), anyInt())).thenAnswer(invocation ->
-              carriesItself ? Money.zero() : COST_PER_JUMP.multipliedBy((int) invocation.getArgument(1)));
+              carriesItself
+                    ? Money.zero()
+                    : JOURNEY_FEE.plus(COST_PER_JUMP.multipliedBy((int) invocation.getArgument(1))));
         Campaign campaign = mock(Campaign.class);
         when(campaign.getCampaignOptions()).thenReturn(options);
         when(campaign.getTransportCostCalculation()).thenReturn(transportCalculations);
@@ -313,8 +317,8 @@ class AbstractContractDeterminationPayTest {
     }
 
     @Test
-    void transportPayIsTheCostOfTheJumps() {
-        assertEquals(Money.of(2_000), transportPay(2, 1.0, false, false, false));
+    void transportPayIsTheCostOfTheJourney() {
+        assertEquals(Money.of(3_000), transportPay(2, 1.0, false, false, false));
     }
 
     @Test
@@ -329,8 +333,8 @@ class AbstractContractDeterminationPayTest {
 
     @Test
     void transportPayCoversPayWhileTravelling() {
-        // 2 jumps at 1,000, plus 20 days of travel at 1,000 a day
-        assertEquals(Money.of(22_000), transportPay(2, 1.0, false, false, false, true, 20, 12));
+        // A 1,000 fee and 2 jumps at 1,000, plus 20 days of travel at 1,000 a day
+        assertEquals(Money.of(23_000), transportPay(2, 1.0, false, false, false, true, 20, 12));
     }
 
     @Test
@@ -340,35 +344,35 @@ class AbstractContractDeterminationPayTest {
 
     @Test
     void transportPayCoversTravelForAtMostOneThirdOfTheContract() {
-        // A 6-month contract covers at most 2 months of travel, however long the journey: 2,000 + 60,875
-        assertEquals(Money.of(62_875), transportPay(2, 1.0, false, false, false, true, 200, 6));
+        // A 6-month contract covers at most 2 months of travel, however long the journey: 3,000 + 60,875
+        assertEquals(Money.of(63_875), transportPay(2, 1.0, false, false, false, true, 200, 6));
     }
 
     @Test
     void transportPayAppliesTheTransportTermToPayWhileTravelling() {
-        // (2,000 + 20,000) * 0.5
-        assertEquals(Money.of(11_000), transportPay(2, 0.5, false, false, false, true, 20, 12));
+        // (3,000 + 20,000) * 0.5
+        assertEquals(Money.of(11_500), transportPay(2, 0.5, false, false, false, true, 20, 12));
     }
 
     @Test
     void transportPayDoublesPayWhileTravellingForTwoWayHiringHallPay() {
-        // The trip back is covered too: 2 * (1,000 + 20,000)
-        assertEquals(Money.of(42_000), transportPay(1, 1.0, true, true, false, true, 20, 12));
+        // The trip back is covered too: 2 * (2,000 + 20,000)
+        assertEquals(Money.of(44_000), transportPay(1, 1.0, true, true, false, true, 20, 12));
     }
 
     @Test
     void transportPayAppliesTheNegotiatedTransportMultiplier() {
-        assertEquals(Money.of(1_500), transportPay(1, 1.5, false, false, false));
+        assertEquals(Money.of(3_000), transportPay(1, 1.5, false, false, false));
     }
 
     @Test
     void transportPayDoublesForTwoWayHiringHallPay() {
-        assertEquals(Money.of(2_000), transportPay(1, 1.0, true, true, false));
+        assertEquals(Money.of(4_000), transportPay(1, 1.0, true, true, false));
     }
 
     @Test
     void transportPayIgnoresHiringHallReturnWhenTwoWayPayIsOff() {
-        assertEquals(Money.of(1_000), transportPay(1, 1.0, true, false, false));
+        assertEquals(Money.of(2_000), transportPay(1, 1.0, true, false, false));
     }
 
     // endregion transport pay

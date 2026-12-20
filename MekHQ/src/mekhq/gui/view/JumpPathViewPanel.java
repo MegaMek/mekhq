@@ -315,7 +315,10 @@ public class JumpPathViewPanel extends JScrollablePanel {
 
         if (campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_TRANSPORT)) {
             TransportCostCalculations calculations = campaign.getTransportCostCalculation();
-            Money journeyCost = calculations.calculateJourneyCost(campaign.getCampaignOptions(), path);
+            // An active route's journey fee was paid when the force set out
+            Money journeyCost = isActiveRoute()
+                  ? calculations.calculateRemainingJourneyCost(campaign.getCampaignOptions(), path.getJumps())
+                  : calculations.calculateJourneyCost(campaign.getCampaignOptions(), path);
             addMetric(summary, metricIndex++, "metric.cost.text", journeyCost.toAmountAndSymbolString());
         }
         if (jumpFeeSummaryHandler != null) {

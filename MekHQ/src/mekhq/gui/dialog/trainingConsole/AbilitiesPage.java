@@ -231,7 +231,7 @@ final class AbilitiesPage {
         HudButton grant = ConsoleWidgets.button(ConsoleWidgets.countedLabel(verbKey + ".plain", verbKey,
               tally.ready()), true, (tally.ready() > 0) && isAffordable, () -> stageAbility(console, ability, tally));
         grant.setToolTipText(isAffordable ? null : getTextAt(RESOURCE_BUNDLE, "fees.cannotAfford"));
-        JComponent action = ConsoleWidgets.actionColumn(grant, tally.xpLine(), ConsoleWidgets.money(tally.fees()),
+        JComponent action = ConsoleWidgets.actionColumn(grant, tally.xpLine(), console.feeLine(tally.fees()),
               tally.unavailableReason(isAffordable));
 
         CatalogCard card = new CatalogCard(ability.getDisplayName(), tags, "",
@@ -262,7 +262,7 @@ final class AbilitiesPage {
         if (tally.ready() > 0) {
             if (!tally.fees().isZero()) {
                 card.addToBody(ConsoleWidgets.label(getFormattedTextAt(RESOURCE_BUNDLE, "abilities.fees",
-                      tally.fees().toAmountAndSymbolString()), 0.84f, AMBER));
+                      console.plan().formatAmount(tally.fees())), 0.84f, AMBER));
             }
             card.addToBody(ConsoleWidgets.reasonLine(getFormattedTextAt(RESOURCE_BUNDLE,
                   isBuyOff ? "abilities.line.canBuyOff" : "abilities.line.can", tally.ready()),

@@ -178,16 +178,16 @@ final class ReviewPage {
         Map<TrainingFeeCategory, Money> byCategory = plan.feesByCategory();
         for (TrainingFeeCategory category : TrainingFeeCategory.values()) {
             Money amount = byCategory.getOrDefault(category, Money.zero());
-            fees.add(ConsoleWidgets.pair(category.getLabel(), amount.toAmountAndSymbolString(),
+            fees.add(ConsoleWidgets.pair(category.getLabel(), plan.formatAmount(amount),
                   amount.isZero() ? TEXT_FAINT : TEXT_MUTED, false));
         }
         fees.add(Box.createVerticalStrut(scaleForGUI(4)));
         fees.add(ConsoleWidgets.pair(getTextAt(RESOURCE_BUNDLE, "review.fees.total"),
-              plan.totalFees().toAmountAndSymbolString(), AMBER, true));
+              plan.formatAmount(plan.totalFees()), AMBER, true));
         fees.add(ConsoleWidgets.pair(getTextAt(RESOURCE_BUNDLE, "review.fees.funds"),
-              plan.funds().toAmountAndSymbolString(), TEXT_MUTED, false));
+              plan.formatAmount(plan.funds()), TEXT_MUTED, false));
         Money left = plan.fundsLeft();
-        fees.add(ConsoleWidgets.pair(getTextAt(RESOURCE_BUNDLE, "fees.leftAfter"), left.toAmountAndSymbolString(),
+        fees.add(ConsoleWidgets.pair(getTextAt(RESOURCE_BUNDLE, "fees.leftAfter"), plan.formatAmount(left),
               left.isPositiveOrZero() ? TEXT : DANGER, true));
         return fees;
     }
@@ -200,7 +200,7 @@ final class ReviewPage {
         HudButton remove = ConsoleWidgets.button(getTextAt(RESOURCE_BUNDLE, "review.remove"), false, true,
               () -> console.removeStep(index));
         JComponent action = ConsoleWidgets.actionColumn(remove, ConsoleWidgets.xpText(step.xp()),
-              ConsoleWidgets.money(step.fees()));
+              console.feeLine(step.fees()));
         CatalogCard card = new CatalogCard(getFormattedTextAt(RESOURCE_BUNDLE, "review.step.title", index + 1,
               step.label()), List.of(), meta, null, action, isOpen, () -> {
                   state.openStep = isOpen ? null : index;
@@ -209,7 +209,7 @@ final class ReviewPage {
         if (isOpen) {
             List<StagedPurchase> purchases = step.purchases();
             for (int line = 0; line < Math.min(MAX_LINES, purchases.size()); line++) {
-                card.addToBody(purchaseLine(purchases.get(line)));
+                card.addToBody(purchaseLine(console.plan(), purchases.get(line)));
             }
             if (purchases.size() > MAX_LINES) {
                 card.addToBody(ConsoleWidgets.label(getFormattedTextAt(RESOURCE_BUNDLE, "review.more",
@@ -219,7 +219,7 @@ final class ReviewPage {
         return card;
     }
 
-    private static JComponent purchaseLine(StagedPurchase staged) {
+    private static JComponent purchaseLine(TrainingPlan plan, StagedPurchase staged) {
         Person person = staged.purchase().person();
         JPanel line = Hud.transparentPanel(new GridLayout(1, 3, scaleForGUI(8), 0));
         line.add(ConsoleWidgets.label(person.getFullTitle(), 0.82f, TEXT));
@@ -227,7 +227,7 @@ final class ReviewPage {
         String cost = ConsoleWidgets.xpText(staged.quote().xp());
         if (!staged.quote().fee().isZero()) {
             cost = getFormattedTextAt(RESOURCE_BUNDLE, "review.line.withFee", cost,
-                  staged.quote().fee().toAmountAndSymbolString());
+                  plan.formatAmount(staged.quote().fee()));
         }
         line.add(ConsoleWidgets.label(cost, 0.82f, staged.quote().fee().isZero() ? TEXT_MUTED : AMBER));
         line.setAlignmentX(Component.LEFT_ALIGNMENT);

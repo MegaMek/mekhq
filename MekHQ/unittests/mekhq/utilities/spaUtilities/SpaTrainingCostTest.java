@@ -93,34 +93,34 @@ class SpaTrainingCostTest {
 
     // endregion isFlaw
 
-    // region getSpaTrainingCost(int)
+    // region getSpaTrainingCost(int, boolean)
 
     @ParameterizedTest
     @CsvSource({ "0, 60", "1, 180", "2, 360", "3, 600", "4, 900" })
     void eachOfTheFirstFiveSpasHasItsOwnPrice(int heldSpas, int expectedSupportPoints) {
         assertEquals(Money.of(expectedSupportPoints * SUPPORT_POINTS_TO_C_BILLS),
-              SpaUtilities.getSpaTrainingCost(heldSpas));
+              SpaUtilities.getSpaTrainingCost(heldSpas, true));
     }
 
     @ParameterizedTest
     @CsvSource({ "5", "6", "10", "100", "2147483647" })
     void everySpaAfterTheFifthCostsTheFifthPrice(int heldSpas) {
-        assertEquals(Money.of(900 * SUPPORT_POINTS_TO_C_BILLS), SpaUtilities.getSpaTrainingCost(heldSpas));
+        assertEquals(Money.of(900 * SUPPORT_POINTS_TO_C_BILLS), SpaUtilities.getSpaTrainingCost(heldSpas, true));
     }
 
     @Test
     void spaPricesNeverFall() {
-        Money previous = SpaUtilities.getSpaTrainingCost(0);
+        Money previous = SpaUtilities.getSpaTrainingCost(0, true);
         for (int heldSpas = 1; heldSpas <= 10; heldSpas++) {
-            Money current = SpaUtilities.getSpaTrainingCost(heldSpas);
+            Money current = SpaUtilities.getSpaTrainingCost(heldSpas, true);
             assertFalse(current.isLessThan(previous), "SPA " + (heldSpas + 1));
             previous = current;
         }
     }
 
-    // endregion getSpaTrainingCost(int)
+    // endregion getSpaTrainingCost(int, boolean)
 
-    // region countNonFlawSpas and getSpaTrainingCost(Person)
+    // region countNonFlawSpas and getSpaTrainingCost(Person, boolean)
 
     @Test
     void personWithNoAbilitiesHoldsNoSpas() {
@@ -193,7 +193,8 @@ class SpaTrainingCostTest {
             specialAbility.when(() -> SpecialAbility.getAbility("flaw")).thenReturn(flawAbility);
 
             // Two non-flaw SPAs held, so the next is the third: 360 SP
-            assertEquals(Money.of(360 * SUPPORT_POINTS_TO_C_BILLS), SpaUtilities.getSpaTrainingCost(person));
+            assertEquals(Money.of(360 * SUPPORT_POINTS_TO_C_BILLS), SpaUtilities.getSpaTrainingCost(person, true));
+            assertEquals(Money.of(360), SpaUtilities.getSpaTrainingCost(person, false));
         }
     }
 
@@ -205,7 +206,8 @@ class SpaTrainingCostTest {
             spaUtilities.when(() -> SpaUtilities.countNonFlawSpas(person)).thenReturn(heldSpas);
 
             assertEquals(Money.of(expectedSupportPoints * SUPPORT_POINTS_TO_C_BILLS),
-                  SpaUtilities.getAccumulatedSpaTrainingCost(person));
+                  SpaUtilities.getAccumulatedSpaTrainingCost(person, true));
+            assertEquals(Money.of(expectedSupportPoints), SpaUtilities.getAccumulatedSpaTrainingCost(person, false));
         }
     }
 
@@ -214,7 +216,7 @@ class SpaTrainingCostTest {
         assertEquals(5, SpaUtilities.SPA_CAP);
     }
 
-    // endregion countNonFlawSpas and getSpaTrainingCost(Person)
+    // endregion countNonFlawSpas and getSpaTrainingCost(Person, boolean)
 
     private static SpecialAbility ability(int cost, boolean isOriginOnly) {
         SpecialAbility ability = mock(SpecialAbility.class);

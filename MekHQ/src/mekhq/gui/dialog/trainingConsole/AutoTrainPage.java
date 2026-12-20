@@ -301,7 +301,7 @@ final class AutoTrainPage {
         if (console.plan().context().isUseSkillTrainingCosts()) {
             Money left = console.plan().fundsLeft().minus(plan.fees());
             box.add(leftAligned(ConsoleWidgets.label(getFormattedTextAt(RESOURCE_BUNDLE, "auto.preview.fees",
-                  plan.fees().toAmountAndSymbolString(), left.toAmountAndSymbolString()), 0.86f,
+                  console.plan().formatAmount(plan.fees()), console.plan().formatAmount(left)), 0.86f,
                   left.isPositiveOrZero() ? AMBER : DANGER)));
         }
         if (!plan.bySkill().isEmpty()) {

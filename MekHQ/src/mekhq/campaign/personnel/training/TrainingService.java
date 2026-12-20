@@ -115,7 +115,7 @@ public final class TrainingService {
         if (plan.totalFees().isPositive() && plan.totalFees().isGreaterThan(balance)) {
             campaign.addReport(PERSONNEL, getFormattedTextAt(RESOURCE_BUNDLE, "report.refusedFunds",
                   spanOpeningWithCustomColor(getNegativeColor()), CLOSING_SPAN_TAG,
-                  plan.totalFees().toAmountAndSymbolString(), balance.toAmountAndSymbolString()));
+                  plan.formatAmount(plan.totalFees()), plan.formatAmount(balance)));
             return new CommitReport(true, 0, 0, 0, Money.zero());
         }
 
@@ -159,7 +159,7 @@ public final class TrainingService {
                       getFormattedTextAt(RESOURCE_BUNDLE, "transaction.fees", step.label(),
                             fee.getKey().getLabel()))) {
                     LOGGER.error("Training fees of {} for {} could not be paid",
-                          fee.getValue().toAmountAndSymbolString(), step.label());
+                          plan.formatAmount(fee.getValue()), step.label());
                 }
             }
             feesPaid = feesPaid.plus(stepTotal);
