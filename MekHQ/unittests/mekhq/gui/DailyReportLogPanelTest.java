@@ -40,19 +40,25 @@ import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.io.IOException;
+import java.io.Reader;
 import java.time.LocalDate;
 import java.util.List;
 import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.html.HTML;
 import javax.swing.text.html.HTMLDocument;
+import javax.swing.text.html.HTMLEditorKit;
 
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
@@ -60,6 +66,8 @@ import mekhq.campaign.dailyReportLog.DailyReportLog;
 import mekhq.campaign.events.ReportEvent;
 import mekhq.gui.dialog.AdvanceDaysDialog;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class DailyReportLogPanelTest {
     @Test
@@ -96,30 +104,74 @@ class DailyReportLogPanelTest {
     }
 
     @Test
-    void reportSpacingMatchesTheOriginalDoubleBreakIncludingAfterAnAppend() throws Exception {
+    void reportsHaveOneLeadingBreakAfterEachParagraphBoundaryIncludingOnAppend() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             DailyReportLogPanel panel = new DailyReportLogPanel(mock(CampaignGUI.class));
             DailyReportLog log = new DailyReportLog();
             log.add(SKILL_CHECKS, "First" + REPORT_LINEBREAK + "Second");
             log.add(SKILL_CHECKS, "Third");
             panel.updateLog(log, SKILL_CHECKS);
+            HTMLDocument document = (HTMLDocument) panel.getTxtLog().getDocument();
+            String initial = text(document);
+            int first = initial.indexOf("First");
+            int second = initial.indexOf("Second");
+            assertEquals(first, document.getParagraphElement(first).getStartOffset());
+            assertSame(document.getParagraphElement(first), document.getParagraphElement(second));
+            assertEquals(HTML.Tag.BR.toString(), document.getCharacterElement(second - 2).getName());
+            assertEquals(HTML.Tag.BR.toString(), document.getCharacterElement(second - 1).getName());
+            assertStartsAfterBlankLine(document, "Third");
+
             log.add(SKILL_CHECKS, "Fourth");
             panel.updateLog(log, SKILL_CHECKS);
+            assertSame(document, panel.getTxtLog().getDocument());
+            assertStartsAfterBlankLine(document, "Fourth");
+        });
+    }
 
-            var pane = panel.getTxtLog();
-            pane.setSize(pane.getPreferredSize());
-            String result = text((HTMLDocument) pane.getDocument());
-            try {
-                double first = pane.modelToView2D(result.indexOf("First")).getY();
-                double second = pane.modelToView2D(result.indexOf("Second")).getY();
-                double third = pane.modelToView2D(result.indexOf("Third")).getY();
-                double fourth = pane.modelToView2D(result.indexOf("Fourth")).getY();
-                assertTrue(second > first);
-                assertEquals(second - first, third - second);
-                assertEquals(second - first, fourth - third);
-            } catch (BadLocationException ex) {
-                throw new AssertionError(ex);
+    private static void assertStartsAfterBlankLine(HTMLDocument document, String entry) {
+        int offset = text(document).indexOf(entry);
+        assertTrue(offset > 0);
+        assertEquals(offset - 1, document.getParagraphElement(offset).getStartOffset());
+        assertEquals(HTML.Tag.BR.toString(), document.getCharacterElement(offset - 1).getName());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void failedRebuildDoesNotSkipEntriesOnTheNextAppend(boolean failAppendFirst) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            DailyReportLogPanel panel = new DailyReportLogPanel(mock(CampaignGUI.class));
+            DailyReportLog log = new DailyReportLog();
+            log.add(SKILL_CHECKS, "First");
+            panel.updateLog(log, SKILL_CHECKS);
+            HTMLDocument original = (HTMLDocument) panel.getTxtLog().getDocument();
+            HTMLEditorKit.Parser parser = original.getParser();
+            log.add(SKILL_CHECKS, "Second");
+            if (failAppendFirst) {
+                original.setParser(new HTMLEditorKit.Parser() {
+                    @Override
+                    public void parse(Reader reader, HTMLEditorKit.ParserCallback callback, boolean ignoreCharSet)
+                          throws IOException {
+                        throw new IOException("Append failed");
+                    }
+                });
+            } else {
+                log.fetchAndClearNew(SKILL_CHECKS);
             }
+            try (var ignored = mockConstruction(HTMLEditorKit.class, (kit, context) -> {
+                when(kit.createDefaultDocument()).thenReturn(new HTMLDocument());
+                doThrow(new IOException("Rebuild failed")).when(kit).read(any(Reader.class), any(), anyInt());
+            })) {
+                panel.updateLog(log, SKILL_CHECKS);
+            } finally {
+                original.setParser(parser);
+            }
+            assertSame(original, panel.getTxtLog().getDocument());
+            assertEquals("First", panel.getLogText());
+            log.add(SKILL_CHECKS, "Third");
+            panel.updateLog(log, SKILL_CHECKS);
+            String result = text((HTMLDocument) panel.getTxtLog().getDocument());
+            assertEquals(List.of("First", "Second", "Third"), result.strip().lines().map(String::strip).toList());
+            assertEquals(log.getHtml(SKILL_CHECKS), panel.getLogText());
         });
     }
 
