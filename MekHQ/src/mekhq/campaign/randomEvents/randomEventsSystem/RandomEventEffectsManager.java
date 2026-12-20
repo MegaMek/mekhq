@@ -1228,7 +1228,7 @@ public class RandomEventEffectsManager {
             reportKey = "ABANDONED_TO_DIE.report.reputation";
         } else {
             List<Person> personnel = playerForce.getHumanResources().getPersonnelFilteringOutDeparted();
-            if (personnel.stream().noneMatch(Person::isEmployed)) {
+            if (!hasEmployedPersonnel(personnel)) {
                 return "";
             }
             penalty = 1;
@@ -1238,6 +1238,15 @@ public class RandomEventEffectsManager {
 
         return getFormattedTextAt(RESOURCE_BUNDLE, reportKey,
               spanOpeningWithCustomColor(ReportingUtilities.getNegativeColor()), CLOSING_SPAN_TAG, penalty);
+    }
+
+    private static boolean hasEmployedPersonnel(List<Person> personnel) {
+        for (Person person : personnel) {
+            if (person.isEmployed()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The magnitude controls the penalty, not the number of survivors. */
