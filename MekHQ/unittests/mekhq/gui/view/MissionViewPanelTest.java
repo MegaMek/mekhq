@@ -39,9 +39,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
+import java.awt.BorderLayout;
+import java.awt.event.MouseEvent;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import javax.swing.JComponent;
+import javax.swing.SwingUtilities;
 
 import mekhq.campaign.AbstractLocation;
 import mekhq.campaign.Campaign;
@@ -124,6 +128,52 @@ class MissionViewPanelTest {
     void inTransitCurrentLocationUsesSystemName() {
         assertEquals("Somewhere Else (in transit)",
               MissionViewPanel.currentLocationDescription(campaignInSpace(OTHER_SYSTEM, false)));
+    }
+
+    @Test
+    void peacefulContractShowsTheMoraleHeldForTheNextRaid() throws Exception {
+        final AbstractContract contract = contractAt(CONTRACT_SYSTEM, true);
+        when(contract.isPeaceful()).thenReturn(true);
+        when(contract.getMoraleLevel()).thenReturn(ContractMoraleLevel.DOMINATING);
+
+        final MoraleBar.MoraleDisplay display = MoraleBar.getMoraleDisplay(contract);
+        assertEquals(ContractMoraleLevel.DOMINATING, display.barLevel());
+        assertTrue(display.label().contains("Peaceful"));
+        assertTrue(display.label().contains("Dominating"));
+        assertTrue(display.tooltip().contains("next raid"));
+
+        SwingUtilities.invokeAndWait(() -> {
+            final MoraleBar bar = new MoraleBar(contract);
+            assertTrue(bar.getToolTipText().contains("Dominating"));
+            for (ContractMoraleLevel level : ContractMoraleLevel.values()) {
+                assertEquals(bar.getToolTipText(), segmentTooltip(bar, level));
+            }
+        });
+    }
+
+    @Test
+    void activeContractKeepsItsMoraleLabelAndPerLevelTooltips() throws Exception {
+        final AbstractContract contract = contractAt(CONTRACT_SYSTEM, true);
+        when(contract.getMoraleLevel()).thenReturn(ContractMoraleLevel.ADVANCING);
+
+        final MoraleBar.MoraleDisplay display = MoraleBar.getMoraleDisplay(contract);
+        assertEquals("Advancing", display.label());
+        assertEquals(ContractMoraleLevel.ADVANCING.getToolTipText(), display.tooltip());
+
+        SwingUtilities.invokeAndWait(() -> {
+            final MoraleBar bar = new MoraleBar(contract);
+            assertTrue(segmentTooltip(bar, ContractMoraleLevel.SCATTERED).contains("Scattered"));
+            assertTrue(segmentTooltip(bar, ContractMoraleLevel.ADVANCING).contains("Advancing"));
+        });
+    }
+
+    private static String segmentTooltip(MoraleBar bar, ContractMoraleLevel level) {
+        bar.setSize(bar.getMinimumSize());
+        bar.doLayout();
+        final BorderLayout layout = (BorderLayout) bar.getLayout();
+        final JComponent gauge = (JComponent) layout.getLayoutComponent(BorderLayout.CENTER);
+        final int x = (int) (gauge.getWidth() * (level.ordinal() + 0.5) / ContractMoraleLevel.values().length);
+        return gauge.getToolTipText(new MouseEvent(gauge, MouseEvent.MOUSE_MOVED, 0, 0, x, 1, 0, false));
     }
 
     // Battle record
