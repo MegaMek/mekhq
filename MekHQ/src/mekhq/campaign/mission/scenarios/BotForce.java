@@ -599,6 +599,7 @@ public class BotForce implements IPlayerSettings {
 
                             if (en != null) {
                                 fixedEntityList.add(en);
+                                nameTracker.add(en);
                             }
                         }
                     }

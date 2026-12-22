@@ -61,6 +61,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Vector;
 
@@ -78,12 +79,14 @@ import megamek.common.event.PostGameResolution;
 import megamek.common.game.Game;
 import megamek.common.icons.Camouflage;
 import megamek.common.interfaces.IEntityRemovalConditions;
+import megamek.common.loaders.MULParser;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.CombatVehicleEscapePod;
 import megamek.common.units.Crew;
 import megamek.common.units.Dropship;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
+import megamek.common.units.KillCredit;
 import megamek.common.units.MekWarrior;
 import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
@@ -923,7 +926,7 @@ class ResolveScenarioTrackerTest {
         when(unit.getActiveCrew()).thenReturn(activeCrew);
 
         tracker.units.add(unit);
-        tracker.killCredits.put("Atlas AS7-D", unitId.toString());
+        tracker.killCredits.add(new KillCredit(1, "Atlas AS7-D", unitId.toString()));
         return unit;
     }
 
@@ -956,6 +959,53 @@ class ResolveScenarioTrackerTest {
         tracker.assignKills();
 
         verify(unit, times(1)).addKillLogEntry(any());
+    }
+
+    /**
+     * Two enemies can share a display name. Each is still its own kill, for its own killer (issue #2412).
+     */
+    @ParameterizedTest(name = "Enemies with the same name (MUL: {0})")
+    @ValueSource(booleans = { false, true })
+    void enemiesWithTheSameNameAreSeparateKills(boolean fromMul, @TempDir File directory) throws IOException {
+        ResolveScenarioTracker tracker = createTracker();
+        Game game = new Game();
+        game.addPlayer(localPlayer.getId(), localPlayer);
+        game.addPlayer(enemyPlayer.getId(), enemyPlayer);
+        Entity alpha = createPlayerEntity("Locust LCT-1V");
+        Entity bravo = createPlayerEntity("Locust LCT-1V");
+        Person alphaPilot = registerCrewedUnit(tracker, alpha);
+        Person bravoPilot = registerCrewedUnit(tracker, bravo);
+        Entity wreck = createEnemyEntity("Locust LCT-1V");
+        Entity devastated = createEnemyEntity("Locust LCT-1V");
+        int id = 1;
+        for (Entity entity : List.of(alpha, bravo, wreck, devastated)) {
+            entity.setId(id++);
+        }
+        game.addEntity(alpha);
+        game.addEntity(bravo);
+        alpha.addKill(wreck);
+        bravo.addKill(devastated);
+        wreck.setRemovalCondition(IEntityRemovalConditions.REMOVE_SALVAGEABLE);
+        devastated.setRemovalCondition(IEntityRemovalConditions.REMOVE_DEVASTATED);
+        game.setOutOfGameEntitiesVector(List.of(wreck, devastated));
+
+        resolveResults(tracker, game, fromMul, directory);
+
+        String name = wreck.getDisplayName();
+        assertEquals(name, devastated.getDisplayName());
+        KillCredit alphaKill = new KillCredit(wreck.getId(), name, alpha.getExternalIdAsString());
+        KillCredit bravoKill = new KillCredit(devastated.getId(), name, bravo.getExternalIdAsString());
+        assertEquals(Set.of(alphaKill, bravoKill), Set.copyOf(tracker.getKillCredits()));
+
+        tracker.assignKills();
+        for (Person pilot : List.of(alphaPilot, bravoPilot)) {
+            assertEquals(List.of(name),
+                  tracker.getPeopleStatus().get(pilot.getId()).getKills().stream().map(Kill::getWhatKilled).toList());
+        }
+
+        tracker.setKiller(alphaKill, null);
+        assertEquals(Set.of(new KillCredit(wreck.getId(), name, MULParser.VALUE_NONE), bravoKill),
+              Set.copyOf(tracker.getKillCredits()));
     }
 
     // region Blob (temporary) crew casualties

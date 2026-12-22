@@ -74,9 +74,7 @@ import megamek.client.ui.dialogs.unitSelectorDialogs.EntityReadoutDialog;
 import megamek.client.ui.preferences.JWindowPreference;
 import megamek.client.ui.preferences.PreferencesNode;
 import megamek.client.ui.util.UIUtil;
-import megamek.common.equipment.GunEmplacement;
 import megamek.common.ui.FastJScrollPane;
-import megamek.common.util.sorter.NaturalOrderComparator;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
@@ -187,7 +185,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
     /*
      * Assign Kills components
      */
-    private Hashtable<String, JComboBox<String>> killChoices;
+    private ScenarioKillsPanel pnlKills;
 
     /*
      * Collect Rewards components
@@ -299,7 +297,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
               null,
               resourceMap.getString("txtInstructions.text.prisoners")), PRISONER_PANEL);
 
-        JPanel pnlKills = makeKillsPanel();
+        pnlKills = new ScenarioKillsPanel(tracker);
         tabMain.add(wrapWithInstructions(pnlKills, null, resourceMap.getString("txtInstructions.text.kills")),
               KILLS_PANEL);
 
@@ -1001,86 +999,6 @@ public class ResolveScenarioWizardDialog extends JDialog {
         return pnlPrisonerStatus;
     }
 
-    // region Make Kills
-
-    /**
-     * Sub-function of initComponents. Makes the Kills Panel.
-     *
-     * @return the Kills Panel
-     */
-    private JPanel makeKillsPanel() {
-        JPanel pnlKills = new JPanel();
-        killChoices = new Hashtable<>();
-        pnlKills.setLayout(new GridBagLayout());
-
-        GridBagConstraints gridBagConstraints = new GridBagConstraints();
-        gridBagConstraints.gridx = 0;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.gridwidth = 1;
-        gridBagConstraints.anchor = GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new Insets(5, 5, 0, 0);
-        pnlKills.add(new JLabel(resourceMap.getString("kill")), gridBagConstraints);
-        gridBagConstraints = new GridBagConstraints();
-        gridBagConstraints.gridx = 1;
-        gridBagConstraints.gridy = 1;
-        gridBagConstraints.gridwidth = 1;
-        gridBagConstraints.anchor = GridBagConstraints.NORTHWEST;
-        gridBagConstraints.insets = new Insets(5, 5, 0, 0);
-        gridBagConstraints.weightx = 1.0;
-        pnlKills.add(new JLabel(resourceMap.getString("claim")), gridBagConstraints);
-
-        JComboBox<String> comboAssign;
-        DefaultComboBoxModel<String> assignModel;
-        int gridY = 2;
-        int killIndex = 0;
-
-        List<String> sortedKillNames = new ArrayList<>(tracker.getKillCredits().keySet());
-        sortedKillNames.sort(new NaturalOrderComparator());
-        for (String killName : sortedKillNames) {
-            JLabel nameLbl = new JLabel(killName);
-            assignModel = new DefaultComboBoxModel<>();
-            assignModel.addElement(resourceMap.getString("none"));
-            int index = 0;
-            int selected = 0;
-            if (null == tracker.getKillCredits().get(killName)) {
-                continue;
-            }
-            for (Unit unit : tracker.getUnits()) {
-                if (unit.getEntity() instanceof GunEmplacement) {
-                    index++;
-                    assignModel.addElement("AutoTurret, " + unit.getName());
-                    if (unit.getId().toString().equals(tracker.getKillCredits().get(killName))) {
-                        selected = index;
-                    }
-                } else if (unit.hasCommander()) {
-                    // If there's no commander we don't need to show anything because we only credit kills to personnel.
-                    index++;
-                    assignModel.addElement(unit.getCommander().getFullTitle() + ", " + unit.getName());
-                    if (unit.getId().toString().equals(tracker.getKillCredits().get(killName))) {
-                        selected = index;
-                    }
-                }
-            }
-            comboAssign = new JComboBox<>(assignModel);
-            comboAssign.setSelectedIndex(selected);
-            killChoices.put(killName, comboAssign);
-            gridBagConstraints.gridx = 0;
-            gridBagConstraints.gridy = gridY;
-            gridBagConstraints.anchor = GridBagConstraints.NORTHWEST;
-            gridBagConstraints.insets = new Insets(5, 5, 0, 0);
-            gridBagConstraints.weightx = 0.0;
-            if (killIndex == tracker.getKillCredits().size() - 1) {
-                gridBagConstraints.weighty = 1.0;
-            }
-            pnlKills.add(nameLbl, gridBagConstraints);
-            gridBagConstraints.gridx = 1;
-            pnlKills.add(comboAssign, gridBagConstraints);
-            gridY++;
-            killIndex++;
-        }
-        return pnlKills;
-    }
-
     // region Make Rewards
 
     /**
@@ -1744,17 +1662,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
         }
 
         // now assign kills
-        for (String killName : tracker.getKillCredits().keySet()) {
-            if (killChoices.get(killName).getSelectedIndex() == 0) {
-                tracker.getKillCredits().put(killName, "None");
-            } else {
-                Unit u = tracker.getUnits().get(killChoices.get(killName).getSelectedIndex() - 1);
-                if (null != u) {
-                    tracker.getKillCredits().put(killName, u.getId().toString());
-                }
-            }
-        }
-
+        pnlKills.updateKillCredits();
         tracker.assignKills();
 
         boolean isResupply = tracker.getScenario().getStratConScenarioType().isResupply();
