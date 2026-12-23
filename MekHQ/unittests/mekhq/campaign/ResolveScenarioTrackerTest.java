@@ -70,6 +70,7 @@ import megamek.common.battleArmor.BattleArmor;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.EscapePods;
 import megamek.common.equipment.IArmorState;
 import megamek.common.event.GameVictoryEvent;
 import megamek.common.event.PostGameResolution;
@@ -78,6 +79,7 @@ import megamek.common.icons.Camouflage;
 import megamek.common.interfaces.IEntityRemovalConditions;
 import megamek.common.units.CombatVehicleEscapePod;
 import megamek.common.units.Crew;
+import megamek.common.units.Dropship;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityListFile;
@@ -95,6 +97,8 @@ import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.scenarios.AtBScenario;
+import mekhq.campaign.mission.scenarios.BotForce;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
@@ -264,7 +268,9 @@ class ResolveScenarioTrackerTest {
             vehicle.setRemovedByWind(true);
             assertEquals(Entity.DMG_NONE, vehicle.getDamageLevel(false));
         }
-        friendly.setArmor(0, Tank.LOC_FRONT);
+        if (control) {
+            friendly.setArmor(0, Tank.LOC_FRONT);
+        }
         enemy.setArmor(3, Tank.LOC_FRONT);
 
         Game game = new Game();
@@ -306,8 +312,8 @@ class ResolveScenarioTrackerTest {
         assertFalse(status.getEntity().isDoomed());
         assertTrue(status.getEntity().isSalvage());
         assertEquals(IEntityRemovalConditions.REMOVE_UNKNOWN, status.getEntity().getRemovalCondition());
-        assertEquals(0, status.getEntity().getArmor(Tank.LOC_FRONT));
-        assertTrue(status.getDesc().contains("Crippled"), status::getDesc);
+        assertEquals(friendly.getArmor(Tank.LOC_FRONT), status.getEntity().getArmor(Tank.LOC_FRONT));
+        assertTrue(status.getDesc().contains(control ? "Crippled" : "Undamaged"), status::getDesc);
         PersonStatus survivor = tracker.getPeopleStatus().get(driver.getId());
         assertFalse(survivor.isDead());
         assertFalse(survivor.isMissing());
@@ -315,6 +321,8 @@ class ResolveScenarioTrackerTest {
 
         tracker.setWindSurvival(ours, false);
         assertTrue(status.isTotalLoss());
+        assertEquals(IEntityRemovalConditions.REMOVE_DEVASTATED, status.getEntity().getRemovalCondition());
+        assertTrue(status.getDesc().contains("Devastated"), status::getDesc);
         assertTrue(tracker.getPeopleStatus().get(driver.getId()).isDead());
         tracker.setWindSurvival(theirs, false);
         assertTrue(theirs.getEntity().isDestroyed());
@@ -447,6 +455,121 @@ class ResolveScenarioTrackerTest {
         tank.setDestroyed(true);
         tank.setArmor(0, Tank.LOC_FRONT);
         assertTrue(status.getDesc().contains("Crippled"), status::getDesc);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, true", "true, false", "false, true", "false, false" })
+    void savedWindResultsRecognizeAlliedRidesAndEscapees(boolean playerControlled, boolean crewFirst,
+          @TempDir File directory) throws IOException {
+        Tank ally = (Tank) createPlayerBlkEntity("Vedette Medium Tank");
+        ally.setId(1);
+        ally.getCrew().setEjected(true);
+        EjectedCrew crew = playerControlled ? new EjectedCrew(ally)
+                                 : new CombatVehicleEscapePod(ally, new Coords(1, 1));
+        crew.setId(2);
+        Entity enemy = createEnemyEntity("Locust LCT-1V");
+        enemy.setId(3);
+        for (Entity entity : List.of(ally, crew, enemy)) {
+            entity.setDestroyed(true);
+            entity.setSalvage(false);
+            entity.setRemovedByWind(true);
+        }
+        AtBScenario battle = mock(AtBScenario.class);
+        Formation formation = scenario.getForces(campaign);
+        when(battle.getForces(campaign)).thenReturn(formation);
+        when(battle.getAlliesPlayer()).thenReturn(playerControlled ? List.of(ally) : List.of());
+        BotForce bot = mock(BotForce.class);
+        when(bot.getTeam()).thenReturn(playerControlled ? 2 : 1);
+        when(bot.getFullEntityList(campaign)).thenReturn(List.of(playerControlled ? enemy : ally));
+        when(battle.getBotForces()).thenReturn(List.of(bot));
+        ResolveScenarioTracker tracker = new ResolveScenarioTracker(battle, campaign, true);
+        Game game = new Game();
+        game.addPlayer(localPlayer.getId(), localPlayer);
+        game.addPlayer(enemyPlayer.getId(), enemyPlayer);
+        game.setOutOfGameEntitiesVector(crewFirst ? List.of(crew, ally, enemy) : List.of(ally, crew, enemy));
+
+        resolveResults(tracker, game, true, directory);
+
+        assertEquals(3, tracker.getWindRemovals().size());
+        for (WindRemoval removal : tracker.getWindRemovals()) {
+            assertEquals(!enemy.getExternalIdAsString().equals(removal.getEntity().getExternalIdAsString()),
+                  removal.isFriendly(), removal.getEntity()::getDisplayName);
+        }
+        assertTrue(tracker.unitsStatus.containsKey(UUID.fromString(ally.getExternalIdAsString())));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, true", "true, false", "false, false" })
+    void escapeCraftRulingRefreshesEvacuatedPersonnel(boolean shipSwept, boolean shipFirst) {
+        ResolveScenarioTracker tracker = createTracker();
+        Dropship ship = new Dropship();
+        ship.setId(1);
+        ship.setOwner(localPlayer);
+        ship.setCrew(new Crew(megamek.common.units.CrewType.CREW));
+        ship.getCrew().setEjected(true);
+        ship.setDestroyed(true);
+        ship.setSalvage(false);
+        ship.setRemovedByWind(shipSwept);
+        EscapePods pods = new EscapePods(ship, 1, true);
+        pods.setId(2);
+        pods.setOwner(localPlayer);
+        pods.setDestroyed(true);
+        pods.setSalvage(false);
+        pods.setRemovedByWind(true);
+        pods.addNOtherCrew(ship.getExternalIdAsString(), 2);
+        pods.addPassengers(ship.getExternalIdAsString(), 2);
+        ship.addEscapeCraft(pods.getExternalIdAsString());
+        Unit unit = createBlobCrewUnit(ship, PersonnelRole.VESSEL_CREW, 2, 2);
+        registerUnit(tracker, unit, ship, true);
+        Entity cargo = createPlayerEntity("Locust LCT-1V");
+        cargo.setId(3);
+        cargo.setTransportId(ship.getId());
+        cargo.setDestroyed(true);
+        UUID cargoId = UUID.fromString(cargo.getExternalIdAsString());
+        Unit transported = createMockUnit(cargo, cargoId);
+        Person passenger = mockCrewMember("Passenger");
+        when(transported.getActiveCrew()).thenAnswer(invocation -> new ArrayList<>(List.of(passenger)));
+        when(campaign.getUnit(cargoId)).thenReturn(transported);
+        registerUnit(tracker, transported, cargo, true);
+        when(victoryEvent.getGraveyardEntities()).thenAnswer(invocation -> Collections.enumeration(List.of(cargo)));
+        when(victoryEvent.getDevastatedEntities())
+              .thenAnswer(invocation -> Collections.enumeration(List.of(ship, pods)));
+
+        try (MockedStatic<Compute> compute = mockStatic(Compute.class)) {
+            compute.when(() -> Compute.getFullCrewSize(ship)).thenReturn(2);
+            tracker.processGame();
+            WindRemoval rescue = tracker.getWindRemovals().stream()
+                                       .filter(r -> r.getEntity() == pods).findFirst().orElseThrow();
+            PersonStatus lost = tracker.getPeopleStatus().get(passenger.getId());
+            assertTrue(lost.isDead());
+            verifyNoTempCrewLost(unit);
+            if (shipSwept) {
+                WindRemoval hull = tracker.getWindRemovals().stream()
+                                         .filter(r -> r.getEntity() == ship).findFirst().orElseThrow();
+                tracker.setWindSurvival(shipFirst ? hull : rescue, true);
+                tracker.setWindSurvival(shipFirst ? rescue : hull, true);
+                assertFalse(tracker.getPeopleStatus().get(passenger.getId()).isDead());
+                tracker.setWindSurvival(hull, false);
+            } else {
+                tracker.setWindSurvival(rescue, true);
+            }
+            PersonStatus rescued = tracker.getPeopleStatus().get(passenger.getId());
+            assertFalse(rescued.isDead());
+            tracker.setWindSurvival(rescue, false);
+            assertSame(lost, tracker.getPeopleStatus().get(passenger.getId()));
+            tracker.setWindSurvival(rescue, true);
+            assertSame(rescued, tracker.getPeopleStatus().get(passenger.getId()));
+            verifyNoTempCrewLost(unit);
+            if (shipFirst) {
+                tracker.setWindSurvival(rescue, false);
+            }
+            tracker.applyWindCrewLosses();
+            if (shipFirst) {
+                verify(campaign).decreaseTempCrewPool(PersonnelRole.VESSEL_CREW, 2);
+            } else {
+                verifyNoTempCrewLost(unit);
+            }
+        }
     }
 
     /**
