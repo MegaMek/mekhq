@@ -122,10 +122,6 @@ public final class ChaosEmployerForceRating {
     }
 
     /**
-<<<<<<< HEAD
-     * Resolves the committed force's equipment rating, as a {@link DragoonRating} rating value from {@code F} to
-     * {@code A}. Player scaling and the attacker's edge are skill concerns and deliberately do not touch equipment.
-=======
      * Clans never field truly raw troops: floors their crews at Veteran regardless of the other modifiers.
      */
     private static SkillLevel applyClanFloor(final Faction faction, final SkillLevel skill) {
@@ -136,9 +132,8 @@ public final class ChaosEmployerForceRating {
     }
 
     /**
-     * Resolves the committed force's equipment rating, as a {@link DragoonRating} rating value. Player scaling and the
-     * attacker's edge are skill concerns and deliberately do not touch equipment.
->>>>>>> 5917eb0 (Updated Contract Dynamic Difficulty Systems)
+     * Resolves the committed force's equipment rating, as a {@link DragoonRating} rating value from {@code F} to
+     * {@code A}. Player scaling and the attacker's edge are skill concerns and deliberately do not touch equipment.
      */
     static int resolveEquipment(final Faction faction, final int year, final ContractImportance importance) {
         int delta = factionDelta(faction) + importance.getForceQualityModifier() + eraDelta(faction, year);
