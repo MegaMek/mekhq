@@ -30,7 +30,7 @@
  * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
  * affiliated with Microsoft.
  */
-package mekhq.gui.panes;
+package mekhq.campaign.market.unitMarket;
 
 import static mekhq.campaign.market.enums.UnitMarketType.BLACK_MARKET;
 import static mekhq.campaign.market.enums.UnitMarketType.OPEN;
@@ -42,8 +42,6 @@ import static org.mockito.Mockito.mockStatic;
 
 import java.util.Arrays;
 import java.util.List;
-import javax.swing.JTable;
-import javax.swing.SwingUtilities;
 
 import megamek.common.compute.Compute;
 import megamek.common.loaders.MekSummary;
@@ -55,11 +53,8 @@ import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.market.enums.UnitMarketType;
-import mekhq.campaign.market.unitMarket.AtBMonthlyUnitMarket;
-import mekhq.campaign.market.unitMarket.UnitMarketOffer;
 import mekhq.campaign.parts.enums.PartQuality;
 import mekhq.campaign.unit.Unit;
-import mekhq.gui.model.UnitMarketTableModel;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -69,7 +64,7 @@ import org.mockito.MockedStatic;
 import testUtilities.MHQTestUtilities;
 import testUtilities.parts.UnitFixture;
 
-class UnitMarketPaneTest {
+class UnitMarketPurchaseTest {
     private static final int TRANSIT_DAYS = 5;
 
     private Campaign campaign;
@@ -98,30 +93,28 @@ class UnitMarketPaneTest {
         return offer;
     }
 
-    private void purchase(boolean payForUnits, Money funds, int roll) throws Exception {
+    private void purchase(boolean payForUnits, Money funds, int roll) {
         campaign.getCampaignOptions().set(CampaignOption.PAY_FOR_UNITS, payForUnits);
         finances.credit(TransactionType.STARTING_CAPITAL, campaign.getLocalDate(), funds, "Test funds");
-        SwingUtilities.invokeAndWait(() -> {
-            // Exercise selection and purchase without constructing the unit preview or loading window preferences.
-            UnitMarketPane pane = new UnitMarketPane(null, campaign) {
-                @Override
-                protected void initialize() {
-                    setMarketModel(new UnitMarketTableModel(offers, getCampaign().getPlayerForce().getFaction(),
-                          getCampaign().getGameYear()));
-                    setMarketTable(new JTable(getMarketModel()));
-                }
-            };
-            pane.getMarketTable().setRowSelectionInterval(0, offers.size() - 1);
-            try (MockedStatic<Compute> dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
-                dice.when(Compute::d6).thenReturn(roll);
-                pane.purchaseSelectedOffers();
-            }
-        });
+        try (MockedStatic<Compute> dice = mockStatic(Compute.class, CALLS_REAL_METHODS)) {
+            dice.when(Compute::d6).thenReturn(roll);
+            campaign.getUnitMarket().purchaseOffers(campaign, offers);
+        }
+    }
+
+    @Test
+    void amountDueFollowsPaymentSettingEvenForAnExistingOffer() {
+        UnitMarketOffer offer = addOffer(OPEN, 100);
+        campaign.getCampaignOptions().set(CampaignOption.PAY_FOR_UNITS, false);
+        assertEquals(Money.zero(), offer.getPurchasePrice(campaign));
+        campaign.getCampaignOptions().set(CampaignOption.PAY_FOR_UNITS, true);
+        assertEquals(offer.getPrice(campaign.getPlayerForce().getFaction(), campaign.getGameYear()),
+              offer.getPurchasePrice(campaign));
     }
 
     @ParameterizedTest
     @ValueSource(ints = { 100_000, 10_000_000 })
-    void freePurchaseKeepsMarketDeliveryAndCannotBeRefunded(int funds) throws Exception {
+    void freePurchaseKeepsMarketDeliveryAndCannotBeRefunded(int funds) {
         addOffer(OPEN, 100);
         purchase(false, Money.of(funds), 3);
 
@@ -141,7 +134,7 @@ class UnitMarketPaneTest {
     }
 
     @Test
-    void paidPurchaseSkipsUnaffordableOfferButBuysNextAtMarketPrice() throws Exception {
+    void paidPurchaseSkipsUnaffordableOfferButBuysNextAtMarketPrice() {
         UnitMarketOffer expensive = addOffer(OPEN, 110);
         UnitMarketOffer affordable = addOffer(BLACK_MARKET, 60);
         Money price = affordable.getPrice(campaign.getPlayerForce().getFaction(), campaign.getGameYear());
@@ -156,7 +149,7 @@ class UnitMarketPaneTest {
 
     @ParameterizedTest
     @CsvSource({ "false, 1", "false, 2", "true, 1", "true, 2" })
-    void swindleAlwaysConsumesOfferButOnlyCostsMoneyWhenPaying(boolean payForUnits, int roll) throws Exception {
+    void swindleAlwaysConsumesOfferButOnlyCostsMoneyWhenPaying(boolean payForUnits, int roll) {
         UnitMarketOffer offer = addOffer(BLACK_MARKET, 60);
         Money price = offer.getPrice(campaign.getPlayerForce().getFaction(), campaign.getGameYear());
         purchase(payForUnits, price, roll);
