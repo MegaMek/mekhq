@@ -71,6 +71,7 @@ import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
 import mekhq.campaign.events.persons.PersonChangedEvent;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ShellContract;
 import mekhq.campaign.mission.contract.contractData.ContractMoraleLevel;
@@ -1225,45 +1226,50 @@ public class RandomEventEffectsManager {
         return getFormattedTextAt(RESOURCE_BUNDLE, "POISON.report", colorOpen, CLOSING_SPAN_TAG);
     }
 
-    /**
-     * Handles an event where abandoned personnel generate new prisoners while increasing the crime rating.
-     *
-     * <p>The magnitude determines the severity of the crime level increase and the number of new
-     * prisoners generated. These prisoners are added to the campaign with random details and assigned the "prisoner"
-     * status.</p>
-     *
-     * @param result The {@link RandomEventResult} specifying the magnitude of the crime and prisoner generation.
-     *
-     * @return A {@link String} summarizing the increase in crime and the generation of new prisoners.
-     */
-    private String eventEffectUniqueAbandonedToDie(RandomEventResult result) {
-        int magnitude = result.magnitude();
-
-        CampaignOptions campaignOptions = campaign.getCampaignOptions();
-        boolean isUseChaosReputation = campaignOptions.get(CampaignOption.USE_CHAOS_REPUTATION);
-        boolean isUseCampaignReputationTracking = campaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION);
-
-        int crimeChange = 0;
-        if (magnitude > 0) {
-            crimeChange = isUseChaosReputation ? -1 : d6(magnitude);
+    private String applyAbandonedToDiePenalty(int magnitude) {
+        if (magnitude <= 0) {
+            return "";
         }
 
-        if (crimeChange != 0) {
-            if (isUseChaosReputation) {
-                if (isUseCampaignReputationTracking) {
-                    campaign.getPlayerForce().setChaosCampaignReputation(crimeChange);
-                } else {
-                    ChaosReputation.changeCrimePenalty(campaign.getPlayerForce()
-                                                             .getHumanResources()
-                                                             .getPersonnelFilteringOutDeparted(), crimeChange);
-                }
-            } else {
-                LocalDate dateOfLastCrime = campaign.getLocalDate();
-                campaign.getPlayerForce().setCampOpsDateOfLastCrime(dateOfLastCrime);
-                campaign.getPlayerForce().changeCrimeRating(crimeChange);
+        CampaignOptions options = campaign.getCampaignOptions();
+        PlayerForce playerForce = campaign.getPlayerForce();
+        String reportKey;
+        int penalty;
+        if (!options.get(CampaignOption.USE_CHAOS_REPUTATION)) {
+            penalty = d6(magnitude);
+            playerForce.setCampOpsDateOfLastCrime(campaign.getLocalDate());
+            playerForce.changeCrimeRating(-penalty);
+            reportKey = "ABANDONED_TO_DIE.report.crime";
+        } else if (options.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)) {
+            penalty = 1;
+            playerForce.changeChaosCampaignReputation(-penalty);
+            reportKey = "ABANDONED_TO_DIE.report.reputation";
+        } else {
+            List<Person> personnel = playerForce.getHumanResources().getPersonnelFilteringOutDeparted();
+            if (!hasEmployedPersonnel(personnel)) {
+                return "";
+            }
+            penalty = 1;
+            ChaosReputation.changeCrimePenalty(personnel, -penalty);
+            reportKey = "ABANDONED_TO_DIE.report.criminalRecord";
+        }
+
+        return getFormattedTextAt(RESOURCE_BUNDLE, reportKey,
+              spanOpeningWithCustomColor(ReportingUtilities.getNegativeColor()), CLOSING_SPAN_TAG, penalty);
+    }
+
+    private static boolean hasEmployedPersonnel(List<Person> personnel) {
+        for (Person person : personnel) {
+            if (person.isEmployed()) {
+                return true;
             }
         }
+        return false;
+    }
 
+    /** The magnitude controls the penalty, not the number of survivors. */
+    private String eventEffectUniqueAbandonedToDie(RandomEventResult result) {
+        String crimeReport = applyAbandonedToDiePenalty(result.magnitude());
         int prisonerCount = d6();
 
         List<AbstractContract> potentialTargets = campaign.getActiveContracts();
@@ -1291,22 +1297,11 @@ public class RandomEventEffectsManager {
                   true, false, false);
         }
 
-        String colorOpen = spanOpeningWithCustomColor(ReportingUtilities.getNegativeColor());
-
         String context = getFormattedTextAt(RESOURCE_BUNDLE,
               prisonerCount != 1 ? PLURAL_PRISONER_RESOURCE_KEY : SINGULAR_PRISONER_RESOURCE_KEY);
 
         String haveOrHas = getFormattedTextAt(RESOURCE_BUNDLE,
               prisonerCount != 1 ? "pluralizer.have" : "pluralizer.has");
-
-        String crimeReport = "";
-        if (!campaign.getCampaignOptions().get(CampaignOption.USE_CHAOS_REPUTATION)) {
-            crimeReport = getFormattedTextAt(RESOURCE_BUNDLE,
-                  "ABANDONED_TO_DIE.report.crime",
-                  colorOpen,
-                  CLOSING_SPAN_TAG,
-                  crimeChange);
-        }
 
         return getFormattedTextAt(RESOURCE_BUNDLE,
               "ABANDONED_TO_DIE.report.prisoners",
