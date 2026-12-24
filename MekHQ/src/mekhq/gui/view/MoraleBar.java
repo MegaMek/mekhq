@@ -33,6 +33,7 @@
 package mekhq.gui.view;
 
 import static megamek.client.ui.WrapLayout.wordWrap;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.BorderLayout;
@@ -58,7 +59,7 @@ import mekhq.gui.baseComponents.SegmentedBar;
  * presented from the <em>player's</em> perspective: low enemy morale (a scattered enemy) is green because it is
  * favourable for the player, climbing through orange and into red at the highest morale (a dangerous, fully-committed
  * enemy).
- * Hovering a segment shows the name and description of that morale level.
+ * Hovering a segment describes that level, except between raids when the whole gauge explains the retained morale.
  * </p>
  *
  * @author The MegaMek Team
@@ -90,36 +91,41 @@ public class MoraleBar extends JPanel {
     /** The title drawn above the bar; kept so the component tooltip can be forwarded to it. */
     private final JLabel titleLabel = new JLabel(getTextAt(RESOURCE_BUNDLE, "contractMoraleBar.title.text"),
           SwingConstants.CENTER);
+    private final JLabel peacefulLabel = new JLabel("", SwingConstants.CENTER);
 
     /**
-     * Creates a morale bar for the given morale level, with a label drawn beneath the active segment.
+     * Creates a morale bar showing the enemy's current morale or the morale held for the next raid.
      *
-     * @param moraleLevel the enemy morale level to display
-     * @param labelText   the text to show beneath the current level (for example the morale level's name, or a
-     *                    contract-specific name such as "Peaceful"). Pass a blank string to show no label.
+     * @param contract the contract whose enemy morale should be displayed
      */
-    public MoraleBar(@Nonnull final ContractMoraleLevel moraleLevel, @Nonnull final String labelText) {
+    public MoraleBar(@Nonnull final AbstractContract contract) {
         // The segments sit at the top of the wrapped bar, so the title is placed directly above them with no extra gap.
         super(new BorderLayout());
         setOpaque(false);
         add(titleLabel, BorderLayout.NORTH);
         add(bar, BorderLayout.CENTER);
 
+        final MoraleDisplay display = getMoraleDisplay(contract);
         final ContractMoraleLevel[] levels = ContractMoraleLevel.values();
         final String[] tooltips = new String[levels.length];
-        for (int i = 0; i < levels.length; i++) {
-            tooltips[i] = wordWrap(levels[i] + " \u2014 " + levels[i].getToolTipText());
+        if (display.peaceful()) {
+            // Let Swing size the two-line caption, and let every segment fall back to the peaceful tooltip.
+            peacefulLabel.setText(display.label());
+            add(peacefulLabel, BorderLayout.SOUTH);
+        } else {
+            bar.setActiveLabel(display.label());
+            for (int i = 0; i < levels.length; i++) {
+                tooltips[i] = wordWrap(levels[i] + " \u2014 " + levels[i].getToolTipText());
+            }
         }
 
         bar.setSegments(SegmentedBar.gradientSegments(MORALE_GRADIENT, tooltips));
-        bar.setFilledCount(moraleLevel.getLevel() - ContractMoraleLevel.MINIMUM_MORALE_LEVEL + 1);
-        bar.setActiveLabel(labelText);
+        bar.setFilledCount(display.barLevel().getLevel() - ContractMoraleLevel.MINIMUM_MORALE_LEVEL + 1);
+        setToolTipText(wordWrap(display.tooltip()));
     }
 
     /**
-     * Forwards the tooltip across the whole component: to the wrapped gauge (so the area around the segments shows this
-     * fallback while individual segments keep their own per-level tooltips), to the title above it, and to the panel
-     * itself (covering any gaps), so the tooltip shows wherever the player hovers the bar.
+     * Forwards the tooltip to the gauge and its labels. Individual segments can supply their own per-level tooltips.
      *
      * @param text the tooltip text, or {@code null} for none
      */
@@ -128,6 +134,7 @@ public class MoraleBar extends JPanel {
         super.setToolTipText(text);
         bar.setToolTipText(text);
         titleLabel.setToolTipText(text);
+        peacefulLabel.setToolTipText(text);
     }
 
     /**
@@ -149,28 +156,25 @@ public class MoraleBar extends JPanel {
         panel.setBorder(BorderFactory.createEmptyBorder(verticalPadding, horizontalPadding, verticalPadding,
               horizontalPadding));
 
-        final MoraleDisplay display = getMoraleDisplay(contract);
-        final MoraleBar moraleBar = new MoraleBar(display.barLevel(), display.label());
-        moraleBar.setToolTipText(wordWrap(display.tooltip()));
-        panel.add(moraleBar, BorderLayout.CENTER);
+        panel.add(new MoraleBar(contract), BorderLayout.CENTER);
         return panel;
     }
 
     /**
      * The display text, tooltip, and gauge level used to describe a contract's enemy morale.
      *
-     * @param label    the short morale name to show (e.g. a morale level name, or "Peaceful")
+     * @param label    the morale name, accompanied by "Peaceful" between raids
      * @param tooltip  the descriptive tooltip for that morale state
      * @param barLevel the morale level the gauge is filled to
+     * @param peaceful whether the contract is between raids
      */
-    public record MoraleDisplay(@Nonnull String label, @Nonnull String tooltip, @Nonnull ContractMoraleLevel barLevel) {
+    public record MoraleDisplay(@Nonnull String label, @Nonnull String tooltip, @Nonnull ContractMoraleLevel barLevel,
+          boolean peaceful) {
     }
 
     /**
      * Computes the morale label, tooltip, and gauge level for a contract. A garrison-type contract between
-     * raids (see {@link AbstractContract#isPeaceful()}) reads "Peaceful", with the gauge at its lowest; the enemy's
-     * morale is held for the next raid but not shown. This is the single source of truth shared by the briefing-room
-     * contract panel and the morale dialog so the two never diverge.
+     * raids (see {@link AbstractContract#isPeaceful()}) shows "Peaceful" alongside the morale held for the next raid.
      *
      * @param contract the contract whose enemy morale should be described
      *
@@ -179,10 +183,9 @@ public class MoraleBar extends JPanel {
     public static @Nonnull MoraleDisplay getMoraleDisplay(@Nonnull final AbstractContract contract) {
         final ContractMoraleLevel level = contract.getMoraleLevel();
         if (contract.isPeaceful()) {
-            return new MoraleDisplay(getTextAt(RESOURCE_BUNDLE, "txtGarrisonMoralePeaceful.text"),
-                  getTextAt(RESOURCE_BUNDLE, "txtGarrisonMoralePeaceful.tooltip"),
-                  ContractMoraleLevel.SCATTERED);
+            return new MoraleDisplay(getFormattedTextAt(RESOURCE_BUNDLE, "txtGarrisonMoralePeaceful.text", level),
+                  getFormattedTextAt(RESOURCE_BUNDLE, "txtGarrisonMoralePeaceful.tooltip", level), level, true);
         }
-        return new MoraleDisplay(level.toString(), level.getToolTipText(), level);
+        return new MoraleDisplay(level.toString(), level.getToolTipText(), level, false);
     }
 }
