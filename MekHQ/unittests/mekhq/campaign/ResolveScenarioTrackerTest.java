@@ -32,6 +32,7 @@
  */
 package mekhq.campaign;
 
+import static megamek.common.units.EntityListFile.saveTo;
 import static mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules.SIMULATED_DAMAGE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -82,13 +83,12 @@ import megamek.common.units.Crew;
 import megamek.common.units.Dropship;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
-import megamek.common.units.EntityListFile;
 import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
 import mekhq.Utilities;
 import mekhq.campaign.ResolveScenarioTracker.PersonStatus;
 import mekhq.campaign.ResolveScenarioTracker.UnitStatus;
-import mekhq.campaign.ResolveScenarioTracker.WindRemoval;
+import mekhq.campaign.WindResolution.WindRemoval;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.enums.DailyReportType;
@@ -339,7 +339,7 @@ class ResolveScenarioTrackerTest {
             when(gameClient.getGame()).thenReturn(game);
             when(gameClient.playerExists(localPlayer.getId())).thenReturn(true);
             File results = new File(directory, "results.mul");
-            EntityListFile.saveTo(results, gameClient, localPlayer);
+            saveTo(results, gameClient, localPlayer);
             tracker.unitList = Optional.of(results);
             tracker.processMulFiles();
         } else {

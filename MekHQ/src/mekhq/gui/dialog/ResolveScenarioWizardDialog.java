@@ -84,7 +84,7 @@ import mekhq.campaign.ResolveScenarioTracker;
 import mekhq.campaign.ResolveScenarioTracker.OppositionPersonnelStatus;
 import mekhq.campaign.ResolveScenarioTracker.PersonStatus;
 import mekhq.campaign.ResolveScenarioTracker.UnitStatus;
-import mekhq.campaign.ResolveScenarioTracker.WindRemoval;
+import mekhq.campaign.WindResolution.WindRemoval;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.digitalGM.stratCon.StratConRulesManager;
 import mekhq.campaign.finances.Money;
@@ -419,6 +419,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
             JComboBox<String> choice = new JComboBox<>(new String[] {
                   getTextAt(RESOURCE_BUNDLE, "wind.destroyed"), getTextAt(RESOURCE_BUNDLE, "wind.survived") });
             choice.setSelectedIndex(entity.isDestroyed() ? 0 : 1);
+            choice.setToolTipText(getTextAt(RESOURCE_BUNDLE, "wind.outcome.tooltip"));
             choice.getAccessibleContext().setAccessibleName(side + " " + name);
             label.setLabelFor(choice);
             choice.addActionListener(event -> changeWindOutcome(removal, choice.getSelectedIndex() == 1));

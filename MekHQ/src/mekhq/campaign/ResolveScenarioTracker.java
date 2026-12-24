@@ -69,6 +69,8 @@ import megamek.common.units.*;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.Utilities;
+import mekhq.campaign.WindResolution.WindCrewResult;
+import mekhq.campaign.WindResolution.WindRemoval;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.events.persons.PersonBattleFinishedEvent;
@@ -139,8 +141,7 @@ public class ResolveScenarioTracker {
     Hashtable<String, String> killCredits;
     Hashtable<UUID, EjectedCrew> ejections;
     Hashtable<UUID, EjectedCrew> enemyEjections;
-    private final Map<UUID, WindRemoval> windRemovals = new LinkedHashMap<>();
-    private final Map<UUID, WindCrew> windCrews = new LinkedHashMap<>();
+    private final WindResolution wind = new WindResolution(this);
 
     /* AtB */ int contractBreaches = 0;
     int bonusRolls = 0;
@@ -701,53 +702,12 @@ public class ResolveScenarioTracker {
         checkStatusOfPersonnel();
     }
 
-    /** A unit prohibited by shifting winds (TO:AR p. 55), not a confirmed combat kill. */
-    public static final class WindRemoval {
-        private final Entity entity;
-        private final boolean friendly;
-
-        private WindRemoval(Entity entity, boolean friendly) {
-            this.entity = entity;
-            this.friendly = friendly;
-        }
-
-        public Entity getEntity() {
-            return entity;
-        }
-
-        public boolean isFriendly() {
-            return friendly;
-        }
-    }
-
-    /** A ship and its escape craft can have separate rulings but share one set of personnel. */
-    private static final class WindCrew {
-        private final Unit unit;
-        private final List<WindRemoval> rulings;
-        private final Map<List<Boolean>, WindCrewResult> results = new HashMap<>();
-
-        private WindCrew(Unit unit, List<WindRemoval> rulings) {
-            this.unit = unit;
-            this.rulings = rulings;
-        }
-
-        private List<Boolean> currentOutcome() {
-            return rulings.stream().map(ruling -> ruling.entity.isDestroyed()).toList();
-        }
-    }
-
-    private static final class WindCrewResult {
-        private final Map<UUID, PersonStatus> personnel = new HashMap<>();
-        private final Map<PersonnelRole, Integer> tempLosses = new EnumMap<>(PersonnelRole.class);
-    }
-
     public Collection<WindRemoval> getWindRemovals() {
-        return Collections.unmodifiableCollection(windRemovals.values());
+        return wind.getWindRemovals();
     }
 
-    /** Surviving units clear their battle flags but still belong to the GM's wind ruling. */
     public boolean isWindRemoval(UUID unitId) {
-        return windRemovals.containsKey(unitId);
+        return wind.isWindRemoval(unitId);
     }
 
     private void recordDevastatedEntity(Entity entity) {
@@ -761,12 +721,9 @@ public class ResolveScenarioTracker {
 
     private void registerWindRemoval(Entity entity, boolean friendly) {
         UUID id = UUID.fromString(entity.getExternalIdAsString());
-        if (windRemovals.putIfAbsent(id, new WindRemoval(entity, friendly)) != null) {
+        if (!wind.register(entity, friendly)) {
             return;
         }
-        // The MUL section establishes the default even when the individual entity has no destruction flags.
-        entity.setDestroyed(true);
-        entity.setSalvage(false);
         checkForLostLimbs(entity, friendly == control);
         if (entity instanceof EjectedCrew crew) {
             String crewId = crew.getCrew().getExternalIdAsString();
@@ -784,43 +741,8 @@ public class ResolveScenarioTracker {
         }
     }
 
-    /** Changes only this wind ruling. Revisiting an outcome must not reroll casualties or debit the crew pool. */
     public void setWindSurvival(WindRemoval removal, boolean survived) {
-        Entity entity = removal.entity;
-        UUID id = UUID.fromString(entity.getExternalIdAsString());
-        if (windRemovals.get(id) != removal) {
-            throw new IllegalArgumentException("Not a wind removal in this scenario");
-        }
-        boolean destroyed = !survived;
-        if (entity.isDestroyed() == destroyed) {
-            return;
-        }
-        entity.setDestroyed(destroyed);
-        entity.setDoomed(false);
-        if (survived) {
-            entity.clearBattleOutcome();
-        } else {
-            entity.setSalvage(false);
-            entity.setRemovedByWind(true);
-        }
-        UnitStatus status = unitsStatus.get(id);
-        if (status != null) {
-            status.setTotalLoss(destroyed);
-        }
-        for (WindCrew crew : windCrews.values()) {
-            if (crew.rulings.contains(removal)) {
-                resolveWindCrew(crew);
-            }
-        }
-    }
-
-    private void resolveWindCrew(WindCrew crew) {
-        WindCrewResult result = crew.results.computeIfAbsent(crew.currentOutcome(), outcome -> {
-            WindCrewResult projection = new WindCrewResult();
-            checkFriendlyPersonnel(List.of(crew.unit), projection);
-            return projection;
-        });
-        peopleStatus.putAll(result.personnel);
+        wind.setWindSurvival(removal, survived);
     }
 
     /** The devastated MUL section mixes both sides, and escapees can precede their original ride. */
@@ -1062,12 +984,8 @@ public class ResolveScenarioTracker {
     public void checkStatusOfPersonnel() {
         List<Unit> regularUnits = new ArrayList<>();
         for (Unit unit : units) {
-            List<WindRemoval> rulings = getCrewRulings(unit);
-            if (rulings.isEmpty()) {
+            if (!wind.resolveCrew(unit)) {
                 regularUnits.add(unit);
-            } else {
-                WindCrew crew = windCrews.computeIfAbsent(unit.getId(), id -> new WindCrew(unit, rulings));
-                resolveWindCrew(crew);
             }
         }
         checkFriendlyPersonnel(regularUnits, null);
@@ -1080,9 +998,9 @@ public class ResolveScenarioTracker {
             processPrisonerCapture(devastatedEnemyUnits.stream()
                                          .filter(unit -> !unsalvageableUnitIds.contains(unit.getId()))
                                          .toList());
-            for (WindRemoval removal : windRemovals.values()) {
-                Entity entity = removal.entity;
-                if (!removal.friendly && !(entity instanceof EjectedCrew) && entity.getCrew() != null &&
+            for (WindRemoval removal : getWindRemovals()) {
+                Entity entity = removal.getEntity();
+                if (!removal.isFriendly() && !(entity instanceof EjectedCrew) && entity.getCrew() != null &&
                           entity.getCrew().isEjected() && !"-1".equals(entity.getCrew().getExternalIdAsString())) {
                     EjectedCrew escaped = enemyEjections.get(UUID.fromString(entity.getCrew().getExternalIdAsString()));
                     if (escaped != null && !escaped.isRemovedByWind()) {
@@ -1095,37 +1013,7 @@ public class ResolveScenarioTracker {
         }
     }
 
-    private List<WindRemoval> getCrewRulings(Unit unit) {
-        if (windRemovals.isEmpty()) {
-            return List.of();
-        }
-        UnitStatus status = unitsStatus.get(unit.getId());
-        Entity entity = status == null ? null : status.getEntity();
-        List<WindRemoval> rulings = new ArrayList<>();
-        WindRemoval removal = windRemovals.get(unit.getId());
-        if (entity instanceof SmallCraft || entity instanceof Jumpship) {
-            Aero ship = (Aero) entity;
-            if (ship.getCrew().isEjected() || ship.isEjecting()) {
-                for (String id : ship.getEscapeCraft()) {
-                    WindRemoval craft = windRemovals.get(UUID.fromString(id));
-                    if (craft != null) {
-                        rulings.add(craft);
-                    }
-                }
-            }
-        } else if (entity != null && entity.getCrew() != null && entity.getCrew().isEjected()) {
-            // An abandoned vehicle and its crew (possibly still inside a pod) have independent outcomes.
-            String crewId = entity.getCrew().getExternalIdAsString();
-            EjectedCrew escapees = "-1".equals(crewId) ? null : ejections.get(UUID.fromString(crewId));
-            removal = escapees == null ? null : windRemovals.get(UUID.fromString(escapees.getExternalIdAsString()));
-        }
-        if (removal != null) {
-            rulings.add(removal);
-        }
-        return rulings;
-    }
-
-    private void checkFriendlyPersonnel(List<Unit> participants, @Nullable WindCrewResult projection) {
+    void checkFriendlyPersonnel(List<Unit> participants, @Nullable WindCrewResult projection) {
         Map<UUID, PersonStatus> results = projection == null ? peopleStatus : projection.personnel;
         // let's cycle through units and get their crew
         for (Unit u : participants) {
@@ -1516,10 +1404,12 @@ public class ResolveScenarioTracker {
     }
 
     void applyWindCrewLosses() {
-        for (WindCrew crew : windCrews.values()) {
-            pendingBlobCrewLosses.putAll(crew.results.get(crew.currentOutcome()).tempLosses);
-            applyPendingBlobCrewLosses(crew.unit);
-        }
+        wind.applyWindCrewLosses();
+    }
+
+    void applyWindCrewLosses(Unit unit, WindCrewResult result) {
+        pendingBlobCrewLosses.putAll(result.tempLosses);
+        applyPendingBlobCrewLosses(unit);
     }
 
     private void finishCrewLosses(Unit unit, @Nullable WindCrewResult projection) {
@@ -2225,7 +2115,7 @@ public class ResolveScenarioTracker {
                     if (scenario.isTraitor(UUID.fromString(e.getCrew().getExternalIdAsString()))) {
                         pilots.put(UUID.fromString(e.getCrew().getExternalIdAsString()), e.getCrew());
                         ejections.put(UUID.fromString(e.getCrew().getExternalIdAsString()), (EjectedCrew) e);
-                    } else if (!windRemovals.isEmpty() && isFriendlyEscapee(e, friendlyIds)) {
+                    } else if (!getWindRemovals().isEmpty() && isFriendlyEscapee(e, friendlyIds)) {
                         recordFriendlyWreckCrew(e);
                     } else {
                         enemyEjections.put(UUID.fromString(e.getCrew().getExternalIdAsString()), (EjectedCrew) e);
