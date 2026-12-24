@@ -1753,7 +1753,12 @@ public class ResolveScenarioTracker {
 
                 status.setPickedUp(pickedUp);
 
-                if (control) {
+                // After ejection the crew's hits are frozen. For a solo pilot, losing the last trooper on foot
+                // identifies the casualty without guessing which seat was lost in a multi-crew cockpit.
+                if (entity instanceof MekWarrior pilot && pilot.getCrew().getSlotCount() == 1 &&
+                          pilot.getShootingStrength() == 0) {
+                    status.setHits(Crew.DEATH);
+                } else if (control) {
                     status.setCaptured(capturePrisoners.attemptCaptureOfNPC(pickedUp));
                 } else {
                     status.setCaptured(pickedUp);
