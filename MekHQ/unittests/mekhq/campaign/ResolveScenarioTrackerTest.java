@@ -83,9 +83,11 @@ import megamek.common.units.Crew;
 import megamek.common.units.Dropship;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
+import megamek.common.units.MekWarrior;
 import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
 import mekhq.Utilities;
+import mekhq.campaign.ResolveScenarioTracker.OppositionPersonnelStatus;
 import mekhq.campaign.ResolveScenarioTracker.PersonStatus;
 import mekhq.campaign.ResolveScenarioTracker.UnitStatus;
 import mekhq.campaign.WindResolution.WindRemoval;
@@ -1233,7 +1235,7 @@ class ResolveScenarioTrackerTest {
 
     // endregion Battle armor casualties by suit
 
-    // region SIMULATED_DAMAGE prisoner capture
+    // region Prisoner capture
 
     /**
      * Enables prisoner capture and places the scenario in a contract that does or does not use the
@@ -1263,15 +1265,54 @@ class ResolveScenarioTrackerTest {
         return mockCrewMember("Enemy Pilot");
     }
 
-    private void checkStatusOfPersonnelWithEnemyCrew(ResolveScenarioTracker tracker, Person enemyPilot) {
+    private void checkStatusOfPersonnelWithEnemyCrew(ResolveScenarioTracker tracker, Person... enemyPilots) {
         try (MockedStatic<Utilities> utilities = mockStatic(Utilities.class);
               MockedStatic<Compute> compute = mockStatic(Compute.class)) {
-            utilities.when(() -> Utilities.genRandomCrewWithCombinedSkill(any(), any(), any()))
-                  .thenAnswer(invocation -> Map.of(CrewType.PILOT, new ArrayList<>(List.of(enemyPilot))));
+            for (int i = 0; i < enemyPilots.length; i++) {
+                TestUnit unit = tracker.potentialSalvage.get(i);
+                utilities.when(() -> Utilities.genRandomCrewWithCombinedSkill(eq(campaign), eq(unit), any()))
+                      .thenReturn(Map.of(CrewType.PILOT, List.of(enemyPilots[i])));
+            }
             compute.when(() -> Compute.randomInt(anyInt())).thenReturn(0);
+            compute.when(() -> Compute.d6(2)).thenReturn(12);
 
             tracker.checkStatusOfPersonnel();
         }
+    }
+
+    @Test
+    void onlyTheSurvivingEjectedPilotIsCapturableWhenNamesMatch() {
+        captureEnabledInContract(false);
+        ResolveScenarioTracker tracker = createTracker();
+        Person casualty = enemyPilotInPotentialSalvage(tracker);
+        Person survivor = enemyPilotInPotentialSalvage(tracker);
+        MekWarrior killed = ejectEnemyPilot(tracker, tracker.potentialSalvage.getFirst(), 0);
+        killed.setInternal(0, MekWarrior.LOC_INFANTRY);
+        MekWarrior wounded = ejectEnemyPilot(tracker, tracker.potentialSalvage.getLast(), 2);
+        wounded.getCrew().setUnconscious(true);
+
+        checkStatusOfPersonnelWithEnemyCrew(tracker, casualty, survivor);
+
+        OppositionPersonnelStatus killedStatus = tracker.getOppositionPersonnel().get(casualty.getId());
+        assertTrue(killedStatus.isDead());
+        assertEquals(Crew.DEATH, killedStatus.getHits());
+        assertFalse(killedStatus.isCaptured());
+        OppositionPersonnelStatus survivorStatus = tracker.getOppositionPersonnel().get(survivor.getId());
+        assertFalse(survivorStatus.isDead());
+        assertEquals(2, survivorStatus.getHits());
+        assertTrue(survivorStatus.isCaptured());
+    }
+
+    private MekWarrior ejectEnemyPilot(ResolveScenarioTracker tracker, TestUnit unit, int hits) {
+        UUID crewId = UUID.randomUUID();
+        Crew crew = unit.getEntity().getCrew();
+        crew.setExternalIdAsString(crewId.toString(), 0);
+        crew.setName("Enemy Pilot", 0);
+        crew.setHits(hits, 0);
+        crew.setEjected(true);
+        MekWarrior pilot = new MekWarrior(unit.getEntity());
+        tracker.enemyEjections.put(crewId, pilot);
+        return pilot;
     }
 
     /**
@@ -1304,5 +1345,5 @@ class ResolveScenarioTrackerTest {
               "The enemy pilot should be up for capture");
     }
 
-    // endregion SIMULATED_DAMAGE prisoner capture
+    // endregion Prisoner capture
 }
