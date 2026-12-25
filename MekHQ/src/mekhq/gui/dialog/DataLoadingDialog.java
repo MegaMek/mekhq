@@ -507,6 +507,9 @@ public class DataLoadingDialog extends AbstractMHQDialogBasic implements Propert
                 // And then load the campaign object from it.
                 try (FileInputStream fis = new FileInputStream(getCampaignFile())) {
                     campaign = CampaignFactory.newInstance(getApplication()).createCampaign(fis);
+                    if (campaign == null) {
+                        return null;
+                    }
                     // Restores all transient attributes from serialized objects
                     campaign.restore();
                     campaign.cleanUp();

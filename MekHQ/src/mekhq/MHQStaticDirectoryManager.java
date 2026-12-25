@@ -52,9 +52,6 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
     // region Variable Declarations
     private static AbstractDirectory formationIconDirectory;
     private static AbstractDirectory awardIconDirectory;
-    private static AbstractDirectory storySplashDirectory;
-    private static AbstractDirectory userStorySplashDirectory;
-    private static AbstractDirectory userStoryPortraitDirectory;
 
     // Reparsing Prevention Variables: They are True at startup and when the
     // specified directory
@@ -63,9 +60,6 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
     // an error.
     private static boolean parseFormationIconDirectory = true;
     private static boolean parseAwardIconDirectory = true;
-    private static boolean parseStorySplashDirectory = true;
-    private static boolean parseUserStorySplashDirectory = true;
-    private static boolean parseUserStoryPortraitDirectory = true;
     // endregion Variable Declarations
 
     // region Constructors
@@ -83,7 +77,6 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
         MMStaticDirectoryManager.initialize();
         initializeFormationIcons();
         initializeAwardIcons();
-        initializeStorySplash();
     }
 
     /**
@@ -193,70 +186,6 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
         }
     }
 
-    /**
-     * Parses MekHQ's story arcs icon folder when first called or when it was refreshed.
-     *
-     * @see #refreshStorySplash()
-     */
-    private static void initializeStorySplash() {
-        // Read in and parse MekHQ's formation icon folder only when first called or when
-        // refreshed
-        if (parseStorySplashDirectory) {
-            // Set parseFormationIconDirectory too false to avoid parsing repeatedly when
-            // something fails
-            parseStorySplashDirectory = false;
-            try {
-                File f = new File("data/images/storysplash");
-                if (f.exists()) {
-                    storySplashDirectory = new DirectoryItems(f, new ImageFileFactory());
-                }
-            } catch (Exception e) {
-                LOGGER.error("Could not parse the storyarc icon directory!", e);
-            }
-        }
-    }
-
-    /**
-     * Parses the user's Story Arc portraits directory when first called or when it was refreshed
-     */
-    public static void initializeUserStoryPortraits(String path) {
-        // Read in and parse MekHQ's formation icon folder only when first called or when
-        // refreshed
-        if (parseUserStoryPortraitDirectory) {
-            // Set parseFormationIconDirectory too false to avoid parsing repeatedly when
-            // something fails
-            parseUserStoryPortraitDirectory = false;
-            try {
-                File f = new File(path);
-                if (f.exists()) {
-                    userStoryPortraitDirectory = new DirectoryItems(f, new ImageFileFactory());
-                }
-            } catch (Exception e) {
-                LOGGER.error("Could not parse the storyarc portrait directory!", e);
-            }
-        }
-    }
-
-    /**
-     * Parses the user's Story Arc story arcs directory when first called or when it was refreshed
-     */
-    public static void initializeUserStorySplash(String path) {
-        // Read in and parse MekHQ's formation icon folder only when first called or when
-        // refreshed
-        if (parseUserStorySplashDirectory) {
-            // Set parseFormationIconDirectory too false to avoid parsing repeatedly when
-            // something fails
-            parseUserStorySplashDirectory = false;
-            try {
-                File f = new File(path);
-                if (f.exists()) {
-                    userStorySplashDirectory = new DirectoryItems(f, new ImageFileFactory());
-                }
-            } catch (Exception e) {
-                LOGGER.error("Could not parse the story arc splash image directory!", e);
-            }
-        }
-    }
     // endregion Initialization
 
     // region Getters
@@ -283,40 +212,6 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
         return awardIconDirectory;
     }
 
-    /**
-     * Returns an AbstractDirectory object containing all story icon filenames found in MekHQ's story arc icon folder.
-     *
-     * @return an AbstractDirectory object with the story icon folders and filenames. May be null if the directory
-     *       cannot be parsed.
-     */
-    public static @Nullable AbstractDirectory getStorySplash() {
-        initializeStorySplash();
-        return storySplashDirectory;
-    }
-
-    /**
-     * Returns an AbstractDirectory object containing all story portrait filenames found in the user's story arc
-     * portraits folder.
-     *
-     * @return an AbstractDirectory object with the story portrait folders and filenames. May be null if the directory
-     *       cannot be parsed.
-     */
-    public static @Nullable AbstractDirectory getUserStoryPortraits() {
-        // we do not initialize here because initialization requires a specific path
-        return userStoryPortraitDirectory;
-    }
-
-    /**
-     * Returns an AbstractDirectory object containing all story arc image filenames found in the user's story arc
-     * folder.
-     *
-     * @return an AbstractDirectory object with the story portrait folders and filenames. May be null if the directory
-     *       cannot be parsed.
-     */
-    public static @Nullable AbstractDirectory getUserStorySplash() {
-        // we do not initialize here because initialization requires a specific path
-        return userStorySplashDirectory;
-    }
     // endregion Getters
 
     // region Refreshers
@@ -345,16 +240,5 @@ public class MHQStaticDirectoryManager extends MMStaticDirectoryManager {
         return getAwardIcons();
     }
 
-    /**
-     * Re-reads MekHQ's story icon folder and returns the updated AbstractDirectory object. This will update the
-     * AbstractDirectory object with changes to the story icons (like added image files and folders) while MekHQ is
-     * running.
-     *
-     * @see #getStorySplash()
-     */
-    public static AbstractDirectory refreshStorySplash() {
-        parseStorySplashDirectory = true;
-        return getStorySplash();
-    }
     // endregion Refreshers
 }

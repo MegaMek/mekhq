@@ -44,7 +44,6 @@ import java.util.UUID;
 import java.util.zip.GZIPInputStream;
 
 import jakarta.annotation.Nullable;
-import megamek.Version;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
 import megamek.common.Player;
@@ -82,6 +81,7 @@ import mekhq.campaign.universe.Systems;
 import mekhq.campaign.universe.factionStanding.FactionStandingUltimatumsLibrary;
 import mekhq.campaign.universe.factionStanding.FactionStandings;
 import mekhq.gui.dialog.CampaignHasProblemOnLoad;
+import mekhq.gui.utilities.EventDispatch;
 import mekhq.service.AutosaveService;
 
 /**
@@ -94,6 +94,7 @@ public class CampaignFactory {
     public enum CampaignProblemType {
         NONE,
         CANT_LOAD_FROM_NEWER_VERSION,
+        STORY_ARC_REMOVED,
         /**
          * No longer in use
          */
@@ -133,7 +134,7 @@ public class CampaignFactory {
      *
      * @param is The {@link InputStream} to create the {@link Campaign} from.
      *
-     * @return A new instance of a {@link Campaign}.
+     * @return A new instance of a {@link Campaign}, or {@code null} if the player canceled loading.
      *
      * @throws CampaignXmlParseException if the XML for the campaign cannot be parsed.
      * @throws IOException               if an IO error is encountered reading the input stream.
@@ -156,7 +157,11 @@ public class CampaignFactory {
         CampaignXmlParser parser = new CampaignXmlParser(is, this.app);
         Campaign campaign = parser.parse();
 
-        return checkForLoadProblems(campaign);
+        if (campaign != null && campaign.getVersion().isHigherThan(MHQConstants.VERSION)
+              && triggerProblemDialog(campaign, CampaignProblemType.CANT_LOAD_FROM_NEWER_VERSION)) {
+            return null;
+        }
+        return campaign;
     }
 
     /**
@@ -348,40 +353,6 @@ public class CampaignFactory {
     }
 
     /**
-     * Validates the campaign for loading issues and presents the user with dialogs for each problem encountered.
-     *
-     * <p>This method sequentially checks for three potential problems while loading the campaign:</p>
-     * <ul>
-     *   <li>If the campaign version is newer than the application's version.</li>
-     *   <li>If the campaign version is older than the last supported milestone version.</li>
-     *   <li>If the campaign has active or future AtB contracts.</li>
-     * </ul>
-     *
-     * <p>For each issue encountered, a dialog is displayed to the user using {@link CampaignHasProblemOnLoad}.
-     * The user can either cancel or proceed with loading. If the user cancels at any point, the method
-     * returns {@code null}. Otherwise, if no problems remain or the user chooses to proceed for all
-     * issues, the method returns the given {@code Campaign} object.</p>
-     *
-     * @param campaign the {@link Campaign} object to validate and load
-     *
-     * @return the {@link Campaign} object if the user chooses to proceed with all problems or if no problems are
-     *       detected; {@code null} if the user chooses to cancel
-     */
-    private static Campaign checkForLoadProblems(Campaign campaign) {
-        final Version campaignVersion = campaign.getVersion();
-
-        // Check if the campaign is from a newer version
-        if (campaignVersion.isHigherThan(MHQConstants.VERSION)) {
-            if (triggerProblemDialog(campaign, CampaignProblemType.CANT_LOAD_FROM_NEWER_VERSION)) {
-                return null;
-            }
-        }
-
-        // All checks passed, return the campaign
-        return campaign;
-    }
-
-    /**
      * Displays the {@link CampaignHasProblemOnLoad} dialog for a given problem type and returns whether the user
      * cancelled the loading process.
      *
@@ -394,9 +365,13 @@ public class CampaignFactory {
      *
      * @return {@code true} if the user chose to cancel loading, {@code false} otherwise
      */
-    private static boolean triggerProblemDialog(Campaign campaign, CampaignProblemType problemType) {
-        CampaignHasProblemOnLoad problemDialog = new CampaignHasProblemOnLoad(campaign, problemType);
-        return problemDialog.wasCanceled();
+    public static boolean triggerProblemDialog(Campaign campaign, CampaignProblemType problemType) {
+        try {
+            return EventDispatch.callAndWait(() -> new CampaignHasProblemOnLoad(campaign, problemType).wasCanceled());
+        } catch (InterruptedException exception) {
+            LOGGER.warn("Campaign load interrupted while waiting for confirmation", exception);
+            return true;
+        }
     }
 
     private byte[] readHeader(InputStream is) throws IOException {

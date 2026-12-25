@@ -36,24 +36,36 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
+import java.util.zip.GZIPOutputStream;
 
 import megamek.Version;
 import megamek.client.generator.RandomGenderGenerator;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.common.options.OptionsConstants;
+import mekhq.MHQConstants;
+import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.CampaignFactory;
+import mekhq.campaign.CampaignFactory.CampaignProblemType;
 import mekhq.campaign.CampaignLocationManager;
 import mekhq.campaign.CurrentLocation;
 import mekhq.campaign.ForceHumanResources;
@@ -68,7 +80,9 @@ import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.education.AcademyFactory;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.enums.education.EducationStage;
+import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
+import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.BeforeEach;
@@ -80,11 +94,94 @@ import org.w3c.dom.Node;
 import testUtilities.MHQTestUtilities;
 
 /**
- * Tests the save-load reputation migration in {@link CampaignXmlParser}: Chaos Reputation defaults on for new
- * campaigns, but existing campaigns (whose saves predate the option) must not be silently switched over.
+ * Tests save compatibility and migrations in {@link CampaignXmlParser}.
  */
 class CampaignXmlParserTest {
     private static final Version VERSION = new Version("0.50.10");
+
+    @Test
+    void cancelingLegacyStoryArcLoadStopsBeforeApplyingTheSave() throws Exception {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        LocalDate originalDate = campaign.getLocalDate();
+        String xml = """
+              <campaign version="%s">
+                  <info><calendar>3049-03-01</calendar></info>
+                  <StoryArc/>
+              </campaign>
+              """.formatted(MHQConstants.VERSION);
+        CampaignFactory loader = CampaignFactory.newInstance(mock(MekHQ.class));
+        try (MockedStatic<CampaignFactory> factory = mockStatic(CampaignFactory.class)) {
+            factory.when(CampaignFactory::createCampaign).thenReturn(campaign);
+            factory.when(() -> CampaignFactory.triggerProblemDialog(campaign, CampaignProblemType.STORY_ARC_REMOVED))
+                  .thenReturn(true);
+
+            assertNull(loader.createCampaign(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+            assertEquals(originalDate, campaign.getLocalDate());
+        }
+    }
+
+    @Test
+    void legacyCampaignKeepsItsUnitButNotTheScriptOnResave() throws Exception {
+        if (SkillType.lookupHash == null) {
+            SkillType.initializeTypes();
+        }
+        UUID unitId = UUID.randomUUID();
+        String xml = """
+              <campaign version="%s">
+                  <info><calendar>3057-09-01</calendar></info>
+                  <storyArc>
+                      <storyPoints><storyPoint type="mekhq.campaign.storyArc.storypoint.WaitStoryPoint"/></storyPoints>
+                      <units><unit><entity chassis="Missing scripted unit" model="X"/></unit></units>
+                  </storyArc>
+                  <units>
+                      <unit id="%s" type="mekhq.campaign.unit.Unit">
+                          <entity chassis="Black Hawk (Nova)" model="Phelan" type="Biped"/>
+                      </unit>
+                  </units>
+              </campaign>
+              """.formatted(MHQConstants.VERSION, unitId);
+
+        ByteArrayOutputStream compressed = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(compressed)) {
+            gzip.write(xml.getBytes(StandardCharsets.UTF_8));
+        }
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        CampaignFactory loader = CampaignFactory.newInstance(mock(MekHQ.class));
+        try (MockedStatic<CampaignFactory> factory = mockStatic(CampaignFactory.class)) {
+            factory.when(CampaignFactory::createCampaign).thenReturn(campaign);
+            assertSame(campaign, loader.createCampaign(new ByteArrayInputStream(compressed.toByteArray())));
+            factory.verify(() -> CampaignFactory.triggerProblemDialog(campaign, CampaignProblemType.STORY_ARC_REMOVED));
+        }
+
+        assertEquals(LocalDate.of(3057, 9, 1), campaign.getLocalDate());
+        Unit unit = campaign.getUnit(unitId);
+        assertNotNull(unit);
+        assertEquals("Black Hawk (Nova)", unit.getEntity().getFullChassis());
+        assertEquals("Phelan", unit.getEntity().getModel());
+        StringWriter save = new StringWriter();
+        try (PrintWriter writer = new PrintWriter(save)) {
+            campaign.writeToXML(writer, false);
+        }
+        assertFalse(save.toString().contains("storyArc"));
+        assertTrue(save.toString().contains(unitId.toString()));
+    }
+
+    @Test
+    void onlyTopLevelStoryArcDataRequiresConfirmation() throws Exception {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        CampaignFactory loader = CampaignFactory.newInstance(mock(MekHQ.class));
+        String xml = """
+              <campaign version="%s">
+                  <info><calendar>3057-09-01</calendar></info>
+                  <extension><storyArc/></extension>
+              </campaign>
+              """.formatted(MHQConstants.VERSION);
+        try (MockedStatic<CampaignFactory> factory = mockStatic(CampaignFactory.class)) {
+            factory.when(CampaignFactory::createCampaign).thenReturn(campaign);
+            assertSame(campaign, loader.createCampaign(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8))));
+            factory.verify(() -> CampaignFactory.triggerProblemDialog(any(), any()), never());
+        }
+    }
 
     /** Parses a {@code <campaignOptions>} element with the supplied inner tags, mirroring on-disk save content. */
     private static Node campaignOptionsNode(final String innerXml) {

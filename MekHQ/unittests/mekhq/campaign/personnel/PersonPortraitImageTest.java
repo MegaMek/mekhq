@@ -34,19 +34,20 @@ package mekhq.campaign.personnel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import javax.swing.ImageIcon;
 
 import megamek.client.ui.tileset.MMStaticDirectoryManager;
 import megamek.common.icons.Portrait;
 import megamek.common.util.fileUtils.DirectoryItems;
 import megamek.common.util.fileUtils.ImageFileFactory;
-import mekhq.MHQStaticDirectoryManager;
-import mekhq.campaign.storyArc.StoryPortrait;
+import mekhq.campaign.universe.Factions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
@@ -58,9 +59,6 @@ import org.mockito.MockedStatic;
 class PersonPortraitImageTest {
     @TempDir
     Path portraitsRoot;
-
-    @TempDir
-    Path storyPortraitsRoot;
 
     @Test
     void installedPortraitHasImage() throws IOException {
@@ -92,15 +90,27 @@ class PersonPortraitImageTest {
     }
 
     @Test
-    void storyArcImageOnlyCountsForStoryPortraits() throws IOException {
-        DirectoryItems portraits = portraitDirectoryWith("Female/MekWarrior/MW_F_1.png");
-        DirectoryItems storyPortraits = directoryWith(storyPortraitsRoot, "Story/Commander.png");
-        Person person = personWithPortrait("Story/", "Commander.png");
+    void missingRootPortraitShowsFactionLogoWithoutReplacingTheReference() throws IOException {
+        Person person = personWithPortrait("", "Phelan.jpg");
+        DirectoryItems portraits = portraitDirectoryWith(Portrait.DEFAULT_PORTRAIT_FILENAME);
+        ImageIcon logo = new ImageIcon();
+        int year = person.getDateOfBirth().getYear();
+        String faction = person.getOriginFaction().getShortName();
+        try (MockedStatic<MMStaticDirectoryManager> directories = mockStatic(MMStaticDirectoryManager.class);
+              MockedStatic<Factions> factions = mockStatic(Factions.class)) {
+            directories.when(MMStaticDirectoryManager::getPortraits).thenReturn(portraits);
+            factions.when(() -> Factions.getFactionLogoWithScaling(year, faction, 54)).thenReturn(logo);
 
-        assertFalse(hasPortraitImage(person, portraits, storyPortraits));
+            assertSame(logo, person.getPortraitImageIconWithFallback(true, 54));
+            assertEquals("Phelan.jpg", person.getPortrait().getFilename());
+        }
+    }
 
-        person.setPortrait(new StoryPortrait("Story/", "Commander.png"));
-        assertTrue(hasPortraitImage(person, portraits, storyPortraits));
+    @Test
+    void portraitInRootCategoryUsesTheRegularPortraitDirectory() throws IOException {
+        Person person = personWithPortrait("", "Phelan.jpg");
+
+        assertTrue(hasPortraitImage(person, portraitDirectoryWith("Phelan.jpg")));
     }
 
     private static Person personWithPortrait(String category, String filename) {
@@ -110,25 +120,15 @@ class PersonPortraitImageTest {
     }
 
     private DirectoryItems portraitDirectoryWith(String relativePath) throws IOException {
-        return directoryWith(portraitsRoot, relativePath);
-    }
-
-    private static DirectoryItems directoryWith(Path root, String relativePath) throws IOException {
-        Path file = root.resolve(relativePath);
+        Path file = portraitsRoot.resolve(relativePath);
         Files.createDirectories(file.getParent());
         Files.createFile(file);
-        return new DirectoryItems(root.toFile(), new ImageFileFactory());
+        return new DirectoryItems(portraitsRoot.toFile(), new ImageFileFactory());
     }
 
     private static boolean hasPortraitImage(Person person, DirectoryItems portraits) {
-        return hasPortraitImage(person, portraits, null);
-    }
-
-    private static boolean hasPortraitImage(Person person, DirectoryItems portraits, DirectoryItems storyPortraits) {
-        try (MockedStatic<MMStaticDirectoryManager> directories = mockStatic(MMStaticDirectoryManager.class);
-              MockedStatic<MHQStaticDirectoryManager> mhqDirectories = mockStatic(MHQStaticDirectoryManager.class)) {
+        try (MockedStatic<MMStaticDirectoryManager> directories = mockStatic(MMStaticDirectoryManager.class)) {
             directories.when(MMStaticDirectoryManager::getPortraits).thenReturn(portraits);
-            mhqDirectories.when(MHQStaticDirectoryManager::getUserStoryPortraits).thenReturn(storyPortraits);
             return person.hasPortraitImage();
         }
     }

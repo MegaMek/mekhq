@@ -284,14 +284,6 @@ public class MekHQ implements GameListener {
     }
 
     /**
-     * restart back to the splash screen
-     */
-    public void restart() {
-        deactivateCampaign();
-        new StartupScreenPanel(this).getFrame().setVisible(true);
-    }
-
-    /**
      * Retrieves the autosave service instance associated with this instance of {@link MekHQ}.
      *
      * <p>This service is responsible for handling autosave operations, such as saving the current state
@@ -384,7 +376,7 @@ public class MekHQ implements GameListener {
      */
     public void activateCampaign(Campaign campaign) {
         deactivateCampaign();
-        campaignController = new CampaignController(this, campaign);
+        campaignController = new CampaignController(campaign);
         campaignController.setHost(campaign.getId());
         campaignGUI = new CampaignGUI(this);
         campaign.setGUI(campaignGUI);

@@ -229,7 +229,6 @@ import mekhq.campaign.randomEvents.randomEventsSystem.RandomEventLibraries;
 import mekhq.campaign.reputation.camOpsReputation.ForceReputationController;
 import mekhq.campaign.reputation.chaosReputation.ChaosReputation;
 import mekhq.campaign.roleplay.Roleplay;
-import mekhq.campaign.storyArc.StoryArc;
 import mekhq.campaign.unit.CargoStatistics;
 import mekhq.campaign.unit.CrewType;
 import mekhq.campaign.unit.HangarStatistics;
@@ -364,7 +363,6 @@ public class Campaign implements ITechManager {
     // TODO (campaign split): the transporter maps hold a Campaign back-reference. Remove that coupling so they
     //   can move onto the force (AbstractForce/PlayerForce) alongside the other owned state.
     CampaignTransporterMap shipTransporters = new CampaignTransporterMap(this, CampaignTransportType.SHIP_TRANSPORT);
-    private StoryArc storyArc;
     private BehaviorSettings autoResolveBehaviorSettings;
     private boolean processProcurement;
 
@@ -4145,31 +4143,6 @@ public class Campaign implements ITechManager {
         }
     }
 
-    public StoryArc getStoryArc() {
-        return storyArc;
-    }
-
-    public void useStoryArc(StoryArc arc, boolean initiate) {
-        arc.setCampaign(this);
-        arc.initializeDataDirectories();
-        this.storyArc = arc;
-        if (initiate) {
-            storyArc.begin();
-        }
-    }
-
-    public void unloadStoryArc() {
-        MekHQ.unregisterHandler(storyArc);
-        storyArc = null;
-    }
-
-    public List<String> getCurrentObjectives() {
-        if (null != getStoryArc()) {
-            return getStoryArc().getCurrentObjectives();
-        }
-        return new ArrayList<>();
-    }
-
     public RandomEventLibraries getRandomEventLibraries() {
         return randomEventLibraries;
     }
@@ -4375,11 +4348,6 @@ public class Campaign implements ITechManager {
 
         // parts is the biggest so it goes last
         getPlayerForce().getWarehouse().writeToXML(writer, indent, "parts"); // Parts
-
-        // current story arc
-        if (null != storyArc) {
-            storyArc.writeToXml(writer, indent);
-        }
 
         // The personnel market is written inside <humanResources>; writing it here as well doubled the load time
 

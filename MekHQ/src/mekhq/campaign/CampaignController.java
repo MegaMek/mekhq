@@ -35,9 +35,7 @@ package mekhq.campaign;
 import java.util.UUID;
 import javax.swing.SwingUtilities;
 
-import megamek.common.event.Subscribe;
 import mekhq.MekHQ;
-import mekhq.campaign.events.StoryFinishedEvent;
 import mekhq.campaign.universe.commandGeneration.SupportCarrierReconciler;
 import mekhq.campaign.universe.commandGeneration.SupportUnitGenerator;
 import mekhq.gui.campaignOptions.optionChangeDialogs.SupportTeamsCampaignOptionsChangedConfirmationDialog;
@@ -46,7 +44,6 @@ import mekhq.gui.campaignOptions.optionChangeDialogs.SupportTeamsCampaignOptions
  * Manages the timeline of a {@link Campaign}.
  */
 public class CampaignController {
-    private final MekHQ app;
     private final Campaign localCampaign;
     private boolean isHost;
     private UUID host;
@@ -57,8 +54,7 @@ public class CampaignController {
      *
      * @param campaign The {@link Campaign} being used locally.
      */
-    public CampaignController(MekHQ app, Campaign campaign) {
-        this.app = app;
+    public CampaignController(Campaign campaign) {
         localCampaign = campaign;
         campaignEventProcessor = new CampaignEventProcessor(campaign);
     }
@@ -68,7 +64,6 @@ public class CampaignController {
      */
     public void activate() {
         MekHQ.registerHandler(campaignEventProcessor);
-        MekHQ.registerHandler(this);
 
         // Person events raised while the save was parsed reached no subscriber, because handlers are only registered
         // here, after loading. One idempotent pass catches up anyone the events would have placed, and marks carriers
@@ -90,11 +85,7 @@ public class CampaignController {
      * Manually unregister campaign-related event bus listeners.
      */
     public void deactivate() {
-        if (localCampaign.getStoryArc() != null) {
-            MekHQ.unregisterHandler(localCampaign.getStoryArc());
-        }
         MekHQ.unregisterHandler(campaignEventProcessor);
-        MekHQ.unregisterHandler(this);
         CampaignNewDayManager newDayManager = localCampaign.getNewDayManager();
         if (newDayManager != null) {
             MekHQ.unregisterHandler(newDayManager);
@@ -144,12 +135,4 @@ public class CampaignController {
     public void advanceDay() {
         getLocalCampaign().newDay();
     }
-
-    @Subscribe
-    public void handle(StoryFinishedEvent event) {
-        // do on a different thread, because restart will trigger event bus registrations which can
-        // lead to ConcurrentModificationException if done on the event bus trigger thread
-        SwingUtilities.invokeLater(app::restart);
-    }
-
 }

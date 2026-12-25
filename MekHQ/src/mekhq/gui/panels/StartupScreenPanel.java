@@ -71,14 +71,11 @@ import mekhq.MekHQ;
 import mekhq.Utilities;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.NewPlayerQuickstart;
-import mekhq.campaign.storyArc.StoryArc;
-import mekhq.campaign.storyArc.StoryArcStub;
 import mekhq.gui.FileDialogs;
 import mekhq.gui.baseComponents.AbstractMHQPanel;
 import mekhq.gui.dialog.DataLoadingDialog;
 import mekhq.gui.dialog.MHQOptionsTreeDialog;
 import mekhq.gui.dialog.NewPlayerQuickstartDialog;
-import mekhq.gui.dialog.StoryArcSelectionDialog;
 
 public class StartupScreenPanel extends AbstractMHQPanel {
     private static final MMLogger LOGGER = MMLogger.create(StartupScreenPanel.class);
@@ -182,10 +179,7 @@ public class StartupScreenPanel extends AbstractMHQPanel {
               true);
         // Stays disabled until the background search for the last save finishes
         btnLoadLastCampaign.setEnabled(false);
-        btnLoadLastCampaign.addActionListener(evt -> {
-            btnLoadLastCampaign.setEnabled(false);
-            startCampaign(lastSaveFile);
-        });
+        btnLoadLastCampaign.addActionListener(evt -> startCampaign(lastSaveFile));
         findLastSaveFile(btnLoadLastCampaign);
 
         MegaMekButton btnNewPlayerQuickstart = new MegaMekButton(resources.getString("btnNewPlayerQuickstart.text"),
@@ -199,24 +193,6 @@ public class StartupScreenPanel extends AbstractMHQPanel {
             } else {
                 btnNewPlayerQuickstart.setEnabled(true);
             }
-        });
-
-        MegaMekButton btnLoadStoryArc = new MegaMekButton(resources.getString("btnLoadStoryArc.text"),
-              UIComponents.MainMenuButton.getComp(),
-              true);
-        btnLoadStoryArc.addActionListener(evt -> {
-            btnLoadStoryArc.setEnabled(false);
-
-            SwingUtilities.invokeLater(() -> {
-                try {
-                    StoryArcStub storyArcStub = selectStoryArc();
-                    if ((null != storyArcStub) && (null != storyArcStub.getInitCampaignFile())) {
-                        startCampaign(storyArcStub.getInitCampaignFile(), storyArcStub);
-                    }
-                } finally {
-                    btnLoadStoryArc.setEnabled(true);
-                }
-            });
         });
 
         MegaMekButton btnMHQOptions = new MegaMekButton(resources.getString("MHQOptions.text"),
@@ -256,8 +232,6 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         btnLoadLastCampaign.setPreferredSize(minButtonDim);
         btnNewPlayerQuickstart.setMinimumSize(minButtonDim);
         btnNewPlayerQuickstart.setPreferredSize(minButtonDim);
-        btnLoadStoryArc.setMinimumSize(minButtonDim);
-        btnLoadStoryArc.setPreferredSize(minButtonDim);
         btnMHQOptions.setMinimumSize(minButtonDim);
         btnMHQOptions.setPreferredSize(minButtonDim);
         btnQuit.setMinimumSize(minButtonDim);
@@ -275,7 +249,7 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         c.weightx = 0.0;
         c.weighty = 0.0;
         c.gridwidth = 1;
-        c.gridheight = 12;
+        c.gridheight = GridBagConstraints.REMAINDER;
         add(splash, c);
         // Right Column
         c.insets = new Insets(2, 2, 2, 10);
@@ -296,8 +270,6 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         add(btnLoadCampaign, c);
         c.gridy++;
         add(btnLoadLastCampaign, c);
-        c.gridy++;
-        add(btnLoadStoryArc, c);
         c.gridy++;
         add(btnMHQOptions, c);
         c.gridy++;
@@ -351,13 +323,8 @@ public class StartupScreenPanel extends AbstractMHQPanel {
 
     // region Button Actions
     private void startCampaign(final @Nullable File file) {
-        startCampaign(file, null);
-    }
-
-    private void startCampaign(final @Nullable File file, @Nullable StoryArcStub storyArcStub) {
         getFrame().setVisible(false); // hide StartupScreen
-        new DataLoadingDialog(getFrame(), app, file, false,
-              campaign -> onCampaignLoaded(campaign, storyArcStub)).setVisible(true);
+        new DataLoadingDialog(getFrame(), app, file, false, this::onCampaignLoaded).setVisible(true);
     }
 
     /**
@@ -367,7 +334,7 @@ public class StartupScreenPanel extends AbstractMHQPanel {
     private void startNewPlayerQuickstart() {
         getFrame().setVisible(false); // hide StartupScreen
         DataLoadingDialog.newPlayerQuickstart(getFrame(), app, campaign -> {
-            onCampaignLoaded(campaign, null);
+            onCampaignLoaded(campaign);
             if (campaign != null) {
                 NewPlayerQuickstart.welcome(campaign);
             }
@@ -377,18 +344,11 @@ public class StartupScreenPanel extends AbstractMHQPanel {
     /**
      * Opens a campaign once it has loaded, or returns to the startup screen if it did not.
      *
-     * @param campaign     the loaded campaign, or {@code null} if loading failed or was canceled
-     * @param storyArcStub the story arc to start once the campaign is open, or {@code null} for none
+     * @param campaign the loaded campaign, or {@code null} if loading failed or was canceled
      */
-    private void onCampaignLoaded(final @Nullable Campaign campaign, final @Nullable StoryArcStub storyArcStub) {
+    private void onCampaignLoaded(final @Nullable Campaign campaign) {
         if (campaign != null) {
             app.activateCampaign(campaign);
-            if (storyArcStub != null) {
-                StoryArc storyArc = storyArcStub.loadStoryArc(campaign);
-                if (storyArc != null) {
-                    campaign.useStoryArc(storyArc, true);
-                }
-            }
             getFrame().dispose();
         } else {
             getFrame().setVisible(true); // return back to StartupScreen
@@ -399,14 +359,6 @@ public class StartupScreenPanel extends AbstractMHQPanel {
         return FileDialogs.openCampaign(getFrame()).orElse(null);
     }
     // endregion Button Actions
-
-    private @Nullable StoryArcStub selectStoryArc() {
-        final StoryArcSelectionDialog storyArcSelectionDialog = new StoryArcSelectionDialog(getFrame(), true);
-        if (storyArcSelectionDialog.showDialog().isCancelled()) {
-            return null;
-        }
-        return (storyArcSelectionDialog.getSelectedStoryArc());
-    }
 
     @Override
     protected void paintComponent(Graphics g) {
