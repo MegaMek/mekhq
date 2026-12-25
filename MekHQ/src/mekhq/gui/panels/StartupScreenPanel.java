@@ -179,7 +179,10 @@ public class StartupScreenPanel extends AbstractMHQPanel {
               true);
         // Stays disabled until the background search for the last save finishes
         btnLoadLastCampaign.setEnabled(false);
-        btnLoadLastCampaign.addActionListener(evt -> startCampaign(lastSaveFile));
+        btnLoadLastCampaign.addActionListener(evt -> {
+            btnLoadLastCampaign.setEnabled(false);
+            startCampaign(lastSaveFile);
+        });
         findLastSaveFile(btnLoadLastCampaign);
 
         MegaMekButton btnNewPlayerQuickstart = new MegaMekButton(resources.getString("btnNewPlayerQuickstart.text"),

@@ -65,7 +65,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 import jakarta.annotation.Nullable;
 import megamek.Version;
@@ -1811,12 +1810,10 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
      *       absent" - which a plain value read cannot tell apart.
      */
     private static boolean hasChildElement(Node parent, String tagName) {
-        return hasChildElement(parent, tagName::equals);
-    }
-
-    private static boolean hasChildElement(Node parent, Predicate<String> matches) {
-        for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child.getNodeType() == Node.ELEMENT_NODE && matches.test(child.getNodeName())) {
+        NodeList children = parent.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() == Node.ELEMENT_NODE && child.getNodeName().equals(tagName)) {
                 return true;
             }
         }
@@ -2219,12 +2216,12 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
     /**
      * Designed to create a campaign object from an input stream containing an XML structure.
      *
-     * @return The created Campaign object, or {@code null} if the player canceled loading.
+     * @return The created Campaign object, or null if there was a problem.
      *
      * @throws CampaignXmlParseException Thrown when there was a problem parsing the CPNX file
      * @throws NullEntityException       Thrown when an entity is referenced but cannot be loaded or found
      */
-    public @Nullable Campaign parse() throws CampaignXmlParseException, NullEntityException {
+    public Campaign parse() throws CampaignXmlParseException, NullEntityException {
         LOGGER.info("Starting load of campaign file from XML...");
         // Initialize variables.
         Campaign campaign = CampaignFactory.createCampaign();
@@ -2265,13 +2262,6 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // Assuming there is no upgrade path, we set version and continue parsing the campaign.
         campaign.setVersion(version);
         campaign.setVersionChannel(parseVersionChannel(campaignEle));
-
-        // Ask before applying global settings or writing custom units. Exporting into an existing save also
-        // goes through this loader and can overwrite the file immediately. Never deserialize the retired scripts.
-        if (!version.isHigherThan(MHQConstants.VERSION) && hasChildElement(campaignEle, "storyArc"::equalsIgnoreCase)
-              && CampaignFactory.triggerProblemDialog(campaign, CampaignFactory.CampaignProblemType.STORY_ARC_REMOVED)) {
-            return null;
-        }
 
         // Indicates whether new units were written to disk while
         // loading the Campaign file. If so, we need to kick back off loading

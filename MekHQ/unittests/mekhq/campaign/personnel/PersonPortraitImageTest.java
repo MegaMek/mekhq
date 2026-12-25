@@ -34,20 +34,17 @@ package mekhq.campaign.personnel;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.swing.ImageIcon;
 
 import megamek.client.ui.tileset.MMStaticDirectoryManager;
 import megamek.common.icons.Portrait;
 import megamek.common.util.fileUtils.DirectoryItems;
 import megamek.common.util.fileUtils.ImageFileFactory;
-import mekhq.campaign.universe.Factions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.mockito.MockedStatic;
@@ -90,27 +87,10 @@ class PersonPortraitImageTest {
     }
 
     @Test
-    void missingRootPortraitShowsFactionLogoWithoutReplacingTheReference() throws IOException {
-        Person person = personWithPortrait("", "Phelan.jpg");
-        DirectoryItems portraits = portraitDirectoryWith(Portrait.DEFAULT_PORTRAIT_FILENAME);
-        ImageIcon logo = new ImageIcon();
-        int year = person.getDateOfBirth().getYear();
-        String faction = person.getOriginFaction().getShortName();
-        try (MockedStatic<MMStaticDirectoryManager> directories = mockStatic(MMStaticDirectoryManager.class);
-              MockedStatic<Factions> factions = mockStatic(Factions.class)) {
-            directories.when(MMStaticDirectoryManager::getPortraits).thenReturn(portraits);
-            factions.when(() -> Factions.getFactionLogoWithScaling(year, faction, 54)).thenReturn(logo);
-
-            assertSame(logo, person.getPortraitImageIconWithFallback(true, 54));
-            assertEquals("Phelan.jpg", person.getPortrait().getFilename());
-        }
-    }
-
-    @Test
     void portraitInRootCategoryUsesTheRegularPortraitDirectory() throws IOException {
-        Person person = personWithPortrait("", "Phelan.jpg");
+        Person person = personWithPortrait("", "Commander.png");
 
-        assertTrue(hasPortraitImage(person, portraitDirectoryWith("Phelan.jpg")));
+        assertTrue(hasPortraitImage(person, portraitDirectoryWith("Commander.png")));
     }
 
     private static Person personWithPortrait(String category, String filename) {

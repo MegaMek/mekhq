@@ -228,8 +228,14 @@ public class CampaignExportWizard extends JDialog {
                 JButton btnNewCampaign = new JButton(resourceMap.getString("btnNewCampaign.text"));
                 btnNewCampaign.addActionListener(e -> {
                     destinationCampaignFile = FileDialogs.saveCampaign(null, sourceCampaign);
-                    if (destinationCampaignFile.isPresent() && exportToCampaign(destinationCampaignFile.get())) {
-                        setVisible(false);
+                    if (destinationCampaignFile.isPresent()) {
+                        if (exportToCampaign(destinationCampaignFile.get())) {
+                            setVisible(false);
+                        } else {
+                            // Keep the wizard open so the user can correct the input (e.g. an
+                            // invalid C-bill amount) instead of having to restart the export flow.
+                            LOGGER.error("Failed to export campaign to new campaign file");
+                        }
                     }
                 });
                 getContentPane().add(btnNewCampaign, gbc);
@@ -238,8 +244,14 @@ public class CampaignExportWizard extends JDialog {
                 JButton btnExistingCampaign = new JButton(resourceMap.getString("btnExistingCampaign.text"));
                 btnExistingCampaign.addActionListener(e -> {
                     destinationCampaignFile = FileDialogs.openCampaign(null);
-                    if (destinationCampaignFile.isPresent() && exportToCampaign(destinationCampaignFile.get())) {
-                        setVisible(false);
+                    if (destinationCampaignFile.isPresent()) {
+                        if (exportToCampaign(destinationCampaignFile.get())) {
+                            setVisible(false);
+                        } else {
+                            // Keep the wizard open so the user can correct the input (e.g. an
+                            // invalid C-bill amount) instead of having to restart the export flow.
+                            LOGGER.error("Failed to export campaign to existing campaign file");
+                        }
                     }
                 });
                 getContentPane().add(btnExistingCampaign, gbc);
@@ -492,9 +504,6 @@ public class CampaignExportWizard extends JDialog {
         } else {
             try (FileInputStream fis = new FileInputStream(file)) {
                 destinationCampaign = CampaignFactory.newInstance(app).createCampaign(fis);
-                if (destinationCampaign == null) {
-                    return false;
-                }
                 // Restores all transient attributes from serialized objects
                 destinationCampaign.restore();
                 destinationCampaign.cleanUp();
