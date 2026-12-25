@@ -33,13 +33,19 @@
 package mekhq.campaign.market.unitMarket;
 
 import static mekhq.MHQConstants.BATTLE_OF_TUKAYYID;
+import static mekhq.campaign.enums.DailyReportType.ACQUISITIONS;
+import static mekhq.campaign.enums.DailyReportType.FINANCES;
 import static mekhq.campaign.enums.DailyReportType.GENERAL;
+import static mekhq.utilities.MHQInternationalization.getText;
 
 import java.io.PrintWriter;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 
 import jakarta.annotation.Nullable;
@@ -47,15 +53,21 @@ import megamek.Version;
 import megamek.client.ratgenerator.MissionRole;
 import megamek.common.compute.Compute;
 import megamek.common.loaders.MekSummary;
+import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.market.enums.UnitMarketMethod;
 import mekhq.campaign.market.enums.UnitMarketType;
+import mekhq.campaign.unit.Unit;
+import mekhq.campaign.unit.UnitAcquisitionType;
 import mekhq.campaign.universe.Faction;
 import mekhq.utilities.MHQXMLUtility;
+import mekhq.utilities.ReportingUtilities;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
@@ -90,6 +102,105 @@ public abstract class AbstractUnitMarket {
         this.offers = offers;
     }
     // endregion Getters/Setters
+
+    /** Processes selected offers in order, leaving unaffordable units on the market. */
+    public void purchaseOffers(Campaign campaign, List<UnitMarketOffer> selection) {
+        List<UnitMarketOffer> offers = new ArrayList<>(selection);
+        final boolean payForUnits = campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_UNITS);
+        final Map<UnitMarketOffer, Money> pricesPaid = new HashMap<>();
+        for (final Iterator<UnitMarketOffer> offersIterator = offers.iterator(); offersIterator.hasNext(); ) {
+            final UnitMarketOffer offer = offersIterator.next();
+
+            final Entity entity = offer.getEntity();
+            if (entity == null) {
+                LOGGER.error("Cannot purchase a null entity");
+                getOffers().remove(offer);
+                offersIterator.remove();
+                continue;
+            }
+
+            final Money price = offer.getPurchasePrice(campaign);
+            if (payForUnits && campaign.getPlayerForce().getFunds().isLessThan(price)) {
+                String report = String.format(getText("UnitMarketPane.CannotAfford.report"), entity.getShortName());
+                campaign.addReport(FINANCES,
+                      "<font color='" + ReportingUtilities.getNegativeColor() + "'>" + report + "</font>");
+                offersIterator.remove();
+                continue;
+            }
+
+            final int roll = Compute.d6();
+            if (offer.getMarketType().isBlackMarket() && (roll < 3)) {
+                if (payForUnits) {
+                    campaign.getPlayerForce().getFinances()
+                          .debit(TransactionType.UNIT_PURCHASE, campaign.getLocalDate(), price.dividedBy(roll),
+                                String.format(getText("UnitMarketPane.PurchasedUnitBlackMarketSwindled.finances"),
+                                      entity.getShortName()));
+                }
+                String report = payForUnits ? getText("UnitMarketPane.BlackMarketSwindled.report")
+                      : getText("UnitMarketPane.BlackMarketSwindledNoPayment.report");
+                campaign.addReport(ACQUISITIONS,
+                      "<font color='" + ReportingUtilities.getNegativeColor() + "'>" + report + "</font>");
+                getOffers().remove(offer);
+                offersIterator.remove();
+                continue;
+            }
+
+            if (payForUnits) {
+                campaign.getPlayerForce().getFinances()
+                      .debit(TransactionType.UNIT_PURCHASE, campaign.getLocalDate(), price,
+                            String.format(getText("UnitMarketPane.PurchasedUnit.finances"), entity.getShortName()));
+                pricesPaid.put(offer, price);
+            }
+        }
+
+        boolean isInstantDelivery = campaign.getCampaignOptions().get(CampaignOption.INSTANT_UNIT_MARKET_DELIVERY);
+        finalizeEntityAcquisition(campaign, offers, isInstantDelivery, pricesPaid);
+    }
+
+    /** GM acquisition bypasses the payment, swindle and transit rules. */
+    public void addOffersToCampaign(Campaign campaign, List<UnitMarketOffer> selection) {
+        finalizeEntityAcquisition(campaign, List.copyOf(selection), true, Map.of());
+    }
+
+    /**
+     * Finalizes the acquisition of entities from the market.
+     *
+     * @param campaign        the buying campaign
+     * @param offers          the list of UnitMarketOffers to be finalized
+     * @param instantDelivery indicates if the delivery should be instantaneous
+     * @param pricesPaid      what was paid for each offer, so cancelling a delivery refunds only real money; offers
+     *                        missing from it cost nothing
+     */
+    private void finalizeEntityAcquisition(Campaign campaign, List<UnitMarketOffer> offers,
+          boolean instantDelivery, Map<UnitMarketOffer, Money> pricesPaid) {
+        for (final UnitMarketOffer offer : offers) {
+            final Entity entity = offer.getEntity();
+            if (entity == null) {
+                // The unit failed to load. It cannot be acquired, so drop it instead of passing a null entity into
+                // addNewUnit.
+                LOGGER.error("Cannot acquire a null entity; removing the offer from the market.");
+                getOffers().remove(offer);
+                continue;
+            }
+
+            boolean isEmployerMarket = offer.getMarketType().isEmployer();
+            int transitDuration = instantDelivery || isEmployerMarket ? 0 : offer.getTransitDuration();
+
+            Unit unit = campaign.addNewUnit(entity,
+                  false,
+                  transitDuration,
+                  UnitMarketType.getQuality(campaign, offer.getMarketType()),
+                  UnitAcquisitionType.PURCHASED);
+            unit.setAmountPaid(pricesPaid.getOrDefault(offer, Money.zero()));
+
+            if (!instantDelivery) {
+                String report = String.format(getText("UnitMarketPane.UnitDeliveryLength.report"), transitDuration);
+                campaign.addReport(ACQUISITIONS,
+                      "<font color='" + ReportingUtilities.getPositiveColor() + "'>" + report + "</font>");
+            }
+            getOffers().remove(offer);
+        }
+    }
 
     // region Process New Day
 

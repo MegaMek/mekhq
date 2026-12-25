@@ -101,6 +101,8 @@ import mekhq.gui.dialog.RetirementDefectionDialog;
 import mekhq.gui.roleplay.ContractJournalPrompt;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
@@ -826,13 +828,13 @@ public class MissionCompletionManagerTest {
             }
         }
 
-        @Test
-        void contractExtensionAborts() {
+        @ParameterizedTest
+        @EnumSource(value = MissionStatus.class, names = { "SUCCESS", "PARTIAL", "FAILED" })
+        void contractExtensionAborts(MissionStatus status) {
             Fixture fixture = new Fixture();
             when(fixture.campaignOptions.isUseStratCon()).thenReturn(true);
 
-            try (MockedConstruction<CompleteMissionDialog> completeMissionDialog = confirmedDialog(
-                  MissionStatus.SUCCESS);
+            try (MockedConstruction<CompleteMissionDialog> completeMissionDialog = confirmedDialog(status);
                   MockedConstruction<PrisonerMissionEndEvent> prisonerMissionEndEvent = mockConstruction(
                         PrisonerMissionEndEvent.class);
                   MockedStatic<ContractEmergencyExtension> contractEmergencyExtension = mockStatic(
@@ -845,6 +847,33 @@ public class MissionCompletionManagerTest {
 
                 assertFalse(completed);
                 verify(fixture.campaign, never()).completeMission(any(), any());
+            }
+        }
+
+        @Test
+        void selectedBreachSkipsExtensionAndProcessesBreach() {
+            Fixture fixture = new Fixture();
+            when(fixture.campaignOptions.isUseStratCon()).thenReturn(true);
+            when(fixture.campaignOptions.get(CampaignOption.USE_CHAOS_REPUTATION)).thenReturn(true);
+            when(fixture.campaignOptions.get(CampaignOption.MISSION_XP_FAIL)).thenReturn(0);
+
+            try (MockedStatic<MekHQ> mekHQ = mockStatic(MekHQ.class);
+                  MockedStatic<ContractJournalPrompt> contractJournalPrompt = mockStatic(ContractJournalPrompt.class);
+                  MockedStatic<ContractCharacteristics> contractCharacteristics = mockStatic(
+                        ContractCharacteristics.class);
+                  MockedStatic<ChaosReputation> chaosReputation = mockStatic(ChaosReputation.class);
+                  MockedStatic<ContractEmergencyExtension> contractEmergencyExtension = mockStatic(
+                        ContractEmergencyExtension.class);
+                  MockedConstruction<CompleteMissionDialog> completeMissionDialog = confirmedDialog(
+                        MissionStatus.BREACH);
+                  MockedConstruction<PrisonerMissionEndEvent> prisonerMissionEndEvent = mockConstruction(
+                        PrisonerMissionEndEvent.class)) {
+                assertTrue(fixture.manager.completeMission());
+
+                contractEmergencyExtension.verifyNoInteractions();
+                verify(fixture.campaign).completeMission(fixture.mission, MissionStatus.BREACH);
+                chaosReputation.verify(() -> ChaosReputation.processContractCompletion(eq(fixture.campaign),
+                      eq(MissionStatus.BREACH), any(), anyDouble()));
             }
         }
 

@@ -32,16 +32,13 @@
  */
 package mekhq.gui.panes;
 
-import static mekhq.campaign.enums.DailyReportType.ACQUISITIONS;
-import static mekhq.campaign.enums.DailyReportType.FINANCES;
+import static megamek.client.ui.util.UIUtil.scaleForGUI;
+import static mekhq.utilities.MHQInternationalization.getText;
 
 import java.awt.Component;
 import java.awt.Dimension;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import javax.swing.*;
 import javax.swing.GroupLayout.Alignment;
@@ -57,30 +54,21 @@ import megamek.client.ui.preferences.JTabbedPanePreference;
 import megamek.client.ui.preferences.JTablePreference;
 import megamek.client.ui.preferences.JToggleButtonPreference;
 import megamek.client.ui.preferences.PreferencesNode;
-import megamek.common.compute.Compute;
 import megamek.common.icons.Camouflage;
 import megamek.common.ui.FastJScrollPane;
 import megamek.common.units.Entity;
 import megamek.common.units.UnitType;
 import megamek.common.util.sorter.NaturalOrderComparator;
-import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
-import mekhq.campaign.finances.Money;
-import mekhq.campaign.finances.enums.TransactionType;
-import mekhq.campaign.market.enums.UnitMarketType;
 import mekhq.campaign.market.unitMarket.UnitMarketOffer;
 import mekhq.campaign.unit.Unit;
-import mekhq.campaign.unit.UnitAcquisitionType;
 import mekhq.gui.baseComponents.AbstractMHQSplitPane;
 import mekhq.gui.model.UnitMarketTableModel;
 import mekhq.gui.sorter.FormattedNumberSorter;
 import mekhq.gui.sorter.WeightClassSorter;
-import mekhq.utilities.ReportingUtilities;
 
 public class UnitMarketPane extends AbstractMHQSplitPane {
-    private static final MMLogger LOGGER = MMLogger.create(UnitMarketPane.class);
-
     // region Variable Declarations
     private final Campaign campaign;
 
@@ -247,7 +235,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
 
         final JScrollPane marketTableScrollPane = createMarketTablePane();
 
-        final JLabel lblMarketDescriptions = new JLabel(resources.getString("lblMarketDescriptions.text"));
+        final JLabel lblMarketDescriptions = new JLabel(getText("lblMarketDescriptions.text"));
 
         // Layout the UI
         JPanel panel = new JPanel();
@@ -276,57 +264,57 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
 
     private JPanel createFiltersPanel() {
         // Create Panel Components
-        setChkShowMeks(new JCheckBox(resources.getString("chkShowMeks.text")));
-        getChkShowMeks().setToolTipText(resources.getString("chkShowMeks.toolTipText"));
+        setChkShowMeks(new JCheckBox(getText("chkShowMeks.text")));
+        getChkShowMeks().setToolTipText(getText("chkShowMeks.toolTipText"));
         getChkShowMeks().setName("chkShowMeks");
         getChkShowMeks().setSelected(true);
         getChkShowMeks().addActionListener(evt -> filterOffers());
 
-        setChkShowVehicles(new JCheckBox(resources.getString("chkShowVehicles.text")));
-        getChkShowVehicles().setToolTipText(resources.getString("chkShowVehicles.toolTipText"));
+        setChkShowVehicles(new JCheckBox(getText("chkShowVehicles.text")));
+        getChkShowVehicles().setToolTipText(getText("chkShowVehicles.toolTipText"));
         getChkShowVehicles().setName("chkShowVehicles");
         getChkShowVehicles().setSelected(true);
         getChkShowVehicles().addActionListener(evt -> filterOffers());
 
-        setChkShowAerospace(new JCheckBox(resources.getString("chkShowAerospace.text")));
-        getChkShowAerospace().setToolTipText(resources.getString("chkShowAerospace.toolTipText"));
+        setChkShowAerospace(new JCheckBox(getText("chkShowAerospace.text")));
+        getChkShowAerospace().setToolTipText(getText("chkShowAerospace.toolTipText"));
         getChkShowAerospace().setName("chkShowAerospace");
         getChkShowAerospace().addActionListener(evt -> filterOffers());
 
-        setChkShowConvAero(new JCheckBox(resources.getString("chkShowConvAero.text")));
-        getChkShowConvAero().setToolTipText(resources.getString("chkShowConvAero.toolTipText"));
+        setChkShowConvAero(new JCheckBox(getText("chkShowConvAero.text")));
+        getChkShowConvAero().setToolTipText(getText("chkShowConvAero.toolTipText"));
         getChkShowConvAero().setName("chkShowConvAero");
         getChkShowConvAero().addActionListener(evt -> filterOffers());
 
-        setChkShowInfantry(new JCheckBox(resources.getString("chkShowInfantry.text")));
-        getChkShowInfantry().setToolTipText(resources.getString("chkShowInfantry.toolTipText"));
+        setChkShowInfantry(new JCheckBox(getText("chkShowInfantry.text")));
+        getChkShowInfantry().setToolTipText(getText("chkShowInfantry.toolTipText"));
         getChkShowInfantry().setName("chkShowInfantry");
         getChkShowInfantry().addActionListener(evt -> filterOffers());
 
-        setChkShowLargeVessels(new JCheckBox(resources.getString("chkShowLargeVessels.text")));
-        getChkShowLargeVessels().setToolTipText(resources.getString("chkShowLargeVessels.toolTipText"));
+        setChkShowLargeVessels(new JCheckBox(getText("chkShowLargeVessels.text")));
+        getChkShowLargeVessels().setToolTipText(getText("chkShowLargeVessels.toolTipText"));
         getChkShowLargeVessels().setName("chkShowLargeVessels");
         getChkShowLargeVessels().addActionListener(evt -> filterOffers());
 
-        setChkFilterByPercentageOfCost(new JCheckBox(resources.getString("chkFilterByPercentageOfCost.text")));
-        getChkFilterByPercentageOfCost().setToolTipText(resources.getString("chkFilterByPercentageOfCost.toolTipText"));
+        setChkFilterByPercentageOfCost(new JCheckBox(getText("chkFilterByPercentageOfCost.text")));
+        getChkFilterByPercentageOfCost().setToolTipText(getText("chkFilterByPercentageOfCost.toolTipText"));
         getChkFilterByPercentageOfCost().setName("chkFilterByPercentageOfCost");
         getChkFilterByPercentageOfCost().getAccessibleContext()
-              .setAccessibleDescription(resources.getString("chkFilterByPercentageOfCost.toolTipText"));
+              .setAccessibleDescription(getText("chkFilterByPercentageOfCost.toolTipText"));
         getChkFilterByPercentageOfCost().addActionListener(evt -> filterOffers());
 
         setSpnCostPercentageThreshold(new JSpinner(new SpinnerNumberModel(100, 10, 1000, 10)));
-        getSpnCostPercentageThreshold().setToolTipText(resources.getString("spnFilterByPercentageOfCost.toolTipText"));
+        getSpnCostPercentageThreshold().setToolTipText(getText("spnFilterByPercentageOfCost.toolTipText"));
         getSpnCostPercentageThreshold().setName("spnCostPercentageThreshold");
         getSpnCostPercentageThreshold().getAccessibleContext()
-              .setAccessibleDescription(resources.getString("spnFilterByPercentageOfCost.toolTipText"));
+              .setAccessibleDescription(getText("spnFilterByPercentageOfCost.toolTipText"));
         getSpnCostPercentageThreshold().addChangeListener(evt -> filterOffers());
 
-        JLabel lblCostPercentageThreshold = new JLabel(resources.getString("lblCostPercentageThreshold.text"));
-        lblCostPercentageThreshold.setToolTipText(resources.getString("spnFilterByPercentageOfCost.toolTipText"));
+        JLabel lblCostPercentageThreshold = new JLabel(getText("lblCostPercentageThreshold.text"));
+        lblCostPercentageThreshold.setToolTipText(getText("spnFilterByPercentageOfCost.toolTipText"));
         lblCostPercentageThreshold.setName("lblCostPercentageThreshold");
         lblCostPercentageThreshold.getAccessibleContext()
-              .setAccessibleDescription(resources.getString("spnFilterByPercentageOfCost.toolTipText"));
+              .setAccessibleDescription(getText("spnFilterByPercentageOfCost.toolTipText"));
         lblCostPercentageThreshold.setLabelFor(getSpnCostPercentageThreshold());
 
         // Layout the UI
@@ -370,8 +358,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
 
     private JScrollPane createMarketTablePane() {
         // Create Model
-        setMarketModel(new UnitMarketTableModel(getCampaign().getUnitMarket().getOffers(),
-              getCampaign().getPlayerForce().getFaction(), getCampaign().getGameYear()));
+        setMarketModel(new UnitMarketTableModel(campaign));
 
         // Create Sorter
         setMarketSorter(new TableRowSorter<>(getMarketModel()));
@@ -407,8 +394,8 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
               ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
               ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         marketTableScrollPane.setName("marketTableScrollPane");
-        marketTableScrollPane.setMinimumSize(new Dimension(500, 400));
-        marketTableScrollPane.setPreferredSize(new Dimension(700, 400));
+        marketTableScrollPane.setMinimumSize(new Dimension(scaleForGUI(500), scaleForGUI(400)));
+        marketTableScrollPane.setPreferredSize(new Dimension(scaleForGUI(700), scaleForGUI(400)));
 
         return marketTableScrollPane;
     }
@@ -477,120 +464,13 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
 
     // region Button Actions
     public void purchaseSelectedOffers() {
-        final List<UnitMarketOffer> offers = getSelectedOffers();
-        if (offers.isEmpty()) {
-            return;
-        }
-
-        final Map<UnitMarketOffer, Money> pricesPaid = new HashMap<>();
-        for (final Iterator<UnitMarketOffer> offersIterator = offers.iterator(); offersIterator.hasNext(); ) {
-            final UnitMarketOffer offer = offersIterator.next();
-
-            final Entity entity = offer.getEntity();
-            if (entity == null) {
-                LOGGER.error("Cannot purchase a null entity");
-                getCampaign().getUnitMarket().getOffers().remove(offer);
-                offersIterator.remove();
-                continue;
-            }
-
-            final Money price = offer.getPrice(getCampaign().getPlayerForce().getFaction(),
-                  getCampaign().getGameYear());
-            if (getCampaign().getPlayerForce().getFunds().isLessThan(price)) {
-                getCampaign().addReport(FINANCES, String.format("<font color='" +
-                                                                      ReportingUtilities.getNegativeColor() +
-                                                                      "'>" +
-                                                                      resources.getString(
-                                                                            "UnitMarketPane.CannotAfford.report") +
-                                                                      "</font>", entity.getShortName()));
-                offersIterator.remove();
-                continue;
-            }
-
-            final int roll = Compute.d6();
-            if (offer.getMarketType().isBlackMarket() && (roll < 3)) {
-                getCampaign().getPlayerForce().getFinances()
-                      .debit(TransactionType.UNIT_PURCHASE,
-                            getCampaign().getLocalDate(),
-                            price.dividedBy(roll),
-                            String.format(resources.getString("UnitMarketPane.PurchasedUnitBlackMarketSwindled.finances"),
-                                  entity.getShortName()));
-                getCampaign().addReport(ACQUISITIONS, "<font color='" +
-                                                            ReportingUtilities.getNegativeColor() +
-                                                            "'>" +
-                                                            resources.getString(
-                                                                  "UnitMarketPane.BlackMarketSwindled.report") +
-                                                            "</font>");
-                getCampaign().getUnitMarket().getOffers().remove(offer);
-                offersIterator.remove();
-                continue;
-            }
-
-            getCampaign().getPlayerForce().getFinances()
-                  .debit(TransactionType.UNIT_PURCHASE,
-                        getCampaign().getLocalDate(),
-                        price,
-                        String.format(resources.getString("UnitMarketPane.PurchasedUnit.finances"),
-                              entity.getShortName()));
-            pricesPaid.put(offer, price);
-        }
-
-        boolean isInstantDelivery = getCampaign().getCampaignOptions().get(CampaignOption.INSTANT_UNIT_MARKET_DELIVERY);
-        finalizeEntityAcquisition(offers, isInstantDelivery, pricesPaid);
+        campaign.getUnitMarket().purchaseOffers(campaign, getSelectedOffers());
+        getMarketModel().setData(campaign.getUnitMarket().getOffers());
     }
 
     public void addSelectedOffers() {
-        final List<UnitMarketOffer> offers = getSelectedOffers();
-        if (offers.isEmpty()) {
-            return;
-        }
-
-        finalizeEntityAcquisition(offers, true, Map.of());
-    }
-
-    /**
-     * Finalizes the acquisition of entities from the market.
-     *
-     * @param offers          the list of UnitMarketOffers to be finalized
-     * @param instantDelivery indicates if the delivery should be instantaneous
-     * @param pricesPaid      what was paid for each offer, so cancelling a delivery refunds only real money; offers
-     *                        missing from it cost nothing
-     */
-    private void finalizeEntityAcquisition(final List<UnitMarketOffer> offers, final boolean instantDelivery,
-          final Map<UnitMarketOffer, Money> pricesPaid) {
-        for (final UnitMarketOffer offer : offers) {
-            final Entity entity = offer.getEntity();
-            if (entity == null) {
-                // The unit failed to load. It cannot be acquired, so drop it instead of passing a null entity into
-                // addNewUnit.
-                LOGGER.error("Cannot acquire a null entity; removing the offer from the market.");
-                getCampaign().getUnitMarket().getOffers().remove(offer);
-                continue;
-            }
-
-            boolean isEmployerMarket = offer.getMarketType().isEmployer();
-            int transitDuration = instantDelivery || isEmployerMarket ? 0 : offer.getTransitDuration();
-
-            Unit unit = getCampaign().addNewUnit(entity,
-                  false,
-                  transitDuration,
-                  UnitMarketType.getQuality(campaign, offer.getMarketType()),
-                  UnitAcquisitionType.PURCHASED);
-            unit.setAmountPaid(pricesPaid.getOrDefault(offer, Money.zero()));
-
-            if (!instantDelivery) {
-                getCampaign().addReport(ACQUISITIONS, "<font color='" +
-                                                            ReportingUtilities.getPositiveColor() +
-                                                            "'>" +
-                                                            String.format(resources.getString(
-                                                                        "UnitMarketPane.UnitDeliveryLength.report") +
-                                                                                "</font>",
-                                                                  transitDuration));
-            }
-            getCampaign().getUnitMarket().getOffers().remove(offer);
-        }
-        getMarketModel().setData(getCampaign().getUnitMarket().getOffers(),
-              getCampaign().getPlayerForce().getFaction(), getCampaign().getGameYear());
+        campaign.getUnitMarket().addOffersToCampaign(campaign, getSelectedOffers());
+        getMarketModel().setData(campaign.getUnitMarket().getOffers());
     }
 
     public void removeSelectedOffers() {
@@ -599,8 +479,7 @@ public class UnitMarketPane extends AbstractMHQSplitPane {
             return;
         }
         getCampaign().getUnitMarket().getOffers().removeAll(offers);
-        getMarketModel().setData(getCampaign().getUnitMarket().getOffers(),
-              getCampaign().getPlayerForce().getFaction(), getCampaign().getGameYear());
+        getMarketModel().setData(campaign.getUnitMarket().getOffers());
     }
     // endregion Button Actions
 

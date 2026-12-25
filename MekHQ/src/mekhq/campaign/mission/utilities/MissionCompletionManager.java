@@ -250,7 +250,7 @@ public class MissionCompletionManager {
     }
 
     /**
-     * Offers a StratCon emergency contract extension, if enabled.
+     * Checks for a StratCon emergency extension unless the player chose to breach the contract.
      *
      * @return {@code true} to continue, {@code false} if the contract was extended (aborting completion)
      *
@@ -259,7 +259,7 @@ public class MissionCompletionManager {
      */
     private boolean resolveContractExtension() {
         // TODO make contract extension a campaign option
-        if (campaignOptions.isUseStratCon()) {
+        if (campaignOptions.isUseStratCon() && !missionStatus.isBreach()) {
             return !ContractEmergencyExtension.contractExtended(campaign, mission);
         }
 
