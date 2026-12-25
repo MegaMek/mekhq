@@ -50,7 +50,6 @@ import java.awt.event.WindowEvent;
 import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
@@ -70,7 +69,6 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.personnel.Person;
-import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.reputation.chaosReputation.ChaosReputation;
 import mekhq.campaign.utilities.glossary.GlossaryEntry;
@@ -525,7 +523,7 @@ public class ChaosReputationReportDialog extends JDialog {
      * @param otherModifiers    the commander's other SPA modifiers
      * @param cap               the reputation cap, or {@code 0} for none
      * @param total             the final, capped reputation
-     * @param personnelCount    the weighted number of personnel counted
+     * @param personnelCount    weighted contributors to reputation, or to experience in campaign-level mode
      * @param reputationRows    how many personnel share each adjusted reputation, highest first
      * @param experienceRows    how many combat roles sit at each experience level, highest first
      * @param totalExperience   the weighted sum of the counted roles' experience levels
@@ -553,6 +551,7 @@ public class ChaosReputationReportDialog extends JDialog {
             PlayerForce playerForce = campaign.getPlayerForce();
             LocalDate currentDate = campaign.getLocalDate();
             boolean isClanForce = playerForce.isClanForce();
+            boolean isCampaignLevel = campaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION);
             boolean isUseAgeEffects = campaignOptions.get(CampaignOption.USE_AGE_EFFECTS);
             boolean applyPersonality = campaignOptions.get(CampaignOption.CHAOS_PERSONALITY_AFFECTS_REPUTATION)
                                              && campaignOptions.get(CampaignOption.USE_RANDOM_PERSONALITIES);
@@ -565,26 +564,33 @@ public class ChaosReputationReportDialog extends JDialog {
             int totalReputation = 0;
             int roleCount = 0;
             int totalExperience = 0;
-            for (Person person : activePersonnel(playerForce.allPersonnel())) {
-                int weight = ChaosReputation.getPersonnelReputationWeight(person);
+            for (Person person : playerForce.allPersonnel()) {
+                int weight = ChaosReputation.getActivePersonnelWeight(person);
                 if (weight == 0) {
                     continue;
                 }
 
-                personnelCount += weight;
-                int adjustedReputation = person.getAdjustedReputation(isUseAgeEffects, isClanForce, currentDate,
-                      applyPersonality);
-                totalReputation += adjustedReputation * weight;
-                reputationCounts.merge(adjustedReputation, weight, Integer::sum);
+                if (!isCampaignLevel && ChaosReputation.contributesToPersonnelReputation(person, currentDate)) {
+                    personnelCount += weight;
+                    int adjustedReputation = person.getAdjustedReputation(isUseAgeEffects, isClanForce, currentDate,
+                          applyPersonality);
+                    totalReputation += adjustedReputation * weight;
+                    reputationCounts.merge(adjustedReputation, weight, Integer::sum);
+                }
 
+                boolean contributesExperience = false;
                 for (boolean primary : new boolean[] { true, false }) {
                     int level = ChaosReputation.getExperienceLevel(campaignOptions, isClanForce, currentDate, person,
                           primary);
                     if (level != EXP_NONE) {
+                        contributesExperience = true;
                         roleCount += weight;
                         totalExperience += level * weight;
                         experienceCounts.merge(level, weight, Integer::sum);
                     }
+                }
+                if (isCampaignLevel && contributesExperience) {
+                    personnelCount += weight;
                 }
             }
 
@@ -593,9 +599,12 @@ public class ChaosReputationReportDialog extends JDialog {
 
             // In campaign-level mode the reputation is a single stored value, not derived from personnel; it takes
             // the place of the personnel average.
-            boolean isCampaignLevel = campaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION);
-            int averageReputation = personnelCount == 0 ? 0 : (int) round(totalReputation / (double) personnelCount);
-            int base = isCampaignLevel ? playerForce.getChaosCampaignReputation() : averageReputation;
+            int base;
+            if (isCampaignLevel) {
+                base = playerForce.getChaosCampaignReputation();
+            } else {
+                base = personnelCount == 0 ? 0 : (int) round(totalReputation / (double) personnelCount);
+            }
 
             Person commander = playerForce.getHumanResources().getCommander(campaignOptions, isClanForce,
                   currentDate);
@@ -620,17 +629,6 @@ public class ChaosReputationReportDialog extends JDialog {
             return new Breakdown(isCampaignLevel, base, debtModifier, manualModifier, otherModifiers, cap, total,
                   personnelCount, List.copyOf(reputationRows), List.copyOf(experienceRows), totalExperience,
                   roleCount, SkillType.skillLevelFromExperienceLevel(meanExperienceLevel));
-        }
-
-        private static List<Person> activePersonnel(Collection<Person> personnel) {
-            List<Person> active = new ArrayList<>();
-            for (Person person : personnel) {
-                PersonnelStatus status = person.getStatus();
-                if (!status.isDepartedUnit() && status.isActive() && person.isEmployed()) {
-                    active.add(person);
-                }
-            }
-            return active;
         }
     }
 
