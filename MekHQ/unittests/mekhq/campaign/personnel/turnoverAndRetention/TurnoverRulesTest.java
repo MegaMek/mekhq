@@ -35,14 +35,26 @@ package mekhq.campaign.personnel.turnoverAndRetention;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static testUtilities.MHQTestUtilities.getTestCampaign;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
+import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.ShellContract;
+import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
@@ -52,11 +64,54 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /**
- * Tests for the turnover rules in {@link RetirementDefectionTracker}: the family and shares modifiers, how a
+ * Tests for the turnover rules in {@link RetirementDefectionTracker}: target number modifiers, how a
  * departing character leaves, and when a departure can end in divorce.
  */
 class TurnoverRulesTest {
     private static final LocalDate TODAY = LocalDate.of(3050, 1, 1);
+
+    @ParameterizedTest
+    @CsvSource({
+          // HR strain, unit rating, target (base 5, failure +1, no administrators +10, high rating -1)
+          "true, true, 15",
+          "false, true, 5",
+          "true, false, 16",
+          "false, false, 6"
+    })
+    void calculatesEnabledForceModifiersOncePerTurnoverCheck(boolean useStrain, boolean useRating, int expected) {
+        Campaign campaign = spy(getTestCampaign());
+        doReturn(4).when(campaign).getAtBUnitRatingMod();
+        CampaignOptions options = campaign.getCampaignOptions();
+        options.set(CampaignOption.TURNOVER_FIXED_TARGET_NUMBER, 5);
+        options.set(CampaignOption.USE_HR_STRAIN, useStrain);
+        options.set(CampaignOption.USE_UNIT_RATING_MODIFIERS, useRating);
+        options.set(CampaignOption.USE_MANAGEMENT_SKILL, false);
+        options.set(CampaignOption.USE_SKILL_MODIFIERS, false);
+        options.set(CampaignOption.USE_FACTION_MODIFIERS, false);
+        options.set(CampaignOption.USE_AGE_MODIFIERS, false);
+        options.set(CampaignOption.USE_LOYALTY_MODIFIERS, false);
+
+        ForceHumanResources humanResources = spy(campaign.getPlayerForce().getHumanResources());
+        campaign.getPlayerForce().setHumanResources(humanResources);
+        Person soldier = new Person(campaign);
+        Person founder = new Person(campaign);
+        founder.setFounder(true);
+        for (Person person : List.of(soldier, founder)) {
+            person.setPrimaryRoleDirect(PersonnelRole.SOLDIER);
+            person.setDateOfBirth(campaign.getLocalDate().minusYears(30));
+            humanResources.importPerson(person);
+        }
+
+        ShellContract mission = new ShellContract();
+        mission.setContractId(UUID.randomUUID());
+        mission.setStatus(MissionStatus.FAILED);
+        var targets = new RetirementDefectionTracker().getTargetNumbers(mission, campaign);
+
+        assertEquals(expected, targets.get(soldier.getId()).getValue());
+        assertEquals(expected - 2, targets.get(founder.getId()).getValue());
+        verify(campaign, times(useRating ? 1 : 0)).getAtBUnitRatingMod();
+        verify(humanResources, times(useStrain ? 1 : 0)).getTempCrewRoleKeys();
+    }
 
     // region Family Modifier
 
