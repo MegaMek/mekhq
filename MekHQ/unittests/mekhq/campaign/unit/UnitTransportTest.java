@@ -72,6 +72,7 @@ import megamek.common.units.Mek;
 import megamek.common.units.VTOL;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.enums.CampaignTransportType;
+import mekhq.campaign.force.FormationType;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.utilities.CampaignTransportUtilities;
 import mekhq.gui.menus.AssignForceToTacticalTransportMenu;
@@ -137,13 +138,13 @@ public class UnitTransportTest {
         });
         assertEquals(ferret, platoon.getTacticalTransportAssignment().getTransport());
         assertEquals(remaining, ferret.getCurrentTransportCapacity(TACTICAL_TRANSPORT, CARGO_BAY));
-        assertEquals(remaining, ferret.getCargoCapacity());
+        assertEquals(remaining, ferret.getCargoCapacity(0, FormationType.CONVOY));
         assertTrue(campaign.getTransportsByType(TACTICAL_TRANSPORT, CARGO_BAY, 1.5).isEmpty());
 
         TransportAssignmentMenus.unassignFromTransport(campaign, TACTICAL_TRANSPORT, selection);
         assertFalse(platoon.hasTacticalTransportAssignment());
         assertEquals(2.5, ferret.getCurrentTransportCapacity(TACTICAL_TRANSPORT, CARGO_BAY));
-        assertEquals(2.5, ferret.getCargoCapacity());
+        assertEquals(2.5, ferret.getCargoCapacity(0, FormationType.CONVOY));
         assertEquals(Set.of(ferret), campaign.getTransportsByType(TACTICAL_TRANSPORT, CARGO_BAY, 2.5));
     }
 
