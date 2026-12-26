@@ -32,8 +32,13 @@
  */
 package mekhq.campaign.unit;
 
+import static mekhq.campaign.enums.CampaignTransportType.SHIP_TRANSPORT;
+import static mekhq.campaign.enums.CampaignTransportType.TACTICAL_TRANSPORT;
+import static mekhq.campaign.unit.enums.TransporterType.CARGO_BAY;
+import static mekhq.campaign.unit.enums.TransporterType.INFANTRY_BAY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.eq;
@@ -42,25 +47,39 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static testUtilities.MHQTestUtilities.getTestCampaign;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
+import java.util.Set;
 import java.util.UUID;
 import java.util.Vector;
+import javax.swing.JMenu;
+import javax.swing.SwingUtilities;
 
 import megamek.common.bays.ASFBay;
 import megamek.common.bays.Bay;
+import megamek.common.bays.CargoBay;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.Transporter;
 import megamek.common.game.Game;
 import megamek.common.units.Aero;
 import megamek.common.units.AeroSpaceFighter;
+import megamek.common.units.ConvInfantry;
 import megamek.common.units.Dropship;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Mek;
+import megamek.common.units.VTOL;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.enums.CampaignTransportType;
+import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.utilities.CampaignTransportUtilities;
+import mekhq.gui.menus.AssignForceToTacticalTransportMenu;
+import mekhq.gui.menus.TransportAssignmentMenus;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 public class UnitTransportTest {
@@ -68,8 +87,91 @@ public class UnitTransportTest {
     @BeforeAll
     static void before() {
         EquipmentType.initializeTypes();
+    }
 
+    private static Unit importUnit(Campaign campaign, Entity entity) {
+        entity.setOwner(campaign.getPlayer());
+        Unit unit = new Unit(entity, campaign);
+        unit.setId(UUID.randomUUID());
+        unit.setFormationId(0);
+        campaign.importUnit(unit);
+        return unit;
+    }
 
+    private static Unit cargoFerret(Campaign campaign) {
+        VTOL ferret = new VTOL();
+        ferret.setChassis("Ferret Light Scout VTOL");
+        ferret.setModel("(Cargo)");
+        ferret.setWeight(5);
+        ferret.addTransporter(new CargoBay(2.5, 1, 1));
+        Unit transport = importUnit(campaign, ferret);
+        transport.setTempCrew(PersonnelRole.VTOL_PILOT, transport.getFullCrewSize());
+        return transport;
+    }
+
+    private static ConvInfantry footPlatoon(int squads) {
+        ConvInfantry infantry = new ConvInfantry();
+        infantry.setSquadSize(7);
+        infantry.setSquadCount(squads);
+        infantry.autoSetInternal();
+        return infantry;
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "2, 14, 1.0", "4, 28, 0.0", "4, 7, 0.0" })
+    void tacticalCargoReservesFullStrengthWeightUntilReleased(int squads, int survivors, double remaining)
+          throws Exception {
+        Campaign campaign = getTestCampaign();
+        Unit ferret = cargoFerret(campaign);
+        ConvInfantry infantry = footPlatoon(squads);
+        infantry.setInternal(survivors, ConvInfantry.LOC_INFANTRY);
+        Unit platoon = importUnit(campaign, infantry);
+        Set<Unit> selection = Set.of(platoon);
+
+        assertTrue(ferret.getEntity().canLoad(infantry, false));
+        SwingUtilities.invokeAndWait(() -> {
+            var menu = new AssignForceToTacticalTransportMenu(campaign, selection);
+            assertEquals(1, menu.getItemCount());
+            JMenu cargo = assertInstanceOf(JMenu.class, menu.getItem(0));
+            cargo.getItem(0).doClick(0);
+        });
+        assertEquals(ferret, platoon.getTacticalTransportAssignment().getTransport());
+        assertEquals(remaining, ferret.getCurrentTransportCapacity(TACTICAL_TRANSPORT, CARGO_BAY));
+        assertEquals(remaining, ferret.getCargoCapacity());
+        assertTrue(campaign.getTransportsByType(TACTICAL_TRANSPORT, CARGO_BAY, 1.5).isEmpty());
+
+        TransportAssignmentMenus.unassignFromTransport(campaign, TACTICAL_TRANSPORT, selection);
+        assertFalse(platoon.hasTacticalTransportAssignment());
+        assertEquals(2.5, ferret.getCurrentTransportCapacity(TACTICAL_TRANSPORT, CARGO_BAY));
+        assertEquals(2.5, ferret.getCargoCapacity());
+        assertEquals(Set.of(ferret), campaign.getTransportsByType(TACTICAL_TRANSPORT, CARGO_BAY, 2.5));
+    }
+
+    @Test
+    void tacticalCargoRejectsOverweightUnitsAndCombinedLoadsEvenAfterCasualties() throws Exception {
+        Campaign campaign = getTestCampaign();
+        cargoFerret(campaign);
+        ConvInfantry motorized = footPlatoon(2);
+        motorized.setMovementMode(EntityMovementMode.INF_MOTORIZED);
+        motorized.setInternal(7, ConvInfantry.LOC_INFANTRY);
+        Unit tooHeavy = importUnit(campaign, motorized);
+
+        ConvInfantry infantry = footPlatoon(2);
+        infantry.setInternal(7, ConvInfantry.LOC_INFANTRY);
+        Set<Unit> selection = Set.of(importUnit(campaign, infantry), importUnit(campaign, footPlatoon(2)));
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertEquals(0, new AssignForceToTacticalTransportMenu(campaign, Set.of(tooHeavy)).getItemCount());
+            assertEquals(0, new AssignForceToTacticalTransportMenu(campaign, selection).getItemCount());
+        });
+    }
+
+    @Test
+    void shipTransportStillRequiresAnInfantryBay() {
+        ConvInfantry infantry = footPlatoon(2);
+        assertEquals(Set.of(INFANTRY_BAY),
+              CampaignTransportUtilities.mapICarryableToTransporters(SHIP_TRANSPORT, infantry));
+        assertEquals(5.0, CampaignTransportUtilities.transportCapacityUsage(INFANTRY_BAY, infantry));
     }
 
     @ParameterizedTest

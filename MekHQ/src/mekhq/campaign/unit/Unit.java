@@ -2579,7 +2579,7 @@ public class Unit implements ITechnology, ILocatable {
      * <ul>
      *     <li>Finds all units currently assigned to be transported by this unit with the specified transport type.</li>
      *     <li>For each transported unit, checks if it is assigned to a transporter of the specified type.</li>
-     *     <li>Adds the full weight of each matching transported unit to the total.</li>
+     *     <li>Counts infantry in tactical cargo space at full strength, even after casualties (TW, p. 223).</li>
      * </ul>
      *
      * @param transportType   The transport type to match when retrieving transported units.
@@ -2599,10 +2599,15 @@ public class Unit implements ITechnology, ILocatable {
         if (transportSummary != null) {
             for (Unit transportedUnit : transportSummary.getTransportedUnits()) {
                 ITransportAssignment assignment = transportedUnit.getTransportAssignment(transportType);
-                if (assignment != null) {
-                    if (assignment.getTransporterType() == transporterType) {
-                        cargoCapacityUsage += transportedUnit.getEntity().getWeight();
-                    }
+                if (assignment == null || assignment.getTransporterType() != transporterType) {
+                    continue;
+                }
+                Entity transportedEntity = transportedUnit.getEntity();
+                if (transportType == TACTICAL_TRANSPORT && transporterType == CARGO_BAY
+                          && transportedEntity instanceof Infantry infantry) {
+                    cargoCapacityUsage += CargoBay.infantrySpaceRequired(infantry);
+                } else {
+                    cargoCapacityUsage += transportedEntity.getWeight();
                 }
             }
         }
