@@ -106,7 +106,7 @@ public class UnitTransportTest {
         ferret.setWeight(5);
         ferret.addTransporter(new CargoBay(2.5, 1, 1));
         Unit transport = importUnit(campaign, ferret);
-        transport.setTempCrew(PersonnelRole.VTOL_PILOT, transport.getFullCrewSize());
+        transport.setTempCrew(PersonnelRole.VEHICLE_CREW_VTOL, transport.getFullCrewSize());
         return transport;
     }
 
