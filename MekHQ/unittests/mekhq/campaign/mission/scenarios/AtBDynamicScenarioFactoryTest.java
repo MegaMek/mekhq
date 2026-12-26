@@ -42,16 +42,23 @@ import static mekhq.campaign.mission.utilities.CombatRole.PATROL;
 import static mekhq.campaign.mission.utilities.CombatRole.TRAINING;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.getEntityForUnitTesting;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -64,10 +71,15 @@ import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.common.Player;
 import megamek.common.board.Board;
+import megamek.common.enums.Gender;
 import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
+import megamek.common.loaders.MekSummary;
+import megamek.common.loaders.MekSummaryCache;
+import megamek.common.units.Crew;
 import megamek.common.units.Entity;
+import mekhq.MHQConstants;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.LocalHangar;
 import mekhq.campaign.campaignOptions.CampaignOption;
@@ -81,6 +93,8 @@ import mekhq.campaign.mission.utilities.CombatRole;
 import mekhq.campaign.personnel.skills.RandomSkillPreferences;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.Faction;
+import mekhq.campaign.universe.Factions;
+import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,7 +102,9 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.MockedStatic;
 import org.w3c.dom.DOMException;
+import org.xml.sax.InputSource;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class AtBDynamicScenarioFactoryTest {
@@ -139,6 +155,60 @@ class AtBDynamicScenarioFactoryTest {
         createEntityWithCrew(faction, skill, campaign, entity, true);
 
         assertTrue(entity.getCrew().getNickname(0).isEmpty());
+        assertEquals(1, entity.getCrew().getSlotCount());
+        assertEquals(Set.of(0), entity.getCrew().getExtraData().keySet());
+    }
+
+    @ParameterizedTest(name = "Command console crew survives save/load (bot randomizer: {0}, faction: {1})")
+    @CsvSource({ "false, LC", "true, LC", "true, CW" })
+    void commandConsoleCrewHasSeparateIdentities(boolean useRandomizer, String factionCode) throws Exception {
+        MekSummary atlas = MekSummaryCache.getInstance().getMek("Atlas AS7-D-DC");
+        assertNotNull(atlas);
+        Faction faction = Factions.getInstance().getFaction(factionCode);
+        boolean clan = faction.isClan();
+        RandomNameGenerator names = mock(RandomNameGenerator.class);
+        String[] pilot = { "Jim", clan ? "" : "Barnacha" };
+        String[] commander = { "Alex", clan ? "" : "Chen" };
+        when(names.generateGivenNameSurnameSplit(any(Gender.class), eq(clan), eq(faction.getNameGenerator())))
+              .thenReturn(pilot, pilot, commander);
+
+        Entity entity;
+        try (MockedStatic<RandomNameGenerator> generator = mockStatic(RandomNameGenerator.class)) {
+            generator.when(RandomNameGenerator::getInstance).thenReturn(names);
+            if (useRandomizer) {
+                BotForceRandomizer randomizer = new BotForceRandomizer();
+                randomizer.setFactionCode(factionCode);
+                randomizer.setSkill(SkillLevel.ULTRA_GREEN);
+                entity = randomizer.createEntityWithCrew(atlas, campaign);
+            } else {
+                entity = createEntityWithCrew(faction, SkillLevel.ULTRA_GREEN, campaign, atlas);
+            }
+        }
+
+        assertNotNull(entity);
+        Crew crew = entity.getCrew();
+        assertEquals(clan ? "Jim" : "Jim Barnacha", crew.getName(0));
+        assertEquals(clan ? "Alex" : "Alex Chen", crew.getName(1));
+        assertNotEquals(Gender.RANDOMIZE, crew.getGender(1));
+        assertNotEquals(crew.getExternalIdAsString(0), crew.getExternalIdAsString(1));
+        assertEquals(crew.getGunnery(0), crew.getGunnery(1));
+        assertEquals(crew.getPiloting(0), crew.getPiloting(1));
+        assertEquals("Jim", crew.getExtraDataValue(0, Crew.MAP_GIVEN_NAME));
+        assertEquals("Alex", crew.getExtraDataValue(1, Crew.MAP_GIVEN_NAME));
+        assertEquals(clan ? null : "Chen", crew.getExtraDataValue(1, Crew.MAP_SURNAME));
+
+        StringWriter xml = new StringWriter();
+        new BotForce("Reinforcements", 2, 1, List.of(entity)).writeToXML(new PrintWriter(xml), 0);
+        var document = MHQXMLUtility.newSafeDocumentBuilder().parse(new InputSource(new StringReader(xml.toString())));
+        BotForce restored = new BotForce();
+        restored.setFieldsFromXmlNode(document.getDocumentElement(), MHQConstants.VERSION, campaign);
+        Crew loaded = restored.getFixedEntityList().getFirst().getCrew();
+        for (int slot = 0; slot < 2; slot++) {
+            assertEquals(crew.getName(slot), loaded.getName(slot));
+            assertEquals(crew.getGender(slot), loaded.getGender(slot));
+            assertEquals(crew.getExternalIdAsString(slot), loaded.getExternalIdAsString(slot));
+            assertEquals(crew.getExtraDataForCrewMember(slot), loaded.getExtraDataForCrewMember(slot));
+        }
     }
 
     @Test

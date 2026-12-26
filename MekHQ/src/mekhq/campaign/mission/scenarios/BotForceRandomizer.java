@@ -37,34 +37,23 @@ import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 import jakarta.annotation.Nullable;
 import megamek.Version;
-import megamek.client.generator.RandomGenderGenerator;
-import megamek.client.generator.RandomNameGenerator;
 import megamek.client.generator.enums.SkillGeneratorType;
 import megamek.client.generator.skillGenerators.AbstractSkillGenerator;
 import megamek.client.generator.skillGenerators.ModifiedConstantSkillGenerator;
-import megamek.codeUtilities.StringUtility;
-import megamek.common.compute.Compute;
-import megamek.common.enums.Gender;
 import megamek.common.enums.SkillLevel;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.loaders.MekSummary;
-import megamek.common.units.Crew;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityWeightClass;
 import megamek.common.units.UnitType;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
-import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.enums.DragoonRating;
-import mekhq.campaign.personnel.Bloodname;
-import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.skills.Skills;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.universe.Faction;
@@ -444,7 +433,7 @@ public class BotForceRandomizer {
     }
 
     /**
-     * This creates the entity with a crew. Borrows heavily from AtBDynamicScenarioFactory#createEntityWithCrew
+     * Creates an entity with a crew at the randomizer's selected skill level.
      *
      * @param ms       Which entity to generate
      * @param campaign A campaign file
@@ -464,26 +453,6 @@ public class BotForceRandomizer {
         en.setOwner(campaign.getPlayer());
         en.setGame(campaign.getGame());
 
-        RandomNameGenerator rng = RandomNameGenerator.getInstance();
-
-        Gender gender;
-        int nonBinaryDiceSize = campaign.getCampaignOptions().get(CampaignOption.NON_BINARY_DICE_SIZE);
-
-        if ((nonBinaryDiceSize > 0) && (randomInt(nonBinaryDiceSize) == 0)) {
-            gender = RandomGenderGenerator.generateOther();
-        } else {
-            gender = RandomGenderGenerator.generate();
-        }
-
-        String[] crewNameArray = rng.generateGivenNameSurnameSplit(gender, faction.isClan(), faction.getNameGenerator());
-        String crewName = crewNameArray[0];
-        crewName += !StringUtility.isNullOrBlank(crewNameArray[1]) ? ' ' + crewNameArray[1] : "";
-
-        Map<Integer, Map<String, String>> extraData = new HashMap<>();
-        Map<String, String> innerMap = new HashMap<>();
-        innerMap.put(Crew.MAP_GIVEN_NAME, crewNameArray[0]);
-        innerMap.put(Crew.MAP_SURNAME, crewNameArray[1]);
-
         // Resolve the "Random" sentinel per unit, so a Random selection rolls a fresh level for each entity
         // (a fixed selection uses that level for every entity).
         final SkillLevel entitySkill = Skills.resolveRandomSkillLevel(skill);
@@ -494,66 +463,7 @@ public class BotForceRandomizer {
         }
         int[] skills = skillGenerator.generateRandomSkills(en);
 
-        if (faction.isClan() && (Compute.d6(2) > (6 - entitySkill.ordinal() + skills[0] + skills[1]))) {
-            Phenotype phenotype = Phenotype.NONE;
-            switch (en.getUnitType()) {
-                case UnitType.MEK:
-                    phenotype = Phenotype.MEKWARRIOR;
-                    break;
-                case UnitType.TANK:
-                case UnitType.VTOL:
-                    // The Vehicle Phenotype is unique to Clan Hell's Horses
-                    if (faction.getShortName().equals("CHH")) {
-                        phenotype = Phenotype.VEHICLE;
-                    }
-                    break;
-                case UnitType.BATTLE_ARMOR:
-                    phenotype = Phenotype.ELEMENTAL;
-                    break;
-                case UnitType.AEROSPACE_FIGHTER:
-                case UnitType.CONV_FIGHTER:
-                    phenotype = Phenotype.AEROSPACE;
-                    break;
-                case UnitType.PROTOMEK:
-                    phenotype = Phenotype.PROTOMEK;
-                    break;
-                case UnitType.SMALL_CRAFT:
-                case UnitType.DROPSHIP:
-                case UnitType.JUMPSHIP:
-                case UnitType.WARSHIP:
-                    // The Naval Phenotype is unique to Clan Snow Raven and the Raven Alliance
-                    if (faction.getShortName().equals("CSR") || faction.getShortName().equals("RA")) {
-                        phenotype = Phenotype.NAVAL;
-                    }
-                    break;
-            }
-
-            if (!phenotype.isNone()) {
-                Bloodname bloodName = Bloodname.randomBloodname(faction.getShortName(), phenotype,
-                      campaign.getGameYear());
-                if (bloodName != null) {
-                    String bloodNameName = bloodName.getName();
-                    crewName += ' ' + bloodNameName;
-                    innerMap.put(Crew.MAP_BLOOD_NAME, bloodNameName);
-                    innerMap.put(Crew.MAP_PHENOTYPE, phenotype.name());
-                }
-            }
-        }
-
-        extraData.put(0, innerMap);
-
-        boolean hasNaturalAptitudeGunnery = Crew.rollNaturalAptitude(entitySkill);
-        boolean hasNaturalAptitudePiloting = Crew.rollNaturalAptitude(entitySkill);
-
-        boolean useArtillery = campaign.getCampaignOptions().get(CampaignOption.USE_ARTILLERY);
-        boolean hasNaturalAptitudeArtillery = useArtillery ?
-                                                    Crew.rollNaturalAptitude(entitySkill) :
-                                                    hasNaturalAptitudeGunnery;
-
-        en.setCrew(new Crew(en.getCrew().getCrewType(), crewName, Compute.getFullCrewSize(en),
-              skills[0], hasNaturalAptitudeGunnery, hasNaturalAptitudeArtillery, skills[1],
-              hasNaturalAptitudePiloting, gender, faction.isClan(),
-              extraData));
+        en.setCrew(ScenarioCrewGenerator.generate(en, faction, campaign, entitySkill, skills));
 
         en.setExternalIdAsString(UUID.randomUUID().toString());
         return en;
