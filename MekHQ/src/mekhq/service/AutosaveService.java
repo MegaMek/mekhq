@@ -33,11 +33,16 @@
 package mekhq.service;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.OutputStreamWriter;
+import java.io.IOException;
+import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CoderResult;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Paths;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -45,12 +50,14 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Collectors;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPOutputStream;
 
-import jakarta.annotation.Nullable;
 import megamek.codeUtilities.StringUtility;
 import megamek.logging.MMLogger;
+import megameklab.ui.util.MegaMekLabFileSaver;
 import mekhq.MHQConstants;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
@@ -60,6 +67,9 @@ public class AutosaveService implements IAutosaveService {
 
     /** Where autosaves go when the saved campaigns directory no longer exists; MekHQ's own default for it. */
     private static final String DEFAULT_CAMPAIGNS_DIRECTORY = "./campaigns";
+    private static final int MAX_FILENAME_BYTES = 255;
+    private static final Pattern AUTOSAVE_NAME = Pattern.compile("Autosave-\\p{Nd}+-.*-\\d{8}\\.cpnx\\.gz",
+          Pattern.DOTALL);
 
     // region Constructors
     public AutosaveService() {
@@ -113,20 +123,37 @@ public class AutosaveService implements IAutosaveService {
 
     private void performAutosave(final Campaign campaign) {
         try {
-            final String fileName = getAutosaveFilename(campaign);
-            if (!StringUtility.isNullOrBlank(fileName)) {
-                try (FileOutputStream fos = new FileOutputStream(fileName);
-                      GZIPOutputStream gos = new GZIPOutputStream(fos);
-                      OutputStreamWriter osw = new OutputStreamWriter(gos, StandardCharsets.UTF_8);
-                      PrintWriter writer = new PrintWriter(osw)) {
-                    campaign.writeToXML(writer, false);
-                    writer.flush();
-                }
-            } else {
-                LOGGER.error("Unable to perform an autosave because the autosave file name could not be determined");
+            Path directory = Path.of(getAutosaveDirectoryPath());
+            File[] files = directory.toFile().listFiles();
+            if (files == null) {
+                LOGGER.error("Unable to read the autosave directory {}", directory);
+                return;
             }
-        } catch (Exception ex) {
-            LOGGER.error("", ex);
+
+            Path target = directory.resolve(getAutosaveFilename(campaign, files));
+            Path temporary = Files.createTempFile(directory, "autosave-", ".tmp");
+            try {
+                writeAutosave(campaign, temporary);
+                Files.move(temporary, target);
+            } finally {
+                Files.deleteIfExists(temporary);
+            }
+            rotateAutosaves(files);
+        } catch (IOException | RuntimeException ex) {
+            LOGGER.error(ex, "Unable to autosave the campaign");
+        }
+    }
+
+    private void writeAutosave(Campaign campaign, Path temporary) throws IOException {
+        try (OutputStream output = Files.newOutputStream(temporary)) {
+            PrintWriter writer = new PrintWriter(new GZIPOutputStream(output), false, StandardCharsets.UTF_8);
+            try (writer) {
+                campaign.writeToXML(writer, false);
+            }
+            // PrintWriter suppresses I/O errors, including failures while finishing the gzip stream.
+            if (writer.checkError()) {
+                throw new IOException("Failed to write the compressed campaign to " + temporary);
+            }
         }
     }
 
@@ -158,55 +185,54 @@ public class AutosaveService implements IAutosaveService {
         return DEFAULT_CAMPAIGNS_DIRECTORY;
     }
 
-    private @Nullable String getAutosaveFilename(final Campaign campaign) {
-        // Get all autosave files in ascending order of date creation
-        final String savesDirectoryPath = getAutosaveDirectoryPath();
-        final File folder = new File(savesDirectoryPath);
-        final File[] files = folder.listFiles();
-        if (files != null) {
-            final List<File> autosaveFiles = Arrays.stream(files)
-                                                   .filter(f -> f.getName().startsWith("Autosave-"))
-                                                   .sorted(Comparator.comparing(File::lastModified))
-                                                   .collect(Collectors.toList());
-
-            // Delete older autosave files if needed
-            final int maxNumberAutoSaves = MekHQ.getMHQOptions().getMaximumNumberOfAutoSavesValue();
-
-            int index = 0;
-            while ((autosaveFiles.size() >= maxNumberAutoSaves) && (autosaveFiles.size() > index)) {
-                if (autosaveFiles.get(index).delete()) {
-                    autosaveFiles.remove(index);
-                } else {
-                    LOGGER.error("Unable to delete file {}", autosaveFiles.get(index).getName());
-                    index++;
-                }
-            }
-
-            // Find a unique name for this autosave
-            String fileName = null;
-
-            boolean repeatedName = true;
-            index = 1;
-            while (repeatedName) {
-                fileName = String.format("Autosave-%d-%s-%s.cpnx.gz",
-                      index++,
-                      campaign.getPlayerForce().getName(),
-                      campaign.getLocalDate()
-                            .format(DateTimeFormatter.ofPattern(MHQConstants.FILENAME_DATE_FORMAT)
-                                          .withLocale(MekHQ.getMHQOptions().getDateLocale())));
-
-                repeatedName = false;
-                for (final File file : autosaveFiles) {
-                    if (file.getName().compareToIgnoreCase(fileName) == 0) {
-                        repeatedName = true;
-                        break;
-                    }
-                }
-            }
-            return Paths.get(savesDirectoryPath, fileName).toString();
+    private String getAutosaveFilename(Campaign campaign, File[] files) throws CharacterCodingException {
+        Set<String> existingNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        for (File file : files) {
+            existingNames.add(file.getName());
         }
 
-        LOGGER.error("Unable to read the autosave directory {}", folder.getAbsolutePath());
-        return null;
+        String name = String.valueOf(campaign.getPlayerForce().getName());
+        String forceName = MegaMekLabFileSaver.sanitizeFilename(name).replaceAll("[\\x00-\\x1F]", "_");
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern(MHQConstants.FILENAME_DATE_FORMAT)
+                                            .withLocale(MekHQ.getMHQOptions().getDateLocale());
+        String suffix = "-" + campaign.getLocalDate().format(formatter) + ".cpnx.gz";
+        int index = 1;
+        String fileName;
+        do {
+            String prefix = String.format("Autosave-%d-", index++);
+            int availableBytes = MAX_FILENAME_BYTES - (prefix + suffix).getBytes(StandardCharsets.UTF_8).length;
+            fileName = prefix + truncateForceName(forceName, availableBytes) + suffix;
+        } while (existingNames.contains(fileName));
+        return fileName;
+    }
+
+    private String truncateForceName(String forceName, int availableBytes) throws CharacterCodingException {
+        // The encoder stops before the first code point that does not fit, including surrogate pairs.
+        CharBuffer input = CharBuffer.wrap(forceName);
+        ByteBuffer output = ByteBuffer.allocate(availableBytes);
+        CoderResult result = StandardCharsets.UTF_8.newEncoder().encode(input, output, true);
+        if (result.isError()) {
+            result.throwException();
+        }
+        return forceName.substring(0, input.position());
+    }
+
+    private void rotateAutosaves(File[] previousFiles) {
+        List<File> autosaves = Arrays.stream(previousFiles)
+                                     .filter(file -> AUTOSAVE_NAME.matcher(file.getName()).matches() && file.isFile())
+                                     .sorted(Comparator.comparing(File::lastModified))
+                                     .toList();
+        int remaining = autosaves.size() + 1;
+        int limit = MekHQ.getMHQOptions().getMaximumNumberOfAutoSavesValue();
+        for (File file : autosaves) {
+            if (remaining <= limit) {
+                break;
+            }
+            if (file.delete()) {
+                remaining--;
+            } else {
+                LOGGER.error("Unable to delete file {}", file.getName());
+            }
+        }
     }
 }
