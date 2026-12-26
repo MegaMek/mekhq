@@ -34,7 +34,6 @@ package mekhq.gui.utilities;
 
 import java.time.LocalDate;
 import java.util.List;
-
 import javax.swing.DefaultComboBoxModel;
 
 import megamek.common.universe.FactionTag;
@@ -43,9 +42,8 @@ import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
 
 /**
- * Shared origin-faction picker logic for {@code CustomizePersonDialog} and
- * {@code CreateCharacterDialog}. Centralizes the strict lifespan filter and the
- * "Show All Factions" model variant so the two dialogs cannot drift.
+ * Origin-faction picker logic for {@code CustomizePersonDialog}, including the strict lifespan filter and
+ * the "Show All Factions" model variant.
  *
  * <p>See PR #8937 (issue #8929) for behavior context.</p>
  */

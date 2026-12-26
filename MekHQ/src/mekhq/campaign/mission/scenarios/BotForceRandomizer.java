@@ -78,8 +78,7 @@ import org.w3c.dom.NodeList;
 
 /**
  * A class that can be used to generate a random force with some parameters. Provides a simpler approach to op for
- * generation than AtBDynamicScenarioFactory. Intended for use by StoryArc but written generally enough to be
- * repurposed.
+ * generation than AtBDynamicScenarioFactory.
  * <p>
  * Unlike AtBDynamicScenarioFactory, the methods here are not static, but depend on variables in an actual
  * BotForceRandomizer than can be added to a BotForce. If present, this randomizer will be used to generate forces for

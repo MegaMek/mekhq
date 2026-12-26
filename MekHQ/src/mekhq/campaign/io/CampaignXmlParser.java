@@ -166,7 +166,6 @@ import mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionTracker;
 import mekhq.campaign.personnel.turnoverAndRetention.RetirementDefectionTracker.LegacyRelinkResult;
 import mekhq.campaign.reputation.camOpsReputation.ForceReputationController;
 import mekhq.campaign.roleplay.Roleplay;
-import mekhq.campaign.storyArc.StoryArc;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.cleanup.EquipmentUnscrambler;
 import mekhq.campaign.unit.cleanup.EquipmentUnscramblerResult;
@@ -1532,16 +1531,6 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         LOGGER.info("Load Skill Type Nodes Complete!");
     }
 
-    private static void processStoryArcNodes(Campaign retVal, Node wn, Version version) {
-        LOGGER.info("Loading Story Arc Nodes from XML...");
-
-        StoryArc storyArc = StoryArc.parseFromXML(wn.getChildNodes(), retVal, version);
-        if (storyArc != null) {
-            MekHQ.registerHandler(storyArc);
-            retVal.useStoryArc(storyArc, false);
-        }
-    }
-
     /**
      * Processes a list of personnel who advanced in experience points (XP) from a given XML node.
      * <p>
@@ -2445,8 +2434,6 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
                     processSkillTypeNodes(workingNode, version);
                 } else if (nodeName.equalsIgnoreCase("specialAbilities")) {
                     processSpecialAbilityNodes(campaign, workingNode, version);
-                } else if (nodeName.equalsIgnoreCase("storyArc")) {
-                    processStoryArcNodes(campaign, workingNode, version);
                 } else if (nodeName.equalsIgnoreCase("kills")) {
                     processKillNodes(campaign, workingNode, version, pendingMissionRelinks);
                 } else if (nodeName.equalsIgnoreCase("shoppingList")) {

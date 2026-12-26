@@ -190,7 +190,6 @@ import mekhq.campaign.randomEvents.personalities.PersonalityTraitType;
 import mekhq.campaign.randomEvents.personalities.Reasoning;
 import mekhq.campaign.randomEvents.personalities.Social;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
-import mekhq.campaign.storyArc.StoryPortrait;
 import mekhq.campaign.unit.Unit;
 import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.campaign.universe.Faction;
@@ -1265,19 +1264,8 @@ public class Person implements ILocatable {
             return false;
         }
         String category = portrait.hasDefaultCategory() ? "" : portrait.getCategory();
-        String filename = portrait.getFilename();
-        if (containsPortrait(portraits, category, filename)) {
-            return true;
-        }
-        // Like the loaders, only story portraits also look in the user's story arc portraits
-        return (portrait instanceof StoryPortrait)
-                     && containsPortrait(MHQStaticDirectoryManager.getUserStoryPortraits(), category, filename);
-    }
-
-    private static boolean containsPortrait(@Nullable AbstractDirectory directory, String category,
-          String filename) {
-        AbstractDirectory categoryDirectory = (directory == null) ? null : directory.getCategory(category);
-        return (categoryDirectory != null) && categoryDirectory.getItems().containsKey(filename);
+        AbstractDirectory categoryDirectory = portraits.getCategory(category);
+        return (categoryDirectory != null) && categoryDirectory.getItems().containsKey(portrait.getFilename());
     }
 
     private ImageIcon getFallbackPortrait(int targetPixelWidth) {
@@ -1834,8 +1822,8 @@ public class Person implements ILocatable {
      * @param campaign      the campaign the person is part of
      * @param today         the current date
      * @param status        the person's new PersonnelStatus
-     * @param canCheatDeath {@code false} if this death is deliberate (for example, set manually by the player or
-     *                      scripted by a Story Arc) and must not be averted by Twist of Fate
+     * @param canCheatDeath {@code false} if this death is deliberate (for example, set manually by the player)
+     *                      and must not be averted by Twist of Fate
      *
      * @author Illiani
      * @since 0.51.01
