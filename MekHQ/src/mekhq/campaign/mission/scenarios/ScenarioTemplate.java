@@ -168,6 +168,12 @@ public class ScenarioTemplate implements Cloneable {
         return scenarioForces.get(PRIMARY_PLAYER_FORCE_ID);
     }
 
+    boolean usesMixedSpaceForces() {
+        ScenarioForceTemplate player = getPrimaryPlayerForce();
+        return mapParameters.getMapLocation() == MapLocation.Space && player != null && player.isPlayerForce()
+                     && player.getAllowedUnitType() == ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_AERO_MIX;
+    }
+
     public List<ScenarioForceTemplate> getAllScenarioForces() {
         return new ArrayList<>(scenarioForces.values());
     }
