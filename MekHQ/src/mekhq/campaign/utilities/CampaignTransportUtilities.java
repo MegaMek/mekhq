@@ -41,6 +41,7 @@ import java.util.Optional;
 import java.util.Vector;
 
 import megamek.common.battleArmor.BattleArmor;
+import megamek.common.bays.CargoBay;
 import megamek.common.equipment.Cargo;
 import megamek.common.equipment.HandheldWeapon;
 import megamek.common.equipment.ICarryable;
@@ -94,8 +95,8 @@ public class CampaignTransportUtilities {
 
 
     /**
-     * Most slots are 1:1, infantry use their tonnage in some cases TANK_TRAILER_HITCH use the maximum pulling capacity
-     * of its tractor so return the transported unit's weight. If it's cargo, let's use its tonnage.
+     * Most units use one slot. Infantry in tactical cargo space use their full-strength transport weight (TW, p. 223),
+     * not the platoon allocation used by dedicated infantry bays. Cargo and towed units use their tonnage.
      *
      * @param transporterType type (Enum) of Transporter
      * @param transportedUnit ICarryable we want the capacity usage of
@@ -104,8 +105,9 @@ public class CampaignTransportUtilities {
      */
     public static double transportCapacityUsage(TransporterType transporterType, ICarryable transportedUnit) {
         if (transportedUnit instanceof Infantry transportedInfantry) {
-            if (transporterType == INFANTRY_BAY ||
-                      transporterType == CARGO_BAY) { // TODO from MekHQ#5928: Add Cargo Container
+            if (transporterType == CARGO_BAY) {
+                return CargoBay.infantrySpaceRequired(transportedInfantry);
+            } else if (transporterType == INFANTRY_BAY) {
                 return calcInfantryBayWeight(transportedInfantry);
             } else if (transporterType == INFANTRY_COMPARTMENT) {
                 return calcInfantryCompartmentWeight(transportedInfantry);
