@@ -126,6 +126,34 @@ class AutosaveServiceTest {
     }
 
     @Test
+    void limitsUtf8BytesEvenWhenTheAutosaveNumberGrows() throws IOException {
+        String stem = "\u754C".repeat(75);
+        String name = stem + "\u00E9" + "\u754C".repeat(125);
+        String suffix = "-30500307.cpnx.gz";
+        for (int i = 1; i <= 10; i++) {
+            autosave(name, 10);
+        }
+
+        String ninth = "Autosave-9-" + stem + "\u00E9" + suffix;
+        assertEquals(255, ninth.getBytes(StandardCharsets.UTF_8).length);
+        assertEquals(name, readSave(ninth));
+        assertEquals(name, readSave("Autosave-10-" + stem + suffix));
+    }
+
+    @Test
+    void rotatesAutosavesWithUnicodeLineBreaksInTheName() throws IOException {
+        String name = "A\u0085B\u2028C\u2029D";
+        autosave(name, 1);
+        String first = "Autosave-1-" + name + "-30500307.cpnx.gz";
+        assertEquals(name, readSave(first));
+
+        autosave(name, 1);
+
+        assertFalse(Files.exists(directory.resolve(first)));
+        assertEquals(name, readSave("Autosave-2-" + name + "-30500307.cpnx.gz"));
+    }
+
+    @Test
     void numbersCollidingNamesAndRotatesOnlyTheOldestSave() throws IOException {
         Path oldest = Files.writeString(directory.resolve("Autosave-1-Old-30491231.cpnx.gz"), "old");
         Files.setLastModifiedTime(oldest, FileTime.fromMillis(1000));
