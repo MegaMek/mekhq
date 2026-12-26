@@ -36,6 +36,10 @@ import java.io.File;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CoderResult;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -63,8 +67,9 @@ public class AutosaveService implements IAutosaveService {
 
     /** Where autosaves go when the saved campaigns directory no longer exists; MekHQ's own default for it. */
     private static final String DEFAULT_CAMPAIGNS_DIRECTORY = "./campaigns";
-    private static final int MAX_FILENAME_LENGTH = 255;
-    private static final Pattern AUTOSAVE_NAME = Pattern.compile("Autosave-\\p{Nd}+-.*-\\d{8}\\.cpnx\\.gz");
+    private static final int MAX_FILENAME_BYTES = 255;
+    private static final Pattern AUTOSAVE_NAME = Pattern.compile("Autosave-\\p{Nd}+-.*-\\d{8}\\.cpnx\\.gz",
+          Pattern.DOTALL);
 
     // region Constructors
     public AutosaveService() {
@@ -180,7 +185,7 @@ public class AutosaveService implements IAutosaveService {
         return DEFAULT_CAMPAIGNS_DIRECTORY;
     }
 
-    private String getAutosaveFilename(Campaign campaign, File[] files) {
+    private String getAutosaveFilename(Campaign campaign, File[] files) throws CharacterCodingException {
         Set<String> existingNames = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (File file : files) {
             existingNames.add(file.getName());
@@ -195,13 +200,21 @@ public class AutosaveService implements IAutosaveService {
         String fileName;
         do {
             String prefix = String.format("Autosave-%d-", index++);
-            int end = Math.min(forceName.length(), MAX_FILENAME_LENGTH - prefix.length() - suffix.length());
-            if ((end > 0) && Character.isHighSurrogate(forceName.charAt(end - 1))) {
-                end--;
-            }
-            fileName = prefix + forceName.substring(0, end) + suffix;
+            int availableBytes = MAX_FILENAME_BYTES - (prefix + suffix).getBytes(StandardCharsets.UTF_8).length;
+            fileName = prefix + truncateForceName(forceName, availableBytes) + suffix;
         } while (existingNames.contains(fileName));
         return fileName;
+    }
+
+    private String truncateForceName(String forceName, int availableBytes) throws CharacterCodingException {
+        // The encoder stops before the first code point that does not fit, including surrogate pairs.
+        CharBuffer input = CharBuffer.wrap(forceName);
+        ByteBuffer output = ByteBuffer.allocate(availableBytes);
+        CoderResult result = StandardCharsets.UTF_8.newEncoder().encode(input, output, true);
+        if (result.isError()) {
+            result.throwException();
+        }
+        return forceName.substring(0, input.position());
     }
 
     private void rotateAutosaves(File[] previousFiles) {
