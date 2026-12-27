@@ -32,22 +32,29 @@
  */
 package mekhq.gui;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import megamek.common.bays.LightVehicleBay;
+import megamek.common.bays.MekBay;
 import megamek.common.board.Board;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.equipment.WeaponType;
 import megamek.common.options.GameOptions;
 import megamek.common.options.OptionsConstants;
+import megamek.common.units.Dropship;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.LandAirMek;
@@ -55,9 +62,11 @@ import megamek.common.units.Mek;
 import megamek.common.units.UnitType;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.enums.CampaignTransportType;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenario;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.unit.TransportAssignment;
+import mekhq.campaign.unit.TransportShipAssignment;
 import mekhq.campaign.unit.Unit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -136,6 +145,58 @@ class BriefingTabDeploymentEligibilityTest {
             when(carrier.canLoad(mek)).thenReturn(true);
             assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
             assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit, transport)));
+        }
+
+        @Test
+        void shipMustHaveACompatibleBayAfterResetWithoutChangingLiveReservations() {
+            Dropship dropship = new Dropship();
+            dropship.addTransporter(new LightVehicleBay(1, 1, 1));
+            Unit ship = assignToShip(dropship);
+            Set<Unit> deploying = Set.of(unit, ship);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, deploying));
+
+            MekBay bay = new MekBay(2, 1, 2);
+            dropship.addTransporter(bay);
+            bay.setBayDamage(2);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, deploying));
+            bay.setBayDamage(0);
+            bay.setCurrentSpace(2);
+            assertNull(unit.checkWalkOnDeployment(scenario, deploying));
+            assertEquals(0, bay.getUnused());
+            verify(mek, never()).setTargetBay(anyInt());
+            when(mek.isSuperHeavy()).thenReturn(true);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, deploying));
+        }
+
+        @Test
+        void onlyEarlierDeployingShipPassengersReserveTheLastBay() {
+            Dropship dropship = new Dropship();
+            MekBay bay = new MekBay(1, 1, 1);
+            dropship.addTransporter(bay);
+            Unit ship = assignToShip(dropship);
+            Unit other = new Unit(mock(Mek.class), campaign);
+            other.setId(UUID.randomUUID());
+            other.setTransportShipAssignment(new TransportShipAssignment(ship, 1));
+            ship.addShipTransportedUnit(other);
+            Set<Unit> deploying = Set.of(unit, other, ship);
+
+            when(campaign.getPlayerForce().getAllUnitsInTheTOE(false)).thenReturn(List.of(other.getId(), unit.getId()));
+            assertNotNull(unit.checkWalkOnDeployment(scenario, deploying));
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit, ship)));
+            when(campaign.getPlayerForce().getAllUnitsInTheTOE(false)).thenReturn(List.of(unit.getId(), other.getId()));
+            assertNull(unit.checkWalkOnDeployment(scenario, deploying));
+            assertEquals(1, bay.getUnused());
+        }
+
+        private Unit assignToShip(Dropship dropship) {
+            PlayerForce force = mock(PlayerForce.class);
+            when(campaign.getPlayerForce()).thenReturn(force);
+            Unit ship = new Unit(dropship, campaign);
+            ship.setId(UUID.randomUUID());
+            ship.initializeShipTransportSpace();
+            ship.addShipTransportedUnit(unit);
+            unit.setTransportShipAssignment(new TransportShipAssignment(ship, 1));
+            return ship;
         }
 
         @Test

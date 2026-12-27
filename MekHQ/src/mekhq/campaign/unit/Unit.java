@@ -119,6 +119,7 @@ import megamek.common.weapons.infantry.InfantryWeapon;
 import megamek.logging.MMLogger;
 import mekhq.MHQStaticDirectoryManager;
 import mekhq.MekHQ;
+import mekhq.Utilities;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
@@ -1725,7 +1726,8 @@ public class Unit implements ITechnology, ILocatable {
             Unit transport = assignment.getTransport();
             if (deploying.contains(transport) && transport.getTransportedUnits(type).contains(this)
                       && (!type.isTacticalTransport() || transport.getEntity().canLoad(entity))) {
-                return true;
+                // The lobby assigns ship passengers first and does not retry them as tactical passengers.
+                return !type.isShipTransport() || Utilities.canLoadOnShip(this, transport, deploying);
             }
         }
         return false;
