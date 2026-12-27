@@ -40,7 +40,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
 import megamek.codeUtilities.ObjectUtility;
 
@@ -106,7 +105,7 @@ public class CurrentEvents<E> {
     }
 
     /**
-     * Gets the current event for the time.
+     * Updates the shared accumulator while the caller holds this cache's lock.
      *
      * <p>{@code currentEvent} is a single shared, mutable accumulator: fast-forwarding merges every event up to
      * {@code now} into it, and nothing ever unmerges them. {@code lastUpdated} must therefore track the date this
@@ -116,10 +115,8 @@ public class CurrentEvents<E> {
      * silently returning already-future state for a query that asked about the present or past.</p>
      *
      * @param now The current time.
-     *
-     * @return The up-to-date event as of {@code now}.
      */
-    public synchronized @Nonnull E getCurrentEvent(LocalDate now) {
+    private void updateCurrentEvent(LocalDate now) {
         if ((lastUpdated == null) || lastUpdated.isAfter(now)) {
             // initialize ourselves if we're fresh or if we went back in time (which breaks how the event stream
             // works)
@@ -127,23 +124,10 @@ public class CurrentEvents<E> {
         }
         lastUpdated = now;
 
-        // if we have no more events, or if our current date is before the next date, return our cached event
-        if ((nextEvent == null) || now.isBefore(nextEvent.getKey())) {
-            return currentEvent;
-        }
-
-        // fast-forward to the next event
-        do {
+        while ((nextEvent != null) && !now.isBefore(nextEvent.getKey())) {
             merger.accept(currentEvent, nextEvent.getValue());
-            if (eventStream.hasNext()) {
-                nextEvent = eventStream.next();
-            } else {
-                nextEvent = null;
-            }
-
-        } while ((nextEvent != null) && !now.isBefore(nextEvent.getKey()));
-
-        return currentEvent;
+            nextEvent = eventStream.hasNext() ? eventStream.next() : null;
+        }
     }
 
     /**
@@ -151,17 +135,16 @@ public class CurrentEvents<E> {
      *
      * @param when         the date to look the value up for
      * @param defaultValue the value to return if no event up to {@code when} sets one
-     * @param getter       extracts the value from an event
+     * @param getter       extracts the value under the cache lock; must not retain or modify the shared event
      *
      * @return the most recent value set on or before {@code when}, or {@code defaultValue} if there is none
      */
-    public <T> T getEventData(@Nullable LocalDate when, T defaultValue, @Nullable Function<E, T> getter) {
+    public synchronized <T> T getEventData(@Nullable LocalDate when, T defaultValue, @Nullable Function<E, T> getter) {
         if ((null == when) || (null == getter)) {
             return defaultValue;
         }
 
-        T result = getter.apply(getCurrentEvent(when));
-
-        return ObjectUtility.nonNull(result, defaultValue);
+        updateCurrentEvent(when);
+        return ObjectUtility.nonNull(getter.apply(currentEvent), defaultValue);
     }
 }

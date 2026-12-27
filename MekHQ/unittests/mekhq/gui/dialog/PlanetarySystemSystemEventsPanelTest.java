@@ -73,8 +73,10 @@ class PlanetarySystemSystemEventsPanelTest {
             panel.refresh(null);
             JTable table = findComponent(panel, "tblPlanetarySystemSystemEvents", JTable.class);
 
+            assertEquals(Boolean.FALSE, system.getSourcedZenithCharge(TEST_DATE).getValue());
             editChargeState(table, 0, 2, 0);
 
+            assertNull(system.getSourcedZenithCharge(TEST_DATE));
             assertNotNull(event.nadirCharge);
             assertEquals(Boolean.TRUE, event.nadirCharge.getValue());
             assertNull(event.zenithCharge);

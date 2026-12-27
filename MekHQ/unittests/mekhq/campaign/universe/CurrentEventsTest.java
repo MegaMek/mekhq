@@ -91,6 +91,21 @@ public class CurrentEventsTest {
     }
 
     @Test
+    @DisplayName("Another query cannot advance the shared event while its value is being read")
+    void getterRunsUnderCacheLock() {
+        TreeMap<LocalDate, PlanetarySystemEvent> events = new TreeMap<>();
+        events.put(EARLY_DATE, createChargeEvent(EARLY_DATE, true, null));
+        events.put(LATE_DATE, createChargeEvent(LATE_DATE, false, null));
+        CurrentEvents<PlanetarySystemEvent> currentEvents = createCurrentEvents(events);
+
+        assertTrue(currentEvents.getEventData(EARLY_DATE, null, event -> {
+            assertTrue(Thread.holdsLock(currentEvents), "The shared accumulator must stay locked through extraction");
+            return event.nadirCharge;
+        }).getValue());
+        assertFalse(currentEvents.getEventData(LATE_DATE, null, event -> event.nadirCharge).getValue());
+    }
+
+    @Test
     @DisplayName("Querying an earlier date after a later one does not return the later state")
     void outOfOrderQueriesResolveCorrectly() {
         TreeMap<LocalDate, PlanetarySystemEvent> events = new TreeMap<>();
