@@ -145,6 +145,13 @@ public class UnitMarketOffer {
         }
     }
 
+    /** The amount due for this offer under the campaign's current payment setting. */
+    public Money getPurchasePrice(Campaign campaign) {
+        return campaign.getCampaignOptions().get(CampaignOption.PAY_FOR_UNITS)
+              ? getPrice(campaign.getPlayerForce().getFaction(), campaign.getGameYear())
+              : Money.zero();
+    }
+
     /**
      * @param faction  the buying campaign's faction, or {@code null} to treat it as neither Clan nor ComStar
      * @param gameYear the current year

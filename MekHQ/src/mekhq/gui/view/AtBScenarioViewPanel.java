@@ -104,37 +104,37 @@ public class AtBScenarioViewPanel extends JScrollablePanel {
     private JPanel panStats;
 
     private final JLabel lblStatusDesc = new JLabel();
-    private final JLabel lblType = new JLabel();
+    private final JLabel lblType = new StatLabel();
     private final JLabel lblTypeDesc = new JLabel();
-    private final JLabel lblForce = new JLabel();
+    private final JLabel lblForce = new StatLabel();
     private final JLabel lblForceDesc = new JLabel();
-    private final JLabel lblTerrain = new JLabel();
+    private final JLabel lblTerrain = new StatLabel();
     private final JLabel lblTerrainDesc = new JLabel();
-    private final JLabel lblMap = new JLabel();
+    private final JLabel lblMap = new StatLabel();
     private final JLabel lblMapDesc = new JLabel();
-    private final JLabel lblMapSize = new JLabel();
+    private final JLabel lblMapSize = new StatLabel();
     private final JLabel lblMapSizeDesc = new JLabel();
-    private final JLabel lblLight = new JLabel();
+    private final JLabel lblLight = new StatLabel();
     private final JLabel lblLightDesc = new JLabel();
-    private final JLabel lblWeather = new JLabel();
+    private final JLabel lblWeather = new StatLabel();
     private final JLabel lblWeatherDesc = new JLabel();
-    private final JLabel lblWind = new JLabel();
+    private final JLabel lblWind = new StatLabel();
     private final JLabel lblWindDesc = new JLabel();
-    private final JLabel lblFog = new JLabel();
+    private final JLabel lblFog = new StatLabel();
     private final JLabel lblFogDesc = new JLabel();
-    private final JLabel lblBlowingSand = new JLabel();
+    private final JLabel lblBlowingSand = new StatLabel();
     private final JLabel lblBlowingSandDesc = new JLabel();
-    private final JLabel lblEMI = new JLabel();
+    private final JLabel lblEMI = new StatLabel();
     private final JLabel lblEMIDesc = new JLabel();
 
-    private final JLabel lblTemp = new JLabel();
+    private final JLabel lblTemp = new StatLabel();
 
     private final JLabel lblTempDesc = new JLabel();
-    private final JLabel lblAtmosphere = new JLabel();
+    private final JLabel lblAtmosphere = new StatLabel();
     private final JLabel lblAtmosphereDesc = new JLabel();
-    private final JLabel lblGravity = new JLabel();
+    private final JLabel lblGravity = new StatLabel();
     private final JLabel lblGravityDesc = new JLabel();
-    private final JLabel lblPlayerStart = new JLabel();
+    private final JLabel lblPlayerStart = new StatLabel();
     private final JLabel lblPlayerStartPos = new JLabel();
 
     private final JTextArea txtDetails = new JTextArea();
@@ -239,7 +239,7 @@ public class AtBScenarioViewPanel extends JScrollablePanel {
     private void fillStats() {
         ResourceBundle resourceMap = ResourceBundle.getBundle("mekhq.resources.ScenarioViewPanel",
               MekHQ.getMHQOptions().getLocale());
-        JLabel lblStatus = new JLabel();
+        JLabel lblStatus = new StatLabel();
 
         GridBagConstraints gridBagConstraints = new GridBagConstraints();
         panStats.setLayout(new GridBagLayout());
@@ -498,11 +498,18 @@ public class AtBScenarioViewPanel extends JScrollablePanel {
                 constraints.weightx = 0.0;
                 constraints.fill = GridBagConstraints.NONE;
                 constraints.insets = new Insets(1, 0, 1, 10);
-                component.setMinimumSize(component.getPreferredSize());
             }
             constraints.anchor = GridBagConstraints.FIRST_LINE_START;
 
             layout.setConstraints(component, constraints);
+        }
+    }
+
+    /** Keep HTML captions on one line even when display scaling changes the font metrics after construction. */
+    private static final class StatLabel extends JLabel {
+        @Override
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
         }
     }
 

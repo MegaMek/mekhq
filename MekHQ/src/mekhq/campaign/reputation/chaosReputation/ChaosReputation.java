@@ -465,9 +465,20 @@ public class ChaosReputation {
               Integer.toString(total));
     }
 
+    /** Returns the shared SPA weight for both averages, or zero for anyone not active and employed. */
+    public static int getActivePersonnelWeight(Person person) {
+        PersonnelStatus status = person.getStatus();
+        return !status.isDepartedUnit() && status.isActive() && person.isEmployed()
+                     ? getPersonnelReputationWeight(person) : 0;
+    }
+
+    /** Among active employees, reputation includes adult support staff as well as adult combat personnel. */
+    public static boolean contributesToPersonnelReputation(Person person, LocalDate currentDate) {
+        return !person.isCivilian() && !person.isChild(currentDate, false);
+    }
+
     /**
-     * Computes the mean adjusted reputation across the force's active, employed personnel. Departed, inactive, or
-     * unemployed characters are ignored.
+     * Computes the mean adjusted reputation of the force's active, employed, non-civilian adults.
      *
      * @param personnel         the personnel to average
      * @param isUseAgingEffects whether age effects apply to adjusted reputation
@@ -479,37 +490,22 @@ public class ChaosReputation {
      */
     private static int calculateAverageReputation(Collection<Person> personnel, boolean isUseAgingEffects,
           boolean isClanCampaign, LocalDate currentDate, boolean applyPersonality) {
-        // Tallies how often each adjusted reputation value appears among valid personnel.
         double personCount = 0;
         int totalReputation = 0;
 
         for (Person person : personnel) {
-            // Is the person even here?
-            PersonnelStatus status = person.getStatus();
-            if (status.isDepartedUnit()) {
+            int weight = getActivePersonnelWeight(person);
+            if (weight == 0 || !contributesToPersonnelReputation(person, currentDate)) {
                 continue;
             }
 
-            // Is the person active and employed?
-            if (status.isActive() &&
-                      person.isEmployed() &&
-                      !person.isCivilian() &&
-                      !person.isChild(currentDate, false)) {
-                int weight = getPersonnelReputationWeight(person);
-                if (weight == 0) {
-                    continue;
-                }
-
-                personCount += weight;
-                int reputation = person.getAdjustedReputation(isUseAgingEffects,
-                      isClanCampaign,
-                      currentDate,
-                      applyPersonality);
-                totalReputation += reputation * weight;
-            }
+            personCount += weight;
+            int reputation = person.getAdjustedReputation(isUseAgingEffects, isClanCampaign, currentDate,
+                  applyPersonality);
+            totalReputation += reputation * weight;
         }
 
-        return personnel.isEmpty() ? 0 : (int) round(totalReputation / personCount);
+        return personCount == 0 ? 0 : (int) round(totalReputation / personCount);
     }
 
     /**
@@ -735,13 +731,13 @@ public class ChaosReputation {
      * @param isPrimary       A boolean indicating whether the primary or secondary role of the person should be
      *                        evaluated.
      *
-     * @return The calculated experience level of the person, adjusted for specific conditions and constraints.
+     * @return The adjusted experience level of the selected combat role, or {@link SkillType#EXP_NONE} otherwise.
      */
     public static int getExperienceLevel(CampaignOptions campaignOptions, boolean isClanForce, LocalDate currentDate,
           Person person, boolean isPrimary) {
         PersonnelRole role = isPrimary ? person.getPrimaryRole() : person.getSecondaryRole();
 
-        if (role.isCivilian()) {
+        if (!role.isCombat()) {
             return EXP_NONE;
         }
 
@@ -786,9 +782,7 @@ public class ChaosReputation {
     }
 
     /**
-     * Calculates the average skill level of the given personnel, considering their employment status, activity, and
-     * skill weights. The average is determined based on both primary and secondary experience levels, while accounting
-     * for personnel who are departed or have no valid weight.
+     * Averages the primary and secondary combat roles of active employees, weighting each role by the person's SPAs.
      *
      * @param campaignOptions The campaign options that provide configuration for determining skill levels.
      * @param isClanForce     A boolean indicating whether the current force is a Clan force.
@@ -804,37 +798,21 @@ public class ChaosReputation {
         int totalExperienceLevel = 0;
 
         for (Person person : personnel) {
-            PersonnelStatus status = person.getStatus();
-            if (status.isDepartedUnit()) {
+            int weight = getActivePersonnelWeight(person);
+            if (weight == 0) {
                 continue;
             }
 
-            // Is the person active and employed?
-            if (status.isActive() && person.isEmployed()) {
-                int weight = getPersonnelReputationWeight(person);
-                if (weight == 0) {
-                    continue;
-                }
+            int primaryExperienceLevel = getExperienceLevel(campaignOptions, isClanForce, currentDate, person, true);
+            if (primaryExperienceLevel != EXP_NONE) {
+                personCount += weight;
+                totalExperienceLevel += primaryExperienceLevel * weight;
+            }
 
-                int primaryExperienceLevel = getExperienceLevel(campaignOptions,
-                      isClanForce,
-                      currentDate,
-                      person,
-                      true);
-                if (primaryExperienceLevel != EXP_NONE) {
-                    personCount += weight;
-                    totalExperienceLevel += primaryExperienceLevel * weight;
-                }
-
-                int secondaryExperienceLevel = getExperienceLevel(campaignOptions,
-                      isClanForce,
-                      currentDate,
-                      person,
-                      false);
-                if (secondaryExperienceLevel != EXP_NONE) {
-                    personCount += weight;
-                    totalExperienceLevel += secondaryExperienceLevel * weight;
-                }
+            int secondaryExperienceLevel = getExperienceLevel(campaignOptions, isClanForce, currentDate, person, false);
+            if (secondaryExperienceLevel != EXP_NONE) {
+                personCount += weight;
+                totalExperienceLevel += secondaryExperienceLevel * weight;
             }
         }
 

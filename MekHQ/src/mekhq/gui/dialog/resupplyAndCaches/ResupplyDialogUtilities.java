@@ -32,8 +32,6 @@
  */
 package mekhq.gui.dialog.resupplyAndCaches;
 
-import static mekhq.campaign.market.procurement.Procurement.getTechFaction;
-
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -79,7 +77,8 @@ public class ResupplyDialogUtilities {
         final Campaign campaign = resupply.getCampaign();
         Faction originFaction = campaign.getPlayerForce().getFaction();
         boolean originIsClan = originFaction.isClan();
-        megamek.common.enums.Faction originTechFaction = getTechFaction(originFaction);
+        // Same tech faction as the purchase check, so this label and Purchase Parts agree on what is extinct
+        megamek.common.enums.Faction originTechFaction = campaign.getTechFaction();
         int year = campaign.getGameYear();
 
         final List<Part> convoyContents = resupply.getConvoyContents();

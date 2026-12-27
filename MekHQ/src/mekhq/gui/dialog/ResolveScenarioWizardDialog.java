@@ -41,6 +41,8 @@ import static mekhq.campaign.enums.DailyReportType.GENERAL;
 import static mekhq.campaign.mission.resupplyAndCaches.PerformResupply.RESUPPLY_LOOT_BOX_NAME;
 import static mekhq.campaign.randomEvents.personalities.PersonalityController.writeInterviewersNotes;
 import static mekhq.campaign.randomEvents.personalities.PersonalityController.writePersonalityDescription;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+import static mekhq.utilities.MHQInternationalization.getTextAt;
 import static mekhq.utilities.ReportingUtilities.CLOSING_SPAN_TAG;
 import static mekhq.utilities.ReportingUtilities.spanOpeningWithCustomColor;
 
@@ -82,6 +84,7 @@ import mekhq.campaign.ResolveScenarioTracker;
 import mekhq.campaign.ResolveScenarioTracker.OppositionPersonnelStatus;
 import mekhq.campaign.ResolveScenarioTracker.PersonStatus;
 import mekhq.campaign.ResolveScenarioTracker.UnitStatus;
+import mekhq.campaign.WindResolution.WindRemoval;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.digitalGM.stratCon.StratConRulesManager;
 import mekhq.campaign.finances.Money;
@@ -108,6 +111,7 @@ import mekhq.utilities.ReportingUtilities;
  * @author Taharqa
  */
 public class ResolveScenarioWizardDialog extends JDialog {
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.ResolveScenarioWizardDialog";
     // region Variable Declarations
     final static String UNITS_PANEL = "Your Units";
     final static String PILOT_PANEL = "Your Personnel";
@@ -129,6 +133,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
     private JButton btnBack;
 
     private JTabbedPane tabMain;
+    private JPanel windPanel;
 
     /*
      * Unit status panel components
@@ -209,7 +214,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
     private static final MMLogger logger = MMLogger.create(ResolveScenarioWizardDialog.class);
 
     private final transient ResourceBundle resourceMap = ResourceBundle.getBundle(
-          "mekhq.resources.ResolveScenarioWizardDialog",
+          RESOURCE_BUNDLE,
           MekHQ.getMHQOptions().getLocale());
     // endregion Variable Declarations
 
@@ -260,6 +265,10 @@ public class ResolveScenarioWizardDialog extends JDialog {
         tabMain = new JTabbedPane();
 
         // region Make Tab Panels
+        if (!tracker.getWindRemovals().isEmpty()) {
+            windPanel = wrapWithInstructions(makeWindPanel(), null, getTextAt(RESOURCE_BUNDLE, "wind.instructions"));
+            tabMain.addTab(getTextAt(RESOURCE_BUNDLE, "wind.title"), windPanel);
+        }
         JPanel pnlUnitStatus = makeUnitStatusPanel();
         tabMain.add(wrapWithInstructions(pnlUnitStatus,
               null,
@@ -392,6 +401,70 @@ public class ResolveScenarioWizardDialog extends JDialog {
         setPreferredSize(UIUtil.scaleForGUI(850, 700));
     }
 
+    private JPanel makeWindPanel() {
+        JPanel panel = new JPanel(new GridBagLayout());
+        GridBagConstraints row = new GridBagConstraints();
+        int gap = scaleForGUI(8);
+        row.insets = new Insets(gap, gap, 0, gap);
+        row.anchor = GridBagConstraints.LINE_START;
+        row.gridy = 0;
+        for (WindRemoval removal : tracker.getWindRemovals()) {
+            var entity = removal.getEntity();
+            String side = getTextAt(RESOURCE_BUNDLE, removal.isFriendly() ? "wind.friendly" : "wind.enemy");
+            String name = entity.getShortNameRaw();
+            if (entity.getId() >= 0) {
+                name = getFormattedTextAt(RESOURCE_BUNDLE, "wind.unit", Integer.toString(entity.getId()), name);
+            }
+            JLabel label = new JLabel(name);
+            JComboBox<String> choice = new JComboBox<>(new String[] {
+                  getTextAt(RESOURCE_BUNDLE, "wind.destroyed"), getTextAt(RESOURCE_BUNDLE, "wind.survived") });
+            choice.setSelectedIndex(entity.isDestroyed() ? 0 : 1);
+            choice.setToolTipText(getTextAt(RESOURCE_BUNDLE, "wind.outcome.tooltip"));
+            choice.getAccessibleContext().setAccessibleName(side + " " + name);
+            label.setLabelFor(choice);
+            choice.addActionListener(event -> changeWindOutcome(removal, choice.getSelectedIndex() == 1));
+
+            JButton view = new JButton(getTextAt(RESOURCE_BUNDLE, "wind.view"));
+            view.addActionListener(event -> new EntityReadoutDialog(frame, true, entity).setVisible(true));
+            row.gridx = 0;
+            panel.add(new JLabel(side), row);
+            row.gridx++;
+            panel.add(label, row);
+            row.gridx++;
+            panel.add(choice, row);
+            row.gridx++;
+            panel.add(view, row);
+            row.gridy++;
+        }
+        row.weighty = 1;
+        panel.add(Box.createVerticalGlue(), row);
+        return panel;
+    }
+
+    private void changeWindOutcome(WindRemoval removal, boolean survived) {
+        tracker.setWindSurvival(removal, survived);
+        for (int i = 0; i < unitStatuses.size(); i++) {
+            UnitStatus status = unitStatuses.get(i);
+            if (status.getEntity() == removal.getEntity()) {
+                checkboxesTotaled.get(i).setSelected(status.isTotalLoss());
+                labelsUnitName.get(i).setText(status.getDesc());
+                updateWindReinforcement(i);
+            }
+        }
+        for (int i = 0; i < personStatuses.size(); i++) {
+            PersonStatus previous = personStatuses.get(i);
+            PersonStatus current = tracker.getPeopleStatus().get(previous.getId());
+            if (previous != current) {
+                // Keep manual personnel edits with the ruling they were made under.
+                savePersonStatus(i);
+                personStatuses.set(i, current);
+                hitSliders.get(i).setValue(Math.min(5, current.getHits()));
+                miaButtons.get(i).setSelected(current.isMissing());
+                kiaButtons.get(i).setSelected(current.isDead());
+            }
+        }
+    }
+
     // region Make Unit Status
 
     /**
@@ -450,6 +523,10 @@ public class ResolveScenarioWizardDialog extends JDialog {
             chkTotaled.setName("chkTotaled");
             chkTotaled.getAccessibleContext().setAccessibleName(resourceMap.getString("totaled"));
             chkTotaled.setSelected(status.isTotalLoss());
+            if (tracker.isWindRemoval(unit.getId())) {
+                chkTotaled.setEnabled(false);
+                chkTotaled.setToolTipText(getTextAt(RESOURCE_BUNDLE, "wind.totalLoss.tooltip"));
+            }
             chkTotaled.setName(Integer.toString(unitIndex));
             chkTotaled.setActionCommand(unit.getId().toString());
             chkTotaled.addItemListener(new CheckTotalListener());
@@ -1347,7 +1424,10 @@ public class ResolveScenarioWizardDialog extends JDialog {
         instructions.setLineWrap(true);
         instructions.setWrapStyleWord(true);
         instructions.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder(resourceMap.getString(
-              "txtInstructions.title")), BorderFactory.createEmptyBorder(5, 5, 5, 5)));
+              "txtInstructions.title")), BorderFactory.createEmptyBorder(scaleForGUI(5), scaleForGUI(5),
+              scaleForGUI(5), scaleForGUI(5))));
+        // Before pack(), a wrapping text area with no width requests just one line on the first tab.
+        instructions.setSize(scaleForGUI(800), instructions.getPreferredSize().height);
 
         JPanel container = new JPanel(new GridBagLayout());
         GridBagConstraints gridBagConstraints = new GridBagConstraints();
@@ -1382,10 +1462,18 @@ public class ResolveScenarioWizardDialog extends JDialog {
     private void updateFromUnitsTab() {
         for (JCheckBox box : checkboxesTotaled) {
             UUID id = UUID.fromString(box.getActionCommand());
+            if (tracker.isWindRemoval(id)) {
+                continue;
+            }
             objectiveProcessor.updateObjectiveEntityState(tracker.getAllInvolvedUnits().get(id),
                   false,
                   box.isSelected(),
                   !tracker.playerHasBattlefieldControl());
+        }
+        for (WindRemoval removal : tracker.getWindRemovals()) {
+            // A survivor goes home even if immobilized. It has not necessarily reached a map edge.
+            objectiveProcessor.updateObjectiveEntityState(removal.getEntity(), false,
+                  removal.getEntity().isDestroyed(), false);
         }
     }
 
@@ -1587,6 +1675,15 @@ public class ResolveScenarioWizardDialog extends JDialog {
 
     // region Finish
 
+    private void savePersonStatus(int index) {
+        PersonStatus status = personStatuses.get(index);
+        if (hitSliders.get(index).isEnabled()) {
+            status.setHits(hitSliders.get(index).getValue());
+        }
+        status.setMissing(miaButtons.get(index).isSelected());
+        status.setDead(kiaButtons.get(index).isSelected());
+    }
+
     /**
      * End the wizard and update everything in the game that results from it.
      */
@@ -1602,13 +1699,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
 
         // now personnel
         for (int i = 0; i < personStatuses.size(); i++) {
-            PersonStatus status = personStatuses.get(i);
-
-            if (hitSliders.get(i).isEnabled()) {
-                status.setHits(hitSliders.get(i).getValue());
-            }
-            status.setMissing(miaButtons.get(i).isSelected());
-            status.setDead(kiaButtons.get(i).isSelected());
+            savePersonStatus(i);
         }
 
         // now prisoners
@@ -1770,7 +1861,7 @@ public class ResolveScenarioWizardDialog extends JDialog {
                 case KILLS_PANEL -> !tracker.getKillCredits().isEmpty();
                 case REWARD_PANEL -> !loots.isEmpty();
                 case PREVIEW_PANEL -> true;
-                default -> false;
+                default -> tabMain.getComponentAt(i) == windPanel;
             };
             tabMain.setEnabledAt(i, enable);
         }
@@ -2015,7 +2106,11 @@ public class ResolveScenarioWizardDialog extends JDialog {
             checkSalvageRights();
         } else {
             labelsUnitName.get(unitIndex).setText(unitStatus.getDesc());
-            chkReinforcements.get(unitIndex).setEnabled(unitStatus.getUnit().isFunctional());
+            if (tracker.isWindRemoval(id)) {
+                updateWindReinforcement(unitIndex);
+            } else {
+                chkReinforcements.get(unitIndex).setEnabled(unitStatus.getUnit().isFunctional());
+            }
         }
     }
 
@@ -2113,6 +2208,16 @@ public class ResolveScenarioWizardDialog extends JDialog {
 
         ObjectiveCheckboxEntry(JCheckBox checkbox) {
             this.checkbox = checkbox;
+        }
+    }
+
+    private void updateWindReinforcement(int index) {
+        JCheckBox reinforcement = chkReinforcements.get(index);
+        UnitStatus status = unitStatuses.get(index);
+        boolean available = !status.isTotalLoss() && Unit.isFunctional(status.getEntity());
+        reinforcement.setEnabled(available);
+        if (!available) {
+            reinforcement.setSelected(false);
         }
     }
 

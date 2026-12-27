@@ -226,10 +226,7 @@ public class MissionViewPanel extends JScrollablePanel {
 
         // === Dashboard: all gauges grouped together, most important first ===
         // Enemy morale (always shown for AtB contracts).
-        final MoraleBar.MoraleDisplay moraleDisplay = MoraleBar.getMoraleDisplay(mission);
-        MoraleBar moraleBar = new MoraleBar(moraleDisplay.barLevel(), moraleDisplay.label());
-        moraleBar.setToolTipText(wordWrap(moraleDisplay.tooltip()));
-        addGaugeRow(moraleBar, y++);
+        addGaugeRow(new MoraleBar(mission), y++);
 
         // The victory and defeat points the next morale check will weigh, so players can see what their battles earn
         if (isBattleRecordShown(campaign.getLocalDate(), mission)) {

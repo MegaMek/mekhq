@@ -968,16 +968,7 @@ public final class CommandCenterTab extends CampaignGuiTab {
         refreshProcurementList();
         refreshObjectives();
 
-        refreshGeneralLog();
-        refreshSkillLog();
-        refreshBattleLog();
-        refreshPoliticsLog();
-        refreshPersonnelLog();
-        refreshMedicalLog();
-        refreshFinancesLog();
-        refreshAcquisitionsLog();
-        refreshTechnicalLog();
-        refreshAggregateLog();
+        refreshLogs();
     }
 
     /**
@@ -1144,84 +1135,11 @@ public final class CommandCenterTab extends CampaignGuiTab {
         procurementTotalCostLabel.setText(String.format(formatString, totalCostString));
     }
 
-    /**
-     * Initialize a new daily log report
-     */
-    private void initLog() {
+    private void refreshLogs() {
         DailyReportLog reportLog = getCampaign().getDailyReportLog();
-
-        pnlGeneralLog.refreshLog(reportLog.getHtml(GENERAL));
-        reportLog.fetchAndClearNew(GENERAL);
-
-        pnlSkillLog.refreshLog(reportLog.getHtml(SKILL_CHECKS));
-        reportLog.fetchAndClearNew(SKILL_CHECKS);
-
-        pnlBattleLog.refreshLog(reportLog.getHtml(BATTLE));
-        reportLog.fetchAndClearNew(BATTLE);
-
-        pnlPoliticsLog.refreshLog(reportLog.getHtml(POLITICS));
-        reportLog.fetchAndClearNew(POLITICS);
-
-        pnlPersonnelLog.refreshLog(reportLog.getHtml(PERSONNEL));
-        reportLog.fetchAndClearNew(PERSONNEL);
-
-        pnlMedicalLog.refreshLog(reportLog.getHtml(MEDICAL));
-        reportLog.fetchAndClearNew(MEDICAL);
-
-        pnlFinancesLog.refreshLog(reportLog.getHtml(FINANCES));
-        reportLog.fetchAndClearNew(FINANCES);
-
-        pnlAcquisitionsLog.refreshLog(reportLog.getHtml(ACQUISITIONS));
-        reportLog.fetchAndClearNew(ACQUISITIONS);
-
-        pnlTechnicalLog.refreshLog(reportLog.getHtml(TECHNICAL));
-        reportLog.fetchAndClearNew(TECHNICAL);
-
-        pnlAggregateLog.refreshLog(reportLog.getHtml(AGGREGATE));
-        reportLog.fetchAndClearNew(AGGREGATE);
-    }
-
-    /**
-     * append new reports to the daily log report
-     */
-    synchronized private void refreshGeneralLog() {
-        pnlGeneralLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(GENERAL), GENERAL);
-    }
-
-    synchronized private void refreshSkillLog() {
-        pnlSkillLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(SKILL_CHECKS), SKILL_CHECKS);
-    }
-
-    synchronized private void refreshBattleLog() {
-        pnlBattleLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(BATTLE), BATTLE);
-    }
-
-    synchronized private void refreshPoliticsLog() {
-        pnlPoliticsLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(POLITICS), POLITICS);
-    }
-
-    synchronized private void refreshPersonnelLog() {
-        pnlPersonnelLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(PERSONNEL), PERSONNEL);
-    }
-
-    synchronized private void refreshMedicalLog() {
-        pnlMedicalLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(MEDICAL), MEDICAL);
-    }
-
-    synchronized private void refreshFinancesLog() {
-        pnlFinancesLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(FINANCES), FINANCES);
-    }
-
-    synchronized private void refreshAcquisitionsLog() {
-        pnlAcquisitionsLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(ACQUISITIONS), ACQUISITIONS);
-    }
-
-    synchronized private void refreshTechnicalLog() {
-        pnlTechnicalLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(TECHNICAL), TECHNICAL);
-    }
-
-    synchronized private void refreshAggregateLog() {
-        pnlAggregateLog.appendLog(getCampaign().getDailyReportLog().fetchAndClearNew(AGGREGATE), AGGREGATE);
+        for (DailyReportType type : DailyReportType.values()) {
+            getLogPanel(type).updateLog(reportLog, type);
+        }
     }
 
     private final ActionScheduler procurementListScheduler = new ActionScheduler(this::refreshProcurementList);
@@ -1247,22 +1165,11 @@ public final class CommandCenterTab extends CampaignGuiTab {
     @Subscribe
     public void handle(ReportEvent ev) {
         // Dispatch onto the EDT regardless of caller thread. The Daily Report log panels are
-        // HTML-bearing JTextPanes; their appendLog path mutates the HTMLDocument and the JTextPane
+        // HTML-bearing JTextPanes; their update path mutates the HTMLDocument and the JTextPane
         // caret. Off-EDT writes here deadlocked with a queued DefaultCaret repaint runnable when
         // the worker fired ReportEvent during force generation (EDT held AWTTreeLock and wanted
         // the document read-lock; worker held the document write-lock).
-        SwingUtilities.invokeLater(() -> {
-            refreshGeneralLog();
-            refreshSkillLog();
-            refreshBattleLog();
-            refreshPoliticsLog();
-            refreshPersonnelLog();
-            refreshMedicalLog();
-            refreshFinancesLog();
-            refreshAcquisitionsLog();
-            refreshTechnicalLog();
-            refreshAggregateLog();
-        });
+        SwingUtilities.invokeLater(this::refreshLogs);
     }
 
     @Subscribe
@@ -1270,7 +1177,7 @@ public final class CommandCenterTab extends CampaignGuiTab {
         procurementListScheduler.schedule();
         basicInfoScheduler.schedule();
         objectivesScheduler.schedule();
-        initLog();
+        refreshLogs();
     }
 
     @Subscribe

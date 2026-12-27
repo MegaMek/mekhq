@@ -48,15 +48,21 @@ import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventEffected
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventEffectedPersonnelType.SUPPORT_PERSONNEL;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventResponseQuality.RESPONSE_NEUTRAL;
 import static mekhq.campaign.randomEvents.randomEventsSystem.RandomEventResultEffect.*;
+import static mekhq.utilities.ReportingUtilities.stripHtmlTags;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
@@ -73,15 +79,21 @@ import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCampaignState;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.contract.ChaosContract;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.universe.Faction;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 
 class RandomEventEffectsManagerTest {
@@ -888,6 +900,114 @@ class RandomEventEffectsManagerTest {
 
         assertTrue(runEffectForType("POISON", List.of(COMBAT_PERSONNEL), 2).getMechanicalEffectsReport().isBlank());
         assertEquals(0, soldier.getFatigueDirect());
+    }
+
+    @Nested
+    class AbandonedToDie {
+        private static final RandomEventData EVENT = new RandomEventLibraries(true)
+                                                          .getPrisonerEvent("ABANDONED_TO_DIE", true);
+
+        private final PlayerForce force = mock(PlayerForce.class, CALLS_REAL_METHODS);
+
+        @BeforeEach
+        void setUp() {
+            force.setHumanResources(mockCampaign.getPlayerForce().getHumanResources());
+            force.setTemporaryPrisonerCapacity(100);
+            when(mockCampaign.getPlayerForce()).thenReturn(force);
+            when(mockCampaign.getActiveContracts()).thenReturn(List.of(mock(AbstractContract.class)));
+            when(mockCampaignOptions.get(CampaignOption.USE_CHAOS_REPUTATION)).thenReturn(true);
+            when(mockCampaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(true);
+        }
+
+        private String resolve(int choice, boolean success) {
+            try (MockedStatic<Compute> dice = mockStatic(Compute.class)) {
+                dice.when(Compute::d6).thenReturn(2);
+                dice.when(() -> Compute.d6(1)).thenReturn(4);
+                RandomEventEffectsManager manager = new RandomEventEffectsManager(mockCampaign, EVENT, choice, success);
+                return stripHtmlTags(manager.getMechanicalEffectsReport());
+            }
+        }
+
+        @ParameterizedTest
+        @CsvSource({
+              "0, true, 6, 6",
+              "0, false, 6, 5",
+              "1, true, -3, -3",
+              "1, false, -3, -4",
+              "2, true, 0, 0",
+              "2, false, 0, -1"
+        })
+        void campaignReputationAndPrisoners(int choice, boolean success, int before, int after) {
+            force.setChaosCampaignReputation(before);
+
+            String report = resolve(choice, success);
+
+            assertEquals(after, force.getChaosCampaignReputation());
+            assertEquals(0, force.getRawCrimeRating());
+            assertNull(force.getCampOpsDateOfLastCrime());
+            assertEquals(success ? 95 : 85, force.getTemporaryPrisonerCapacity());
+            verify(force.getHumanResources(), times(2)).recruitPerson(eq(mockCampaign), any(Person.class),
+                  eq(PrisonerStatus.PRISONER), eq(true), eq(false), eq(false));
+            assertTrue(report.contains("2 prisoners"));
+            if (success) {
+                assertFalse(report.contains("Reputation"));
+            } else {
+                assertTrue(report.contains("base Reputation has been decreased by 1."));
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { true, false })
+        void personalReputationOnlyPenalizesEmployees(boolean success) {
+            when(mockCampaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(false);
+            Person employee = new Person(mockCampaign, "MERC");
+            employee.setCriminalRecord(-2);
+            Person follower = new Person(mockCampaign, "MERC");
+            follower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of(follower, employee));
+
+            String report = resolve(0, success);
+
+            assertEquals(success ? -2 : -3, employee.getCriminalRecord());
+            assertEquals(0, follower.getCriminalRecord());
+            assertEquals(0, force.getChaosCampaignReputation());
+            assertFalse(report.contains("Reputation"));
+            if (success) {
+                assertFalse(report.contains("Criminal Record"));
+            } else {
+                assertTrue(report.contains("Criminal Record penalty of 1."));
+            }
+        }
+
+        @Test
+        void noEmployeesNoCriminalRecordReport() {
+            when(mockCampaignOptions.get(CampaignOption.CAMPAIGN_LEVEL_CHAOS_REPUTATION)).thenReturn(false);
+            Person follower = new Person(mockCampaign, "MERC");
+            follower.setStatus(PersonnelStatus.CAMP_FOLLOWER);
+            when(force.getHumanResources().getPersonnelFilteringOutDeparted()).thenReturn(List.of(follower));
+
+            assertFalse(resolve(0, false).contains("Criminal Record"));
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = { true, false })
+        void camOpsAddsToExistingPenaltyAndDatesOnlyCrimes(boolean success) {
+            when(mockCampaignOptions.get(CampaignOption.USE_CHAOS_REPUTATION)).thenReturn(false);
+            LocalDate lastCrime = mockCampaign.getLocalDate().minusDays(10);
+            force.setCampOpsDateOfLastCrime(lastCrime);
+            force.setCamOpsCrimeRating(-3);
+
+            String report = resolve(0, success);
+
+            assertEquals(success ? -3 : -7, force.getRawCrimeRating());
+            assertEquals(success ? lastCrime : mockCampaign.getLocalDate(), force.getCampOpsDateOfLastCrime());
+            assertEquals(0, force.getChaosCampaignReputation());
+            if (success) {
+                assertFalse(report.contains("Crime Rating"));
+            } else {
+                assertTrue(report.contains("Crime Rating has decreased by 4."));
+            }
+        }
     }
 
     // -----------------------------------------------------------------------

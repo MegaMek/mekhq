@@ -126,6 +126,33 @@ class MissionViewPanelTest {
               MissionViewPanel.currentLocationDescription(campaignInSpace(OTHER_SYSTEM, false)));
     }
 
+    @Test
+    void peacefulContractShowsTheMoraleHeldForTheNextRaid() {
+        final AbstractContract contract = contractAt(CONTRACT_SYSTEM, true);
+        when(contract.isPeaceful()).thenReturn(true);
+        when(contract.getMoraleLevel()).thenReturn(ContractMoraleLevel.DOMINATING);
+
+        final MoraleBar.MoraleDisplay display = MoraleBar.getMoraleDisplay(contract);
+        assertTrue(display.peaceful());
+        assertEquals(ContractMoraleLevel.DOMINATING, display.barLevel());
+        assertTrue(display.label().contains("Peaceful"));
+        assertTrue(display.label().contains("Dominating"));
+        assertTrue(display.tooltip().contains("Dominating"));
+        assertTrue(display.tooltip().contains("next raid"));
+    }
+
+    @Test
+    void activeContractKeepsItsMoraleLabelAndTooltip() {
+        final AbstractContract contract = contractAt(CONTRACT_SYSTEM, true);
+        when(contract.getMoraleLevel()).thenReturn(ContractMoraleLevel.ADVANCING);
+
+        final MoraleBar.MoraleDisplay display = MoraleBar.getMoraleDisplay(contract);
+        assertFalse(display.peaceful());
+        assertEquals(ContractMoraleLevel.ADVANCING, display.barLevel());
+        assertEquals("Advancing", display.label());
+        assertEquals(ContractMoraleLevel.ADVANCING.getToolTipText(), display.tooltip());
+    }
+
     // Battle record
 
     @Test

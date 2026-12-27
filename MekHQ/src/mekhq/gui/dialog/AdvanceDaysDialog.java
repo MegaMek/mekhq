@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.IsoFields;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import javax.swing.GroupLayout;
 import javax.swing.JButton;
@@ -50,6 +51,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
 
 import megamek.client.ui.buttons.MMButton;
 import megamek.client.ui.preferences.JIntNumberSpinnerPreference;
@@ -60,9 +62,9 @@ import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.dailyReportLog.DailyReportLog;
+import mekhq.campaign.enums.DailyReportType;
 import mekhq.campaign.events.ReportEvent;
 import mekhq.gui.CampaignGUI;
-import mekhq.gui.CommandCenterTab;
 import mekhq.gui.DailyReportLogPanel;
 import mekhq.gui.baseComponents.AbstractMHQDialogBasic;
 
@@ -71,7 +73,9 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
 
     // region Variable Declarations
     private final CampaignGUI gui;
-    private boolean running;
+    // The EDT increments at both batch boundaries: even is idle, odd is running. Workers see both the
+    // generation and the running state in one volatile read.
+    private volatile long advancementGeneration;
 
     private JSpinner spnDays;
     private JButton btnStartAdvancement;
@@ -107,11 +111,17 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
     }
 
     public boolean isRunning() {
-        return running;
+        return isRunning(advancementGeneration);
+    }
+
+    private static boolean isRunning(long generation) {
+        return (generation & 1) != 0;
     }
 
     public void setRunning(final boolean running) {
-        this.running = running;
+        if (running != isRunning()) {
+            advancementGeneration++;
+        }
     }
 
     public JSpinner getSpnDays() {
@@ -264,37 +274,17 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
     protected Container createCenterPane() {
         // Create Panel Components
         final JPanel advanceDaysDurationPanel = createDurationPanel();
-        CommandCenterTab commandCenterTab = gui.getCommandCenterTab();
-
         setDailyLogPanel(new DailyReportLogPanel(getGUI()));
-        getDailyLogPanel().refreshLog(commandCenterTab.getGeneralLog().getLogText());
-
         setSkillLogPanel(new DailyReportLogPanel(getGUI()));
-        getSkillLogPanel().refreshLog(commandCenterTab.getSkillLog().getLogText());
-
         setBattleLogPanel(new DailyReportLogPanel(getGUI()));
-        getBattleLogPanel().refreshLog(commandCenterTab.getBattleLog().getLogText());
-
         setPoliticsLogPanel(new DailyReportLogPanel(getGUI()));
-        getPoliticsLogPanel().refreshLog(commandCenterTab.getPoliticsLog().getLogText());
-
         setPersonnelLogPanel(new DailyReportLogPanel(getGUI()));
-        getPersonnelLogPanel().refreshLog(commandCenterTab.getPersonnelLog().getLogText());
-
         setMedicalLogPanel(new DailyReportLogPanel(getGUI()));
-        getMedicalLogPanel().refreshLog(commandCenterTab.getMedicalLog().getLogText());
-
         setFinancesLogPanel(new DailyReportLogPanel(getGUI()));
-        getFinancesLogPanel().refreshLog(commandCenterTab.getFinancesLog().getLogText());
-
         setAcquisitionsLogPanel(new DailyReportLogPanel(getGUI()));
-        getAcquisitionsLogPanel().refreshLog(commandCenterTab.getAcquisitionsLog().getLogText());
-
         setTechnicalLogPanel(new DailyReportLogPanel(getGUI()));
-        getTechnicalLogPanel().refreshLog(commandCenterTab.getTechnicalLog().getLogText());
-
         setAggregateLogPanel(new DailyReportLogPanel(getGUI()));
-        getAggregateLogPanel().refreshLog(commandCenterTab.getAggregateLog().getLogText());
+        refreshToday();
 
         EnhancedTabbedPane dailyReportTab = new EnhancedTabbedPane();
         addDailyReportTab(dailyReportTab, getDailyLogPanel(), GENERAL);
@@ -450,17 +440,7 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
         }
 
         setRunning(true);
-        boolean firstDay = true;
-        final List<String> generalReports = new ArrayList<>();
-        final List<String> skillReports = new ArrayList<>();
-        final List<String> battleReports = new ArrayList<>();
-        final List<String> politicsReports = new ArrayList<>();
-        final List<String> personnelReports = new ArrayList<>();
-        final List<String> medicalReports = new ArrayList<>();
-        final List<String> financesReports = new ArrayList<>();
-        final List<String> acquisitionsReports = new ArrayList<>();
-        final List<String> technicalReports = new ArrayList<>();
-        final List<String> aggregateReports = new ArrayList<>();
+        EnumMap<DailyReportType, List<List<String>>> reports = new EnumMap<>(DailyReportType.class);
         Campaign campaign = getGUI().getCampaign();
         getGUI().beginDayAdvanceBatch();
         try {
@@ -471,69 +451,12 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
                     }
 
                     final DailyReportLog reportLog = campaign.getDailyReportLog();
-                    final String generalReport = reportLog.getHtml(GENERAL);
-                    final String skillReport = reportLog.getHtml(SKILL_CHECKS);
-                    final String battleReport = reportLog.getHtml(BATTLE);
-                    final String politicsReport = reportLog.getHtml(POLITICS);
-                    final String personnelReport = reportLog.getHtml(PERSONNEL);
-                    final String medicalReport = reportLog.getHtml(MEDICAL);
-                    final String financesReport = reportLog.getHtml(FINANCES);
-                    final String acquisitionsReport = reportLog.getHtml(ACQUISITIONS);
-                    final String technicalReport = reportLog.getHtml(TECHNICAL);
-                    final String aggregateReport = reportLog.getHtml(AGGREGATE);
-                    if (firstDay) {
-                        getDailyLogPanel().refreshLog(generalReport);
-                        getSkillLogPanel().refreshLog(skillReport);
-                        getBattleLogPanel().refreshLog(battleReport);
-                        getPoliticsLogPanel().refreshLog(politicsReport);
-                        getPersonnelLogPanel().refreshLog(personnelReport);
-                        getMedicalLogPanel().refreshLog(medicalReport);
-                        getFinancesLogPanel().refreshLog(financesReport);
-                        getAcquisitionsLogPanel().refreshLog(acquisitionsReport);
-                        getTechnicalLogPanel().refreshLog(technicalReport);
-                        getAggregateLogPanel().refreshLog(aggregateReport);
-                        firstDay = false;
-                    } else {
-                        generalReports.add("<hr>");
-                        generalReports.add(generalReport);
-
-                        skillReports.add("<hr>");
-                        skillReports.add(skillReport);
-
-                        battleReports.add("<hr>");
-                        battleReports.add(battleReport);
-
-                        politicsReports.add("<hr>");
-                        politicsReports.add(politicsReport);
-
-                        personnelReports.add("<hr>");
-                        personnelReports.add(personnelReport);
-
-                        medicalReports.add("<hr>");
-                        medicalReports.add(medicalReport);
-
-                        financesReports.add("<hr>");
-                        financesReports.add(financesReport);
-
-                        acquisitionsReports.add("<hr>");
-                        acquisitionsReports.add(acquisitionsReport);
-
-                        technicalReports.add("<hr>");
-                        technicalReports.add(technicalReport);
-
-                        aggregateReports.add("<hr>");
-                        aggregateReports.add(aggregateReport);
+                    // The next day clears the live lists. Keep each entry intact, without consuming the Command
+                    // Center's pending notifications or appending those same entries twice.
+                    for (DailyReportType type : DailyReportType.values()) {
+                        reports.computeIfAbsent(type, key -> new ArrayList<>())
+                              .add(List.copyOf(reportLog.getLines(type)));
                     }
-                    generalReports.addAll(reportLog.fetchAndClearNew(GENERAL));
-                    skillReports.addAll(reportLog.fetchAndClearNew(SKILL_CHECKS));
-                    battleReports.addAll(reportLog.fetchAndClearNew(BATTLE));
-                    politicsReports.addAll(reportLog.fetchAndClearNew(POLITICS));
-                    personnelReports.addAll(reportLog.fetchAndClearNew(PERSONNEL));
-                    medicalReports.addAll(reportLog.fetchAndClearNew(MEDICAL));
-                    financesReports.addAll(reportLog.fetchAndClearNew(FINANCES));
-                    acquisitionsReports.addAll(reportLog.fetchAndClearNew(ACQUISITIONS));
-                    technicalReports.addAll(reportLog.fetchAndClearNew(TECHNICAL));
-                    aggregateReports.addAll(reportLog.fetchAndClearNew(AGGREGATE));
                 } catch (Exception ex) {
                     LOGGER.error("", ex);
                     break;
@@ -544,16 +467,7 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
             getGUI().endDayAdvanceBatch();
         }
 
-        getDailyLogPanel().appendLog(generalReports, GENERAL);
-        getSkillLogPanel().appendLog(skillReports, SKILL_CHECKS);
-        getBattleLogPanel().appendLog(battleReports, BATTLE);
-        getPoliticsLogPanel().appendLog(politicsReports, POLITICS);
-        getPersonnelLogPanel().appendLog(personnelReports, PERSONNEL);
-        getMedicalLogPanel().appendLog(medicalReports, MEDICAL);
-        getFinancesLogPanel().appendLog(financesReports, FINANCES);
-        getAcquisitionsLogPanel().appendLog(acquisitionsReports, ACQUISITIONS);
-        getTechnicalLogPanel().appendLog(technicalReports, TECHNICAL);
-        getAggregateLogPanel().appendLog(aggregateReports, AGGREGATE);
+        reports.forEach((type, entries) -> getLogPanel(type).refreshDays(entries));
 
         // We couldn't advance all days for some reason,
         // set the spinner to the number of remaining days
@@ -567,21 +481,41 @@ public class AdvanceDaysDialog extends AbstractMHQDialogBasic {
 
     @Subscribe(priority = 1)
     public void reportOverride(final ReportEvent evt) {
-        if (isRunning()) {
+        long generation = advancementGeneration;
+        if (isRunning(generation)) {
             evt.cancel();
         } else {
-            Campaign campaign = getGUI().getCampaign();
-            DailyReportLog reportLog = campaign.getDailyReportLog();
-            getDailyLogPanel().refreshLog(reportLog.getHtml(GENERAL));
-            getSkillLogPanel().refreshLog(reportLog.getHtml(SKILL_CHECKS));
-            getBattleLogPanel().refreshLog(reportLog.getHtml(BATTLE));
-            getPoliticsLogPanel().refreshLog(reportLog.getHtml(POLITICS));
-            getPersonnelLogPanel().refreshLog(reportLog.getHtml(PERSONNEL));
-            getMedicalLogPanel().refreshLog(reportLog.getHtml(MEDICAL));
-            getFinancesLogPanel().refreshLog(reportLog.getHtml(FINANCES));
-            getAcquisitionsLogPanel().refreshLog(reportLog.getHtml(ACQUISITIONS));
-            getTechnicalLogPanel().refreshLog(reportLog.getHtml(TECHNICAL));
-            getAggregateLogPanel().refreshLog(reportLog.getHtml(AGGREGATE));
+            // A whole batch can finish before the EDT runs this callback. Keep its multi-day preview intact.
+            SwingUtilities.invokeLater(() -> {
+                if (generation == advancementGeneration) {
+                    refreshToday();
+                }
+            });
         }
+    }
+
+    private void refreshToday() {
+        DailyReportLog reportLog = getGUI().getCampaign().getDailyReportLog();
+        for (DailyReportType type : DailyReportType.values()) {
+            DailyReportLogPanel panel = getLogPanel(type);
+            if (!reportLog.getHtml(type).equals(panel.getLogText())) {
+                panel.refreshDays(List.of(reportLog.getLines(type)));
+            }
+        }
+    }
+
+    private DailyReportLogPanel getLogPanel(DailyReportType type) {
+        return switch (type) {
+            case GENERAL -> getDailyLogPanel();
+            case SKILL_CHECKS -> getSkillLogPanel();
+            case BATTLE -> getBattleLogPanel();
+            case POLITICS -> getPoliticsLogPanel();
+            case PERSONNEL -> getPersonnelLogPanel();
+            case MEDICAL -> getMedicalLogPanel();
+            case FINANCES -> getFinancesLogPanel();
+            case ACQUISITIONS -> getAcquisitionsLogPanel();
+            case TECHNICAL -> getTechnicalLogPanel();
+            case AGGREGATE -> getAggregateLogPanel();
+        };
     }
 }
