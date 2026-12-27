@@ -90,7 +90,7 @@
 		<lastFormationId>3</lastFormationId>
 		<supportCommandFormationId>-1</supportCommandFormationId>
 		<contracts>
-			<contract type="mekhq.campaign.mission.contract.ChaosContract">
+			<contract type="mekhq.campaign.mission.contract.ShellContract">
 				<contractId>cf0e15eb-dd26-499c-b8af-1e7300118529</contractId>
 				<contractName>Fist and Falcon</contractName>
 				<nameIsOperationCodename>false</nameIsOperationCodename>
@@ -104,7 +104,7 @@
 				<contractNature>NORMAL</contractNature>
 				<sharesPercent>30</sharesPercent>
 				<consecutiveTrackResultTally>0</consecutiveTrackResultTally>
-				<missionStatus>SUCCESS</missionStatus>
+				<missionStatus>ACTIVE</missionStatus>
 				<salvagedByUnitValue>0 CSB</salvagedByUnitValue>
 				<salvagedByEmployerValue>0 CSB</salvagedByEmployerValue>
 				<withheldSupportPayments>0 CSB</withheldSupportPayments>
@@ -116,329 +116,37 @@
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>BLUE</color>
-					<negotiator>
-						<person id="b929b692-687d-4d74-bd1c-baef27920ef7" type="mekhq.campaign.personnel.Person">
-							<id>b929b692-687d-4d74-bd1c-baef27920ef7</id>
-							<givenName>Kamal</givenName>
-							<surname></surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>CJF</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<phenotype>MEKWARRIOR</phenotype>
-							<bloodhouse>Eodrap</bloodhouse>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>AA_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<hasGainedVeterancySPA>true</hasGainedVeterancySPA>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3041-09-16</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>10</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Training</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>5</level>
-								<bonus>1</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>1</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Tracking/Any</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<advantages>clan_pilot_training</advantages>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>4</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>5</ambitionDescriptionIndex>
-							<greed>OVERREACHING</greed>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<socialDescriptionIndex>4</socialDescriptionIndex>
-							<personalityQuirk>COMPETITIVE_NATURE</personalityQuirk>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>48</performanceExamScore>
-							<personalityDescription>Kamal always pushes for more than he can realistically handle. Whether it&apos;s taking on impossible missions, making reckless bets, or biting off more than he can chew, he refuses to accept his limits, often to his own detriment. Kamal turns everything into a competition. Who gets the most confirmed kills? Who takes out the enemy &apos;Mek fastest? Who can pee the furthest? If there&apos;s a scoreboard, real or imaginary, Kamal&apos;s keeping track. His star puts up with it - mostly because, despite all the trash talk, he always buys the first round of drinks. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 48%&lt;br&gt;&lt;br&gt;- Bites off more than they can shoot. Leaves cleanup for the rest of us.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>true</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</negotiator>
-					<liaison>
-						<person id="c04da7c9-2670-440c-94a4-920321429888" type="mekhq.campaign.personnel.Person">
-							<id>c04da7c9-2670-440c-94a4-920321429888</id>
-							<givenName>Arie</givenName>
-							<surname></surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>CJF</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<phenotype>MEKWARRIOR</phenotype>
-							<bloodhouse>ChiLi</bloodhouse>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>AB_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<hasGainedVeterancySPA>true</hasGainedVeterancySPA>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3044-06-05</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>10</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>5</level>
-								<bonus>1</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Tech/Jets</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>4</level>
-								<bonus>1</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Artillery</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<advantages>clan_pilot_training::flaw_unfit</advantages>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>4</aggressionDescriptionIndex>
-							<ambition>ARROGANT</ambition>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greedDescriptionIndex>1</greedDescriptionIndex>
-							<social>RECEPTIVE</social>
-							<socialDescriptionIndex>2</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>2</personalityQuirkDescriptionIndex>
-							<performanceExamScore>47</performanceExamScore>
-							<personalityDescription>Arie never doubts himself, even when he absolutely should. He struts into battle like he&apos;s already won and dismisses any challenge with a smirk. If someone questions his skills, he&apos;ll be the first to bet his wages on proving them wrong. Arie picks up on unspoken words and subtle cues, adjusting his approach based on the emotions and ideas of those around him. His ability to read people makes him an effective leader, negotiator, and ally. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 47%&lt;br&gt;&lt;br&gt;- Never doubts, even when wrong. Swagger first, strategy later.&lt;br&gt;- Reads the room better than the brief.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>true</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</liaison>
 				</employerData>
 				<enemyData>
-					<factionCode>PIR</factionCode>
-					<displayName>Pirate</displayName>
+					<factionCode>LA</factionCode>
+					<displayName>Lyran Alliance</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>RED</color>
 					<batchallAccepted>true</batchallAccepted>
-					<opposingCommander>
-						<person id="7e43db82-6460-4c53-8720-31e17cfd3380" type="mekhq.campaign.personnel.Person">
-							<id>7e43db82-6460-4c53-8720-31e17cfd3380</id>
-							<givenName>Essie</givenName>
-							<surname>Ogola</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>PIR</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>AO_NEGATIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3029-10-19</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>7</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Training</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Small Arms</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Artillery</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>5</aggressionDescriptionIndex>
-							<ambition>OPPORTUNISTIC</ambition>
-							<ambitionDescriptionIndex>1</ambitionDescriptionIndex>
-							<greed>SHREWD</greed>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<socialDescriptionIndex>2</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>2</personalityQuirkDescriptionIndex>
-							<performanceExamScore>53</performanceExamScore>
-							<personalityDescription>Essie doesn&apos;t wait for chances, she takes them, regardless of the cost. Allies, morals, and promises are all secondary to survival and success. If there&apos;s a gap to exploit, she&apos;ll find it, and if there isn&apos;t one, she&apos;ll make one. Essie has a sharp eye for opportunities and a mind built for strategy. She quickly size up situations, makes smart decisions, and always seems to be one step ahead of the competition. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 53%&lt;br&gt;&lt;br&gt;- Takes chances without hesitation. Morals are optional, results aren&apos;t.&lt;br&gt;- Quick thinker, always three steps ahead and already cashing in.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>true</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</opposingCommander>
 				</enemyData>
 				<contractTerms>
 					<payRate>STEP_SEVEN</payRate>
-					<support>STEP_SEVEN</support>
-					<transport>STEP_SEVEN</transport>
-					<salvageRights>STEP_SEVEN</salvageRights>
-					<commandRights>STEP_SEVEN</commandRights>
+					<support>STEP_ONE</support>
+					<transport>STEP_ONE</transport>
+					<salvageRights>STEP_THIRTEEN</salvageRights>
+					<commandRights>STEP_ELEVEN</commandRights>
 				</contractTerms>
 				<objectiveData>
-					<playerObjectiveType>GARRISON_DUTY</playerObjectiveType>
+					<playerObjectiveType>DIVERSIONARY_RAID</playerObjectiveType>
 					<opposingObjectiveType>UNDEFINED</opposingObjectiveType>
 				</objectiveData>
 				<contractFinanceData>
 					<transport>0 CSB</transport>
-					<monthlyPay>38196 CSB</monthlyPay>
+					<monthlyPay>0 CSB</monthlyPay>
 					<combatPay>0 CSB</combatPay>
 				</contractFinanceData>
 				<scheduleData>
+					<startDate>3071-05-14</startDate>
 					<lengthInMonths>0</lengthInMonths>
 				</scheduleData>
 				<systemsTargetData>
-					<systemId>Unknown System</systemId>
+					<systemId>Great X</systemId>
 				</systemsTargetData>
 				<rentedFacilitiesData>
 					<hospitalBeds>0</hospitalBeds>
@@ -476,7 +184,7 @@
 						<startingAnyNWy>-1</startingAnyNWy>
 						<startingAnySEx>-1</startingAnySEx>
 						<startingAnySEy>-1</startingAnySEy>
-						<status>DRAW</status>
+						<status>CURRENT</status>
 						<isCrisis>false</isCrisis>
 						<id>1</id>
 						<linkedScenarioID>0</linkedScenarioID>
@@ -510,7 +218,6 @@
 		<initiativeMaxBonus>1</initiativeMaxBonus>
 		<dailyReportLog>
 			<report type="GENERAL">
-				<reportLine><![CDATA[<b>Fist and Falcon</b> used the old contract format, which is not compatible with the new system. It has been closed out as a Perfect Success and any outstanding payouts have been settled.]]></reportLine>
 			</report>
 			<report type="BATTLE">
 			</report>
@@ -4173,14 +3880,6 @@
 		</formation>
 	</formations>
 	<finances>
-		<transactions>
-			<transaction>
-				<type>CONTRACT_PAYMENT</type>
-				<date>3071-05-14</date>
-				<amount>38196 CSB</amount>
-				<description>Outstanding payout for Fist and Falcon (legacy contract closeout).</description>
-			</transaction>
-		</transactions>
 		<loanDefaults>0</loanDefaults>
 		<failedCollateral>0</failedCollateral>
 	</finances>

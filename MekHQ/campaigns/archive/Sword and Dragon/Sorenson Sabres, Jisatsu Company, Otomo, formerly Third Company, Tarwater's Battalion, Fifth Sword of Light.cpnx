@@ -90,7 +90,7 @@
 		<lastFormationId>4</lastFormationId>
 		<supportCommandFormationId>-1</supportCommandFormationId>
 		<contracts>
-			<contract type="mekhq.campaign.mission.contract.ChaosContract">
+			<contract type="mekhq.campaign.mission.contract.ShellContract">
 				<contractId>6a8189c0-d4bb-4771-99bc-400db012689c</contractId>
 				<contractName>Touchpoint: Ubidi</contractName>
 				<nameIsOperationCodename>false</nameIsOperationCodename>
@@ -109,7 +109,7 @@
 				<contractNature>NORMAL</contractNature>
 				<sharesPercent>30</sharesPercent>
 				<consecutiveTrackResultTally>0</consecutiveTrackResultTally>
-				<missionStatus>SUCCESS</missionStatus>
+				<missionStatus>ACTIVE</missionStatus>
 				<salvagedByUnitValue>0 CSB</salvagedByUnitValue>
 				<salvagedByEmployerValue>0 CSB</salvagedByEmployerValue>
 				<withheldSupportPayments>0 CSB</withheldSupportPayments>
@@ -121,303 +121,37 @@
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>BLUE</color>
-					<negotiator>
-						<person id="d77179ea-fdfb-4641-9a02-3b0a60759590" type="mekhq.campaign.personnel.Person">
-							<id>d77179ea-fdfb-4641-9a02-3b0a60759590</id>
-							<givenName>Esin</givenName>
-							<surname>Avsar</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>DC</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>BO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3021-10-18</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>6</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>5</aggressionDescriptionIndex>
-							<ambition>RUTHLESS</ambition>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<social>ENCOURAGING</social>
-							<socialDescriptionIndex>3</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>0</personalityQuirkDescriptionIndex>
-							<performanceExamScore>51</performanceExamScore>
-							<personalityDescription>Esin plays the long game, outmaneuvering competitors before they even realize there&apos;s a game being played. She makes alliances when they serve her goals, breaks them when they don&apos;t, and never loses sight of the bigger picture, her rise to the top. Esin has a way of making people believe in themselves, even when they don&apos;t. Her steady confidence and unwavering support push others beyond their limits, proving that they&apos;re stronger than they ever realized. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 51%&lt;br&gt;&lt;br&gt;- Strategic, cold, and calculating. Plays the game better than anyone.&lt;br&gt;- Boosts confidence in others, makes people hit harder than they think they can.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</negotiator>
-					<liaison>
-						<person id="bd096de2-3c31-431a-b5be-9ce776d8e030" type="mekhq.campaign.personnel.Person">
-							<id>bd096de2-3c31-431a-b5be-9ce776d8e030</id>
-							<givenName>Fabiola</givenName>
-							<surname>Landler</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>DC</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>AO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3020-11-27</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>11</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Training</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Small Arms</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>CONFIDENT</aggression>
-							<aggressionDescriptionIndex>0</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>3</ambitionDescriptionIndex>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<social>NEGLECTFUL</social>
-							<socialDescriptionIndex>0</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>51</performanceExamScore>
-							<personalityDescription>Fabiola carries herself with an effortless certainty, believing there&apos;s no challenge too great to overcome. Whether leading a charge or staring down an enemy, she radiates a calm assurance that inspires allies and unsettles foes. Fabiola doesn&apos;t intentionally ignore responsibilities, she just gets caught up in her own world. Whether it&apos;s distractions, forgetfulness, or a lack of organization, things tend to slip through the cracks more often than they should. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 51%&lt;br&gt;&lt;br&gt;- Calm assurance. Inspires teammates, unnerves enemies. Confidence backed by presence.&lt;br&gt;- Forgetful or just doesn&apos;t care, still a liability.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</liaison>
 				</employerData>
 				<enemyData>
-					<factionCode>PIR</factionCode>
-					<displayName>Pirate</displayName>
+					<factionCode>FS</factionCode>
+					<displayName>Federated Suns</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>RED</color>
 					<batchallAccepted>true</batchallAccepted>
-					<opposingCommander>
-						<person id="b1e95c3f-54b3-44fe-9199-1d735e481d59" type="mekhq.campaign.personnel.Person">
-							<id>b1e95c3f-54b3-44fe-9199-1d735e481d59</id>
-							<givenName>Allison</givenName>
-							<surname>Jullien</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>PIR</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>BO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3020-02-20</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>11</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Zero-G Operations</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Sensor Operations</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>BOLD</aggression>
-							<aggressionDescriptionIndex>2</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>0</ambitionDescriptionIndex>
-							<greedDescriptionIndex>5</greedDescriptionIndex>
-							<social>INDIFFERENT</social>
-							<socialDescriptionIndex>5</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>53</performanceExamScore>
-							<personalityDescription>Allison walks into every fight like she owns the battlefield, radiating confidence and daring anyone to prove her wrong. Whether it&apos;s leading the charge or taunting an enemy over open comms, she thrives on being the center of attention, and usually has the skills to back it up. Allison isn&apos;t heartless, just detached. She doesn&apos;t feel the need to intervene, fix things, or fight for anything beyond her own survival. If someone expects her to care, they&apos;ll be sorely disappointed. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 53%&lt;br&gt;&lt;br&gt;- Owns every fight. Loud, showy, competent. Uses confidence as a weapon.&lt;br&gt;- Detached, not cruel, but don&apos;t count on backup.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>true</prefersMen>
-							<prefersWomen>false</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</opposingCommander>
 				</enemyData>
 				<contractTerms>
 					<payRate>STEP_SEVEN</payRate>
-					<support>STEP_SEVEN</support>
-					<transport>STEP_SEVEN</transport>
-					<salvageRights>STEP_SEVEN</salvageRights>
-					<commandRights>STEP_SEVEN</commandRights>
+					<support>STEP_ONE</support>
+					<transport>STEP_ONE</transport>
+					<salvageRights>STEP_THIRTEEN</salvageRights>
+					<commandRights>STEP_ELEVEN</commandRights>
 				</contractTerms>
 				<objectiveData>
-					<playerObjectiveType>GARRISON_DUTY</playerObjectiveType>
+					<playerObjectiveType>RECON_RAID</playerObjectiveType>
 					<opposingObjectiveType>UNDEFINED</opposingObjectiveType>
 				</objectiveData>
 				<contractFinanceData>
 					<transport>0 CSB</transport>
-					<monthlyPay>67137 CSB</monthlyPay>
+					<monthlyPay>0 CSB</monthlyPay>
 					<combatPay>0 CSB</combatPay>
 				</contractFinanceData>
 				<scheduleData>
+					<startDate>3048-08-19</startDate>
 					<lengthInMonths>0</lengthInMonths>
 				</scheduleData>
 				<systemsTargetData>
-					<systemId>Unknown System</systemId>
+					<systemId>Udibi</systemId>
 				</systemsTargetData>
 				<rentedFacilitiesData>
 					<hospitalBeds>0</hospitalBeds>
@@ -451,7 +185,7 @@
 						<startingAnyNWy>-1</startingAnyNWy>
 						<startingAnySEx>-1</startingAnySEx>
 						<startingAnySEy>-1</startingAnySEy>
-						<status>DRAW</status>
+						<status>CURRENT</status>
 						<isCrisis>false</isCrisis>
 						<id>1</id>
 						<linkedScenarioID>0</linkedScenarioID>
@@ -485,7 +219,6 @@
 		<initiativeMaxBonus>1</initiativeMaxBonus>
 		<dailyReportLog>
 			<report type="GENERAL">
-				<reportLine><![CDATA[<b>Touchpoint: Ubidi</b> used the old contract format, which is not compatible with the new system. It has been closed out as a Perfect Success and any outstanding payouts have been settled.]]></reportLine>
 			</report>
 			<report type="BATTLE">
 			</report>
@@ -3743,14 +3476,6 @@
 		</formation>
 	</formations>
 	<finances>
-		<transactions>
-			<transaction>
-				<type>CONTRACT_PAYMENT</type>
-				<date>3048-08-19</date>
-				<amount>67137 CSB</amount>
-				<description>Outstanding payout for Touchpoint: Ubidi (legacy contract closeout).</description>
-			</transaction>
-		</transactions>
 		<loanDefaults>0</loanDefaults>
 		<failedCollateral>0</failedCollateral>
 	</finances>

@@ -90,7 +90,7 @@
 		<lastFormationId>4</lastFormationId>
 		<supportCommandFormationId>-1</supportCommandFormationId>
 		<contracts>
-			<contract type="mekhq.campaign.mission.contract.ChaosContract">
+			<contract type="mekhq.campaign.mission.contract.ShellContract">
 				<contractId>b7e3d49d-c40b-47f4-8835-7b5ba1ea0a7b</contractId>
 				<contractName>Fist and Falcon</contractName>
 				<nameIsOperationCodename>false</nameIsOperationCodename>
@@ -106,7 +106,7 @@
 				<contractNature>NORMAL</contractNature>
 				<sharesPercent>30</sharesPercent>
 				<consecutiveTrackResultTally>0</consecutiveTrackResultTally>
-				<missionStatus>SUCCESS</missionStatus>
+				<missionStatus>ACTIVE</missionStatus>
 				<salvagedByUnitValue>0 CSB</salvagedByUnitValue>
 				<salvagedByEmployerValue>0 CSB</salvagedByEmployerValue>
 				<withheldSupportPayments>0 CSB</withheldSupportPayments>
@@ -118,307 +118,21 @@
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>BLUE</color>
-					<negotiator>
-						<person id="f3719499-65b3-4092-a03f-81884b7f4a6a" type="mekhq.campaign.personnel.Person">
-							<id>f3719499-65b3-4092-a03f-81884b7f4a6a</id>
-							<givenName>Larry</givenName>
-							<surname>Tuncay</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>LA</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>OO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3042-03-03</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>15</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Sensor Operations</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>5</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greed>SELF_SERVING</greed>
-							<greedDescriptionIndex>2</greedDescriptionIndex>
-							<socialDescriptionIndex>4</socialDescriptionIndex>
-							<personalityQuirk>PANTSLESS</personalityQuirk>
-							<personalityQuirkDescriptionIndex>0</personalityQuirkDescriptionIndex>
-							<performanceExamScore>50</performanceExamScore>
-							<personalityDescription>Larry makes it seem like he&apos;s a team player, but everything he does is carefully crafted to benefit himself first. He&apos;s always angling for the best outcome for him, making sure that when the dust settles, he&apos;s the one standing on top. Larry storms into battle bare-legged and completely unbothered, treating the absence of pants like it&apos;s a tactical decision. If anyone asks, he&apos;ll claim it&apos;s for better mobility - but really, he just hates the feel of fabric on his legs. &quot;Look, pants slow me down. You want me fast, or you want me fashionable?&quot; </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 50%&lt;br&gt;&lt;br&gt;- Acts like a team player, until there&apos;s something better on the table.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</negotiator>
-					<liaison>
-						<person id="21e25e40-e72a-447c-9914-3db69e5a9b59" type="mekhq.campaign.personnel.Person">
-							<id>21e25e40-e72a-447c-9914-3db69e5a9b59</id>
-							<givenName>Mustafa</givenName>
-							<surname>Muselimian</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>LA</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>OO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<hasGainedVeterancySPA>true</hasGainedVeterancySPA>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3035-10-17</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>12</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>5</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Stealth</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>5</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Forgery</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Tracking/Any</type>
-								<level>5</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>2</aggressionDescriptionIndex>
-							<ambition>PERSISTENT</ambition>
-							<ambitionDescriptionIndex>4</ambitionDescriptionIndex>
-							<greedDescriptionIndex>1</greedDescriptionIndex>
-							<socialDescriptionIndex>3</socialDescriptionIndex>
-							<personalityQuirk>PEN_CLICKER</personalityQuirk>
-							<personalityQuirkDescriptionIndex>0</personalityQuirkDescriptionIndex>
-							<performanceExamScore>46</performanceExamScore>
-							<personalityDescription>When others falter, Mustafa keeps moving. He refuses to accept failure as an option, pushing forward with relentless determination, no matter how long it takes to succeed. Mustafa&apos;s pen clicks in steady rhythm while he processes a battle plan, studies an enemy formation, or reviews battlecam footage. Click. Click. Click. It&apos;s not nerves - it&apos;s focus. His lance knows that if the clicking stops, it means he&apos;s either figured something out - or something&apos;s about to go very wrong. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 46%&lt;br&gt;&lt;br&gt;- Doesn&apos;t accept failure. Grinds forward no matter the toll.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>false</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</liaison>
 				</employerData>
 				<enemyData>
-					<factionCode>PIR</factionCode>
-					<displayName>Pirate</displayName>
+					<factionCode>CJF</factionCode>
+					<displayName>Clan Jade Falcon</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>RED</color>
 					<batchallAccepted>true</batchallAccepted>
-					<opposingCommander>
-						<person id="999f5ac1-44f8-4334-8210-24d83aaff468" type="mekhq.campaign.personnel.Person">
-							<id>999f5ac1-44f8-4334-8210-24d83aaff468</id>
-							<givenName>Tomokazu</givenName>
-							<surname>Rodríguez</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>PIR</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>OO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3027-10-21</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>18</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Communications/Any</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Small Arms</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>0</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>3</aggressionDescriptionIndex>
-							<ambition>UNSCRUPULOUS</ambition>
-							<ambitionDescriptionIndex>4</ambitionDescriptionIndex>
-							<greed>FRAUDULENT</greed>
-							<greedDescriptionIndex>5</greedDescriptionIndex>
-							<socialDescriptionIndex>0</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>46</performanceExamScore>
-							<personalityDescription>Morality is just a tool for the naive. Tomokazu does whatever it takes to get ahead, stepping over anyone who gets in his way and never looking back. Trusting Tomokazu is like betting against the house, the game is already rigged. He knows how to talk, how to persuade, and how to convince people that they&apos;re making the right choice, even when it&apos;s all just another carefully designed con. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 46%&lt;br&gt;&lt;br&gt;- Breaks trust faster than necks. Cold. Efficient.&lt;br&gt;- Every word a hook, smiles while fleecing the mark.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>false</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</opposingCommander>
 				</enemyData>
 				<contractTerms>
 					<payRate>STEP_SEVEN</payRate>
-					<support>STEP_SEVEN</support>
-					<transport>STEP_SEVEN</transport>
-					<salvageRights>STEP_SEVEN</salvageRights>
-					<commandRights>STEP_SEVEN</commandRights>
+					<support>STEP_ONE</support>
+					<transport>STEP_ONE</transport>
+					<salvageRights>STEP_THIRTEEN</salvageRights>
+					<commandRights>STEP_ELEVEN</commandRights>
 				</contractTerms>
 				<objectiveData>
 					<playerObjectiveType>GARRISON_DUTY</playerObjectiveType>
@@ -426,14 +140,15 @@
 				</objectiveData>
 				<contractFinanceData>
 					<transport>0 CSB</transport>
-					<monthlyPay>35508 CSB</monthlyPay>
+					<monthlyPay>0 CSB</monthlyPay>
 					<combatPay>0 CSB</combatPay>
 				</contractFinanceData>
 				<scheduleData>
+					<startDate>3071-05-14</startDate>
 					<lengthInMonths>0</lengthInMonths>
 				</scheduleData>
 				<systemsTargetData>
-					<systemId>Unknown System</systemId>
+					<systemId>Great X</systemId>
 				</systemsTargetData>
 				<rentedFacilitiesData>
 					<hospitalBeds>0</hospitalBeds>
@@ -468,7 +183,7 @@
 						<startingAnyNWy>-1</startingAnyNWy>
 						<startingAnySEx>-1</startingAnySEx>
 						<startingAnySEy>-1</startingAnySEy>
-						<status>DRAW</status>
+						<status>CURRENT</status>
 						<isCrisis>false</isCrisis>
 						<id>1</id>
 						<linkedScenarioID>0</linkedScenarioID>
@@ -502,7 +217,6 @@
 		<initiativeMaxBonus>1</initiativeMaxBonus>
 		<dailyReportLog>
 			<report type="GENERAL">
-				<reportLine><![CDATA[<b>Fist and Falcon</b> used the old contract format, which is not compatible with the new system. It has been closed out as a Perfect Success and any outstanding payouts have been settled.]]></reportLine>
 			</report>
 			<report type="BATTLE">
 			</report>
@@ -4504,14 +4218,6 @@
 		</formation>
 	</formations>
 	<finances>
-		<transactions>
-			<transaction>
-				<type>CONTRACT_PAYMENT</type>
-				<date>3071-05-14</date>
-				<amount>35508 CSB</amount>
-				<description>Outstanding payout for Fist and Falcon (legacy contract closeout).</description>
-			</transaction>
-		</transactions>
 		<loanDefaults>0</loanDefaults>
 		<failedCollateral>0</failedCollateral>
 	</finances>

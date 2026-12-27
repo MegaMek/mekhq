@@ -90,7 +90,7 @@
 		<lastFormationId>4</lastFormationId>
 		<supportCommandFormationId>-1</supportCommandFormationId>
 		<contracts>
-			<contract type="mekhq.campaign.mission.contract.ChaosContract">
+			<contract type="mekhq.campaign.mission.contract.ShellContract">
 				<contractId>aafda7b9-4dab-424c-802b-0efaaa422bd0</contractId>
 				<contractName>Tempest Rising</contractName>
 				<nameIsOperationCodename>false</nameIsOperationCodename>
@@ -130,305 +130,45 @@
 				<contractNature>NORMAL</contractNature>
 				<sharesPercent>30</sharesPercent>
 				<consecutiveTrackResultTally>0</consecutiveTrackResultTally>
-				<missionStatus>SUCCESS</missionStatus>
+				<missionStatus>ACTIVE</missionStatus>
 				<salvagedByUnitValue>0 CSB</salvagedByUnitValue>
 				<salvagedByEmployerValue>0 CSB</salvagedByEmployerValue>
 				<withheldSupportPayments>0 CSB</withheldSupportPayments>
 				<employerData>
 					<type>LOCAL_SYSTEM_OWNER</type>
-					<factionCode>MERC</factionCode>
-					<anchorFactionCode>MERC</anchorFactionCode>
-					<displayName>Mercenary</displayName>
+					<factionCode>MERC.WD</factionCode>
+					<anchorFactionCode>MERC.WD</anchorFactionCode>
+					<displayName>Wolf&apos;s Dragoons</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>BLUE</color>
-					<negotiator>
-						<person id="cd7bf190-f1b9-4b6f-88c9-8563f7373382" type="mekhq.campaign.personnel.Person">
-							<id>cd7bf190-f1b9-4b6f-88c9-8563f7373382</id>
-							<givenName>Narkiss</givenName>
-							<surname>Batrachenko</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>MERC</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>BO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3045-07-20</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>12</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Acting</type>
-								<level>1</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>RECKLESS</aggression>
-							<aggressionDescriptionIndex>3</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>1</ambitionDescriptionIndex>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<social>APATHETIC</social>
-							<socialDescriptionIndex>5</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>2</personalityQuirkDescriptionIndex>
-							<performanceExamScore>55</performanceExamScore>
-							<personalityDescription>Narkiss doesn&apos;t believe in playing it safe. He thrives on risk, constantly pushing limits and daring fate to keep up, because to him, caution is just another word for hesitation. Narkiss&apos;s indifference isn&apos;t an act, it&apos;s survival. He&apos;s seen too much, lost too much, and learned that the only way to endure is to stop feeling altogether. The universe burns, but he stopped worrying about the flames a long time ago. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 55%&lt;br&gt;&lt;br&gt;- Pushed by risk, not tactics. Caution dismissed as weakness.&lt;br&gt;- Hollow eyes. Doesnt hate you, just can&apos;t be bothered to.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>false</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</negotiator>
-					<liaison>
-						<person id="6d75121d-f782-45a5-b3ff-c179e79e7f60" type="mekhq.campaign.personnel.Person">
-							<id>6d75121d-f782-45a5-b3ff-c179e79e7f60</id>
-							<givenName>Hüdaverdi</givenName>
-							<surname>Oyan</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>MERC</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>BO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3043-09-11</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>12</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>4</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greedDescriptionIndex>1</greedDescriptionIndex>
-							<social>SINCERE</social>
-							<socialDescriptionIndex>3</socialDescriptionIndex>
-							<personalityQuirk>DUAL_WIELDING</personalityQuirk>
-							<personalityQuirkDescriptionIndex>2</personalityQuirkDescriptionIndex>
-							<performanceExamScore>55</performanceExamScore>
-							<personalityDescription>Hüdaverdi&apos;s words carry weight because they come from a place of honesty. He doesn&apos;t waste time with false flattery or empty promises, when he speaks, people listen, because they know he means it. Hüdaverdi doesn&apos;t just multitask - he needs to. If he focuses on just one thing, the weight of everything else creeps in. The war, the losses, the endless cycle. So he keeps his mind running on everything at once - because stopping means thinking, and thinking means facing reality. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 55%&lt;br&gt;&lt;br&gt;- When they talk, people listen.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</liaison>
 				</employerData>
 				<enemyData>
-					<factionCode>PIR</factionCode>
-					<displayName>Pirate</displayName>
+					<factionCode>WOB</factionCode>
+					<displayName>Word of Blake</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>RED</color>
 					<batchallAccepted>true</batchallAccepted>
-					<opposingCommander>
-						<person id="934ed2e3-ba4b-4e54-bd4d-4300a6e9a7da" type="mekhq.campaign.personnel.Person">
-							<id>934ed2e3-ba4b-4e54-bd4d-4300a6e9a7da</id>
-							<givenName>Pesekava</givenName>
-							<surname>Hughes</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>PIR</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>AA_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3043-10-09</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>10</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Tracking/Any</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>HIGH_SCHOOL</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>DECISIVE</aggression>
-							<aggressionDescriptionIndex>1</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greed>FRAUDULENT</greed>
-							<greedDescriptionIndex>0</greedDescriptionIndex>
-							<socialDescriptionIndex>3</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>55</performanceExamScore>
-							<personalityDescription>Indecision is just another form of weakness, and Pesekava refuses to entertain it. She makes the call, moves forward, and never looks back, because in the brutal reality of war, second-guessing gets people killed. Pesekava has a habit of stretching the truth, sometimes a little, sometimes a lot. Whether it&apos;s exaggerating her accomplishments, fudging numbers, or making promises she can&apos;t keep, she always finds a way to make herself look better than she really is. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 55%&lt;br&gt;&lt;br&gt;- Sees hesitation as lethal. Makes the call, never looks back. Hard charger.&lt;br&gt;- Shines up mediocrity like it&apos;s gold, good at making nothing sound impressive.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>true</prefersMen>
-							<prefersWomen>false</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</opposingCommander>
 				</enemyData>
 				<contractTerms>
 					<payRate>STEP_SEVEN</payRate>
-					<support>STEP_SEVEN</support>
-					<transport>STEP_SEVEN</transport>
-					<salvageRights>STEP_SEVEN</salvageRights>
-					<commandRights>STEP_SEVEN</commandRights>
+					<support>STEP_ONE</support>
+					<transport>STEP_ONE</transport>
+					<salvageRights>STEP_THIRTEEN</salvageRights>
+					<commandRights>STEP_ELEVEN</commandRights>
 				</contractTerms>
 				<objectiveData>
-					<playerObjectiveType>GARRISON_DUTY</playerObjectiveType>
+					<playerObjectiveType>GUERRILLA_WARFARE</playerObjectiveType>
 					<opposingObjectiveType>UNDEFINED</opposingObjectiveType>
 				</objectiveData>
 				<contractFinanceData>
 					<transport>0 CSB</transport>
-					<monthlyPay>24000 CSB</monthlyPay>
+					<monthlyPay>0 CSB</monthlyPay>
 					<combatPay>0 CSB</combatPay>
 				</contractFinanceData>
 				<scheduleData>
+					<startDate>3073-01-29</startDate>
 					<lengthInMonths>0</lengthInMonths>
 				</scheduleData>
 				<systemsTargetData>
@@ -489,7 +229,7 @@
 						<startingAnyNWy>-1</startingAnyNWy>
 						<startingAnySEx>-1</startingAnySEx>
 						<startingAnySEy>-1</startingAnySEy>
-						<status>DRAW</status>
+						<status>CURRENT</status>
 						<isCrisis>false</isCrisis>
 						<id>2</id>
 						<linkedScenarioID>0</linkedScenarioID>
@@ -523,7 +263,6 @@
 		<initiativeMaxBonus>1</initiativeMaxBonus>
 		<dailyReportLog>
 			<report type="GENERAL">
-				<reportLine><![CDATA[<b>Tempest Rising</b> used the old contract format, which is not compatible with the new system. It has been closed out as a Perfect Success and any outstanding payouts have been settled.]]></reportLine>
 			</report>
 			<report type="BATTLE">
 			</report>
@@ -3864,14 +3603,6 @@
 		</formation>
 	</formations>
 	<finances>
-		<transactions>
-			<transaction>
-				<type>CONTRACT_PAYMENT</type>
-				<date>3073-01-29</date>
-				<amount>24000 CSB</amount>
-				<description>Outstanding payout for Tempest Rising (legacy contract closeout).</description>
-			</transaction>
-		</transactions>
 		<loanDefaults>0</loanDefaults>
 		<failedCollateral>0</failedCollateral>
 	</finances>

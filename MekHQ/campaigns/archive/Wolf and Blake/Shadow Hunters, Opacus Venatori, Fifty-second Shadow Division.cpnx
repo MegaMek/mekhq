@@ -91,7 +91,7 @@
 		<lastFormationId>3</lastFormationId>
 		<supportCommandFormationId>-1</supportCommandFormationId>
 		<contracts>
-			<contract type="mekhq.campaign.mission.contract.ChaosContract">
+			<contract type="mekhq.campaign.mission.contract.ShellContract">
 				<contractId>54c22aef-d81e-43aa-9dea-a634afb20aec</contractId>
 				<contractName>Tempest Rising</contractName>
 				<nameIsOperationCodename>false</nameIsOperationCodename>
@@ -135,8 +135,7 @@
 				<contractNature>NORMAL</contractNature>
 				<sharesPercent>30</sharesPercent>
 				<consecutiveTrackResultTally>0</consecutiveTrackResultTally>
-				<missionStatus>SUCCESS</missionStatus>
-				<hasBeenRaided>true</hasBeenRaided>
+				<missionStatus>ACTIVE</missionStatus>
 				<salvagedByUnitValue>0 CSB</salvagedByUnitValue>
 				<salvagedByEmployerValue>0 CSB</salvagedByEmployerValue>
 				<withheldSupportPayments>0 CSB</withheldSupportPayments>
@@ -148,296 +147,33 @@
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>BLUE</color>
-					<negotiator>
-						<person id="8647d822-aeb4-489b-88e8-26a7f094e5ce" type="mekhq.campaign.personnel.Person">
-							<id>8647d822-aeb4-489b-88e8-26a7f094e5ce</id>
-							<givenName>Seta</givenName>
-							<surname>Namaka</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>WOB</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>AO_NEGATIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3046-08-22</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<joinedCampaign>3073-01-24</joinedCampaign>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>8</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Tracking/Any</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>IMPETUOUS</aggression>
-							<aggressionDescriptionIndex>3</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>3</ambitionDescriptionIndex>
-							<greedDescriptionIndex>5</greedDescriptionIndex>
-							<social>APATHETIC</social>
-							<socialDescriptionIndex>5</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>1</personalityQuirkDescriptionIndex>
-							<performanceExamScore>55</performanceExamScore>
-							<personalityDescription>Seta moves through life like a storm, always in motion, always pushing forward without a second thought. If there&apos;s a decision to be made, he makes it in an instant, hesitation just isn&apos;t in his nature. Seta&apos;s indifference isn&apos;t an act, it&apos;s survival. He&apos;s seen too much, lost too much, and learned that the only way to endure is to stop feeling altogether. The universe burns, but he stopped worrying about the flames a long time ago. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 55%&lt;br&gt;&lt;br&gt;- Storm of action. Decisions made instantly, without pause or regret.&lt;br&gt;- Hollow eyes. Doesnt hate you, just can&apos;t be bothered to.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</negotiator>
-					<liaison>
-						<person id="3079f99d-6212-4467-9e99-cc3a991fdc96" type="mekhq.campaign.personnel.Person">
-							<id>3079f99d-6212-4467-9e99-cc3a991fdc96</id>
-							<givenName>Iemochi</givenName>
-							<surname>Chuko</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>WOB</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>MALE</gender>
-							<bloodGroup>OO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3032-09-20</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<joinedCampaign>3073-01-24</joinedCampaign>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>6</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Training</type>
-								<level>2</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggressionDescriptionIndex>5</aggressionDescriptionIndex>
-							<ambition>RUTHLESS</ambition>
-							<ambitionDescriptionIndex>1</ambitionDescriptionIndex>
-							<greed>INSIGHTFUL</greed>
-							<greedDescriptionIndex>4</greedDescriptionIndex>
-							<socialDescriptionIndex>5</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>0</personalityQuirkDescriptionIndex>
-							<performanceExamScore>50</performanceExamScore>
-							<personalityDescription>Iemochi doesn&apos;t just want success, he demands it. He climbs over anyone in his way, cutting deals, betraying allies, and making sacrifices without hesitation. In his mind, the weak stay where they are, and the strong take what they deserve. Where others see only the surface, Iemochi digs deeper. He picks up on the smallest tells, the hidden motivations, the why behind every action, turning knowledge into power before anyone realizes he has it. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 50%&lt;br&gt;&lt;br&gt;- Cuts deals, cuts throats, climbs to the top by any means.&lt;br&gt;- Sees the motive, not the motion. Can predict a betrayal before it starts.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>false</prefersMen>
-							<prefersWomen>true</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</liaison>
 				</employerData>
 				<enemyData>
-					<factionCode>PIR</factionCode>
-					<displayName>Pirate</displayName>
+					<factionCode>MERC.WD</factionCode>
+					<displayName>Black Widow Company</displayName>
 					<forceSkill>REGULAR</forceSkill>
 					<equipmentRating>0</equipmentRating>
 					<color>RED</color>
 					<batchallAccepted>true</batchallAccepted>
-					<opposingCommander>
-						<person id="5f495beb-dd02-42eb-9ef5-f4ecc7c056aa" type="mekhq.campaign.personnel.Person">
-							<id>5f495beb-dd02-42eb-9ef5-f4ecc7c056aa</id>
-							<givenName>Panthea</givenName>
-							<surname>Alexopolous</surname>
-							<primaryRole>MEKWARRIOR</primaryRole>
-							<faction>PIR</faction>
-							<planetId systemId="Galatea">Galatea</planetId>
-							<daysToWaitForHealing>15</daysToWaitForHealing>
-							<gender>FEMALE</gender>
-							<bloodGroup>AO_POSITIVE</bloodGroup>
-							<rank>0</rank>
-							<status>ACTIVE</status>
-							<atowAttributes>
-								<strength>5</strength>
-								<body>5</body>
-								<reflexes>5</reflexes>
-								<dexterity>5</dexterity>
-								<intelligence>5</intelligence>
-								<willpower>5</willpower>
-								<charisma>5</charisma>
-								<edge>0</edge>
-								<currentEdge>0</currentEdge>
-							</atowAttributes>
-							<minutesLeft>480</minutesLeft>
-							<overtimeLeft>240</overtimeLeft>
-							<birthday>3045-05-01</birthday>
-							<ageForAttributeModifiers>0</ageForAttributeModifiers>
-							<joinedCampaign>3073-01-24</joinedCampaign>
-							<autoAwardSupportPoints>0</autoAwardSupportPoints>
-							<loyalty>7</loyalty>
-							<fatigue>0</fatigue>
-							<permanentFatigue>0</permanentFatigue>
-							<isRecoveringFromFatigue>false</isRecoveringFromFatigue>
-							<isOnFatigueLeave>false</isOnFatigueLeave>
-							<skill>
-								<type>Small Arms</type>
-								<level>4</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Gunnery/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Piloting/Mek</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<skill>
-								<type>Sensor Operations</type>
-								<level>3</level>
-								<bonus>0</bonus>
-								<xpProgress>0</xpProgress>
-							</skill>
-							<edge>edge_when_headhit::edge_when_tac::edge_when_ko::edge_when_explosion::edge_when_masc_fails::edge_when_aero_alt_loss::edge_when_aero_explosion::edge_when_aero_ko::edge_when_aero_lucky_crit::edge_when_aero_nuke_crit::edge_when_aero_unit_cargo_lost::edge_when_aero_catastrophic::edge_when_tank_motive_crit::edge_when_tank_destroyed::edge_when_tank_turret_blown_off::edge_when_zipline::edge_when_eject_fails::edge_when_breach::edge_when_uac_jams_or_malfunctions::edge_when_risc_fail::edge_when_fire::edge_when_heal_crit_fail::edge_when_advanced_surgery_fail::edge_when_repair_break_part::edge_when_fail_refit_check::edge_when_admin_acquire_fail_other::edge_when_admin_acquire_fail_greater_than_eight::edge_when_admin_acquire_fail_greater_than_eleven::edge_when_salvage_accident::edge_when_escape_attempt_fail::edge_when_commander_negotiation_fail::edge_when_training_fail</edge>
-							<edgeAvailable>0</edgeAvailable>
-							<eduHighestEducation>COLLEGE</eduHighestEducation>
-							<trainingForceEducationTime>0.0</trainingForceEducationTime>
-							<aggression>DECISIVE</aggression>
-							<aggressionDescriptionIndex>3</aggressionDescriptionIndex>
-							<ambitionDescriptionIndex>2</ambitionDescriptionIndex>
-							<greed>SHAMELESS</greed>
-							<greedDescriptionIndex>1</greedDescriptionIndex>
-							<socialDescriptionIndex>0</socialDescriptionIndex>
-							<personalityQuirkDescriptionIndex>0</personalityQuirkDescriptionIndex>
-							<performanceExamScore>47</performanceExamScore>
-							<personalityDescription>Panthea believes that hesitation is just another way to lose. She trusts her instincts, makes the call, and commits fully, because in her mind, the worst decision is no decision at all. Panthea has no guilt, no regrets, and no shame. She lies, cheats, and takes whatever she pleases, laughing at anyone who expects remorse. In her mind, the only crime is getting caught. </personalityDescription>
-							<personalityInterviewNotes>&lt;html&gt;&lt;b&gt;Performance Exam:&lt;/b&gt; 47%&lt;br&gt;&lt;br&gt;- Trusts instincts over perfection. Believes any action is better than none.&lt;br&gt;- Laughs at guilt like it&apos;s a bad joke.&lt;/html&gt;</personalityInterviewNotes>
-							<clanPersonnel>false</clanPersonnel>
-							<commander>false</commander>
-							<secondInCommand>false</secondInCommand>
-							<divorceable>true</divorceable>
-							<founder>false</founder>
-							<immortal>false</immortal>
-							<quickTrainIgnore>false</quickTrainIgnore>
-							<salvageSupervisor>true</salvageSupervisor>
-							<underProtection>false</underProtection>
-							<neverAssignMaintenanceAutomatically>false</neverAssignMaintenanceAutomatically>
-							<coverIllicitMedicalExpenses>true</coverIllicitMedicalExpenses>
-							<blockMaternityLeave>false</blockMaternityLeave>
-							<marriageable>false</marriageable>
-							<prefersMen>true</prefersMen>
-							<prefersWomen>false</prefersWomen>
-							<wantsChildren>true</wantsChildren>
-							<hidePersonality>false</hidePersonality>
-						</person>
-					</opposingCommander>
 				</enemyData>
 				<contractTerms>
 					<payRate>STEP_SEVEN</payRate>
-					<support>STEP_SEVEN</support>
-					<transport>STEP_SEVEN</transport>
-					<salvageRights>STEP_SEVEN</salvageRights>
-					<commandRights>STEP_SEVEN</commandRights>
+					<support>STEP_ONE</support>
+					<transport>STEP_ONE</transport>
+					<salvageRights>STEP_THIRTEEN</salvageRights>
+					<commandRights>STEP_ELEVEN</commandRights>
 				</contractTerms>
 				<objectiveData>
-					<playerObjectiveType>GARRISON_DUTY</playerObjectiveType>
+					<playerObjectiveType>ASSASSINATION</playerObjectiveType>
 					<opposingObjectiveType>UNDEFINED</opposingObjectiveType>
 				</objectiveData>
 				<contractFinanceData>
 					<transport>0 CSB</transport>
-					<monthlyPay>93801 CSB</monthlyPay>
+					<monthlyPay>0 CSB</monthlyPay>
 					<combatPay>0 CSB</combatPay>
 				</contractFinanceData>
 				<scheduleData>
+					<startDate>3073-01-24</startDate>
 					<lengthInMonths>0</lengthInMonths>
 				</scheduleData>
 				<systemsTargetData>
@@ -491,7 +227,7 @@
 						<startingAnyNWy>-1</startingAnyNWy>
 						<startingAnySEx>-1</startingAnySEx>
 						<startingAnySEy>-1</startingAnySEy>
-						<status>DRAW</status>
+						<status>CURRENT</status>
 						<isCrisis>false</isCrisis>
 						<id>2</id>
 						<linkedScenarioID>0</linkedScenarioID>
@@ -525,7 +261,6 @@
 		<initiativeMaxBonus>1</initiativeMaxBonus>
 		<dailyReportLog>
 			<report type="GENERAL">
-				<reportLine><![CDATA[<b>Tempest Rising</b> used the old contract format, which is not compatible with the new system. It has been closed out as a Perfect Success and any outstanding payouts have been settled.]]></reportLine>
 			</report>
 			<report type="BATTLE">
 			</report>
@@ -4048,14 +3783,6 @@
 		</formation>
 	</formations>
 	<finances>
-		<transactions>
-			<transaction>
-				<type>CONTRACT_PAYMENT</type>
-				<date>3073-01-24</date>
-				<amount>93801 CSB</amount>
-				<description>Outstanding payout for Tempest Rising (legacy contract closeout).</description>
-			</transaction>
-		</transactions>
 		<loanDefaults>0</loanDefaults>
 		<failedCollateral>0</failedCollateral>
 	</finances>
