@@ -33,13 +33,34 @@
 package mekhq.gui;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+import megamek.common.board.Board;
+import megamek.common.equipment.WeaponMounted;
+import megamek.common.equipment.WeaponType;
+import megamek.common.options.GameOptions;
+import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementMode;
+import megamek.common.units.LandAirMek;
+import megamek.common.units.Mek;
 import megamek.common.units.UnitType;
+import mekhq.campaign.Campaign;
+import mekhq.campaign.enums.CampaignTransportType;
+import mekhq.campaign.mission.scenarios.AtBDynamicScenario;
 import mekhq.campaign.mission.scenarios.Scenario;
+import mekhq.campaign.unit.TransportAssignment;
+import mekhq.campaign.unit.Unit;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -48,6 +69,100 @@ import org.junit.jupiter.api.Test;
  * blocked here - they follow the scenario's own rules.
  */
 class BriefingTabDeploymentEligibilityTest {
+
+    @Nested
+    class WalkOnDeployment {
+        private final GameOptions options = new GameOptions();
+        private final Campaign campaign = mock(Campaign.class);
+        private final Mek mek = mock(Mek.class);
+        private final AtBDynamicScenario scenario = new AtBDynamicScenario();
+        private final Unit unit = new Unit(mek, campaign);
+
+        @BeforeEach
+        void setUp() {
+            unit.setId(UUID.randomUUID());
+            when(campaign.getGameOptions()).thenReturn(options);
+            when(mek.getStartingPos(false)).thenReturn(Board.START_NONE);
+            when(mek.getGyroType()).thenReturn(Mek.GYRO_STANDARD);
+            when(mek.getGyroHits()).thenReturn(4);
+            scenario.setStartingPos(Board.START_S);
+        }
+
+        @Test
+        void coreRequiresEdgeEntryEvenWhenTheTotalWarfareOptionIsOff() {
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getGyroHits()).thenReturn(1);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getGyroHits()).thenReturn(2);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+        }
+
+        @Test
+        void heavyDutyGyroUsesCampaignRulesAndTotalWarfareRespectsTheWalkOnOption() {
+            when(mek.getGyroType()).thenReturn(Mek.GYRO_HEAVY_DUTY);
+            when(mek.getGyroHits()).thenReturn(3);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getGyroHits()).thenReturn(4);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+
+            options.getOption(OptionsConstants.RULES_SYSTEM).setValue(OptionsConstants.RULES_TW);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            options.getOption(OptionsConstants.BASE_WALK_ON_DEPLOYMENT).setValue(true);
+            when(mek.getGyroHits()).thenReturn(3);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getGyroHits()).thenReturn(2);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+        }
+
+        @Test
+        void explicitZoneOverridesThePrimaryForceAndOnlyEdgesRequireWalking() {
+            when(mek.getStartingPos(false)).thenReturn(Board.START_CENTER);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            scenario.setStartingPos(Board.START_ANY);
+            when(mek.getStartingPos(false)).thenReturn(Board.START_NONE);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getStartingPos(false)).thenReturn(Board.START_N);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+        }
+
+        @Test
+        void transportHasToBeComingAlong() {
+            Unit transport = mock(Unit.class);
+            Entity carrier = mock(Entity.class);
+            when(transport.getEntity()).thenReturn(carrier);
+            unit.setTacticalTransportAssignment(new TransportAssignment(transport));
+            when(transport.getTransportedUnits(CampaignTransportType.TACTICAL_TRANSPORT)).thenReturn(Set.of(unit));
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit, transport)));
+            when(carrier.canLoad(mek)).thenReturn(true);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit, transport)));
+        }
+
+        @Test
+        void offBoardSelectionOnlyExemptsArtillery() {
+            scenario.setUnitDeployingOffBoard(unit.getId(), true);
+            assertNotNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            WeaponMounted weapon = mock(WeaponMounted.class);
+            WeaponType artillery = mock(WeaponType.class);
+            when(artillery.getAtClass()).thenReturn(WeaponType.CLASS_ARTILLERY);
+            when(weapon.getType()).thenReturn(artillery);
+            when(mek.getTotalWeaponList()).thenReturn(List.of(weapon));
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+        }
+
+        @Test
+        void gyroDoesNotPreventTrackedWheeledOrFighterEntry() {
+            when(mek.getMovementMode()).thenReturn(EntityMovementMode.TRACKED);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            when(mek.getMovementMode()).thenReturn(EntityMovementMode.WHEELED);
+            assertNull(unit.checkWalkOnDeployment(scenario, Set.of(unit)));
+            LandAirMek lam = mock(LandAirMek.class);
+            when(lam.getGyroHits()).thenReturn(4);
+            when(lam.getStartingPos(false)).thenReturn(Board.START_S);
+            when(lam.getConversionMode()).thenReturn(LandAirMek.CONV_MODE_FIGHTER);
+            assertNull(new Unit(lam, campaign).checkWalkOnDeployment(scenario, Set.of()));
+        }
+    }
 
     private static Entity entityOfType(int unitType) {
         Entity entity = mock(Entity.class);
