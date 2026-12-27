@@ -108,6 +108,9 @@ import megamek.common.options.IOptionGroup;
 import megamek.common.options.OptionsConstants;
 import megamek.common.options.PilotOptions;
 import megamek.common.rolls.TargetRoll;
+import megamek.common.rules.RulesManager;
+import megamek.common.rules.core.CoreRulesManager;
+import megamek.common.rules.totalwarfare.TWRulesManager;
 import megamek.common.units.*;
 import megamek.common.util.C3Util;
 import megamek.common.weapons.attacks.InfantryAttack;
@@ -138,6 +141,8 @@ import mekhq.campaign.log.AssignmentLogger;
 import mekhq.campaign.log.LogEntry;
 import mekhq.campaign.log.LogEntryFactory;
 import mekhq.campaign.log.UnitLogger;
+import mekhq.campaign.mission.scenarios.AtBDynamicScenario;
+import mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.mission.scenarios.salvage.CamOpsSalvageUtilities;
 import mekhq.campaign.parts.*;
@@ -1662,6 +1667,71 @@ public class Unit implements ITechnology, ILocatable {
 
     public void undeploy() {
         scenarioId = -1;
+    }
+
+    /**
+     * Checks whether this unit can enter the map after deployment zones and the available transports are known.
+     * A destroyed gyro prevents walking onto the map, not deployment in a fixed position.
+     *
+     * @param scenario the battle being launched
+     * @param deploying units that passed the general deployment checks
+     * @return the reason entry is blocked, or {@code null} if the unit can deploy
+     */
+    public @Nullable String checkWalkOnDeployment(Scenario scenario, Set<Unit> deploying) {
+        if (!(entity instanceof Mek mek) || (scenario.getBoardType() != Scenario.T_GROUND)
+                  || (mek.getGyroHits() == 0) || mek.isOffBoard()
+                  || (mek.getMovementMode() == EntityMovementMode.TRACKED)
+                  || (mek.getMovementMode() == EntityMovementMode.WHEELED)
+                  || ((mek instanceof LandAirMek) && (mek.getConversionMode() == LandAirMek.CONV_MODE_FIGHTER))) {
+            return null;
+        }
+
+        // The server has not started yet. Its rules come from the campaign, not the last game's static rules manager.
+        var options = campaign.getGameOptions();
+        boolean totalWarfare = OptionsConstants.RULES_TW.equals(options.stringOption(OptionsConstants.RULES_SYSTEM));
+        RulesManager rules = totalWarfare ? new TWRulesManager() : new CoreRulesManager();
+        if (totalWarfare) {
+            rules.getRulesGame().setWalkOnDeployment(options.booleanOption(OptionsConstants.BASE_WALK_ON_DEPLOYMENT));
+        }
+        if (mek.getGyroHits() < rules.getRulesEquipment().hitsToDestroyGyro(mek.getGyroType())) {
+            return null;
+        }
+
+        int zone = mek.getStartingPos(false);
+        if (scenario instanceof AtBDynamicScenario dynamicScenario) {
+            if (AtBDynamicScenarioFactory.isPlayerDeployingOffBoard(dynamicScenario, this, mek, campaign)) {
+                return null;
+            }
+            var swap = dynamicScenario.getPlayerUnitSwaps().get(getId());
+            if (swap != null) {
+                zone = swap.entity.getStartingPos(false);
+            }
+        }
+        if (zone == START_NONE) {
+            zone = scenario.getStartingPos();
+        }
+        if ((zone == START_NONE) || !rules.getRulesGame().restrictDeploymentWidth(mek.getOwner(), zone)) {
+            return null;
+        }
+        if (canEnterOnTransport(deploying)) {
+            return null;
+        }
+        return getTextAt(RESOURCE_BUNDLE, "Unit.checkDeployment.destroyedGyro");
+    }
+
+    private boolean canEnterOnTransport(Set<Unit> deploying) {
+        for (CampaignTransportType type : CampaignTransportType.values()) {
+            ITransportAssignment assignment = getTransportAssignment(type);
+            if ((assignment == null) || !assignment.hasTransport()) {
+                continue;
+            }
+            Unit transport = assignment.getTransport();
+            if (deploying.contains(transport) && transport.getTransportedUnits(type).contains(this)
+                      && (!type.isTacticalTransport() || transport.getEntity().canLoad(entity))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

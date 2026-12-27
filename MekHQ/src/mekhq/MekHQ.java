@@ -52,6 +52,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.ResourceBundle;
+import java.util.Set;
 import java.util.stream.Collectors;
 import javax.swing.InputMap;
 import javax.swing.JOptionPane;
@@ -744,7 +745,11 @@ public class MekHQ implements GameListener {
         }
         try {
             boolean control = playerHasFieldControl(currentScenario, null);
-            ResolveScenarioTracker tracker = new ResolveScenarioTracker(currentScenario, getCampaign(), control);
+            // Joining a remote game or loading a save does not give us the original launch roster.
+            Set<Unit> launchedUnits = gameThread.started && !gameThread.units.isEmpty()
+                                            ? Set.copyOf(gameThread.units) : null;
+            ResolveScenarioTracker tracker = new ResolveScenarioTracker(currentScenario, getCampaign(), control,
+                  launchedUnits);
             tracker.setClient(gameThread.getClient());
             tracker.setEvent(gve);
             tracker.processGame();

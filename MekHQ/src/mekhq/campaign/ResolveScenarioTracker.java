@@ -167,6 +167,14 @@ public class ResolveScenarioTracker {
     private static final MMLogger logger = MMLogger.create(ResolveScenarioTracker.class);
 
     public ResolveScenarioTracker(Scenario s, Campaign c, boolean ctrl) {
+        this(s, c, ctrl, null);
+    }
+
+    /**
+     * Uses the launch roster when available so a unit left behind at the map edge is not credited with a deployment.
+     * Resumed games and external results have no launch roster and use the scenario assignments as before.
+     */
+    public ResolveScenarioTracker(Scenario s, Campaign c, boolean ctrl, @Nullable Set<Unit> launchedUnits) {
         this.scenario = s;
         this.campaign = c;
         this.control = ctrl;
@@ -195,7 +203,7 @@ public class ResolveScenarioTracker {
         idMap = new HashMap<>();
         for (UUID uid : scenario.getForces(campaign).getAllUnits(false)) {
             Unit u = campaign.getUnit(uid);
-            if (null != u && null == u.checkDeployment()) {
+            if ((u != null) && ((launchedUnits == null) || launchedUnits.contains(u)) && (u.checkDeployment() == null)) {
                 units.add(u);
                 // assume its missing until we can confirm otherwise
                 unitsStatus.put(uid, new UnitStatus(u));
