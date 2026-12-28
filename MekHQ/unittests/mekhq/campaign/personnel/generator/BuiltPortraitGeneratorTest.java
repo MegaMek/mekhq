@@ -1,0 +1,227 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MekHQ.
+ *
+ * MekHQ is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MekHQ is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MekHQ was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+package mekhq.campaign.personnel.generator;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
+
+import java.time.LocalDate;
+import java.util.EnumSet;
+import java.util.Set;
+
+import megamek.common.enums.Gender;
+import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitAge;
+import megamek.common.icons.portrait.PortraitRole;
+import megamek.common.icons.portrait.PortraitSubject;
+import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.enums.RandomPortraitSource;
+import mekhq.campaign.personnel.ranks.Rank;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.MockedStatic;
+
+/** Which people get a face built for them, and what happens to it when their role changes. */
+class BuiltPortraitGeneratorTest {
+    private static final LocalDate TODAY = LocalDate.of(3050, 1, 1);
+    private static final Portrait BUILT = new Portrait(BuiltPortraits.CATEGORY,
+          "1_m-one_crew_black_blue_none_none_lighter_pilot_hangar");
+    private static final Portrait DRESSED = new Portrait(BuiltPortraits.CATEGORY,
+          "1_m-one_crew_black_blue_none_none_lighter_doctor_clinic");
+    private static final Portrait PICTURE = new Portrait("Male/MekWarrior/", "MW_M_1.png");
+
+    private MockedStatic<BuiltPortraits> builtPortraits;
+    private MockedStatic<RandomPortraitGenerator> installedPortraits;
+    private Campaign campaign;
+    private CampaignOptions options;
+    private ForceHumanResources humanResources;
+
+    @BeforeEach
+    void setUp() {
+        builtPortraits = mockStatic(BuiltPortraits.class, CALLS_REAL_METHODS);
+        builtPortraits.when(BuiltPortraits::isAvailable).thenReturn(true);
+        builtPortraits.when(() -> BuiltPortraits.createRandom(any())).thenReturn(BUILT);
+        builtPortraits.when(() -> BuiltPortraits.dressForRole(BUILT, PortraitRole.DOCTOR)).thenReturn(DRESSED);
+        builtPortraits.clearInvocations();
+        installedPortraits = mockStatic(RandomPortraitGenerator.class);
+        installedPortraits.when(() -> RandomPortraitGenerator.generate(any(), any(), anyBoolean(), anyBoolean()))
+              .thenReturn(PICTURE);
+        options = new CampaignOptions();
+        campaign = mock(Campaign.class);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getLocalDate()).thenReturn(TODAY);
+        humanResources = new ForceHumanResources();
+    }
+
+    @AfterEach
+    void tearDown() {
+        installedPortraits.close();
+        builtPortraits.close();
+    }
+
+    private static Person personAged(int age) {
+        Person person = new Person("First", "Last", null, "MERC");
+        person.setGender(Gender.FEMALE);
+        person.setDateOfBirth(TODAY.minusYears(age));
+        person.setPrimaryRoleDirect(PersonnelRole.DOCTOR);
+        return person;
+    }
+
+    private static Rank rank(boolean isOfficer) {
+        Rank rank = mock(Rank.class);
+        when(rank.isOfficer()).thenReturn(isOfficer);
+        return rank;
+    }
+
+    @Test
+    void faceSuitsGenderAgeAndRole() {
+        assertSame(BUILT, BuiltPortraitGenerator.generate(personAged(45), TODAY, "FS"));
+
+        ArgumentCaptor<PortraitSubject> subject = ArgumentCaptor.forClass(PortraitSubject.class);
+        builtPortraits.verify(() -> BuiltPortraits.createRandom(subject.capture()));
+        assertTrue(subject.getValue().isFemale());
+        assertEquals(PortraitAge.MIDDLE, subject.getValue().age());
+        assertEquals(PortraitRole.DOCTOR, subject.getValue().role());
+    }
+
+    @Test
+    void childrenGetNoBuiltFace() {
+        assertNull(BuiltPortraitGenerator.generate(personAged(15), TODAY, "FS"));
+        assertNotNull(BuiltPortraitGenerator.generate(personAged(16), TODAY, "FS"));
+    }
+
+    @Test
+    void everyMilitaryRoleHasItsOwnClothes() {
+        Person person = personAged(30);
+        Set<PortraitRole> found = EnumSet.noneOf(PortraitRole.class);
+        for (PersonnelRole role : PersonnelRole.values()) {
+            person.setPrimaryRoleDirect(role);
+            PortraitRole portraitRole = BuiltPortraitGenerator.getPortraitRole(person);
+            found.add(portraitRole);
+            assertEquals(role.isCivilian(), portraitRole == PortraitRole.CIVILIAN, role::name);
+        }
+        person.setPrimaryRoleDirect(PersonnelRole.BATTLE_ARMOUR);
+        person.setClanPersonnel(true);
+        found.add(BuiltPortraitGenerator.getPortraitRole(person));
+        assertEquals(EnumSet.allOf(PortraitRole.class), found);
+    }
+
+    @Test
+    void randomPortraitIsBuiltUnlessInstalledPicturesAreChosen() {
+        Person person = personAged(30);
+        options.set(CampaignOption.RANDOM_PORTRAIT_SOURCE, RandomPortraitSource.INSTALLED_PICTURES);
+        humanResources.assignRandomPortraitFor(campaign, person);
+        builtPortraits.verify(() -> BuiltPortraits.createRandom(any()), never());
+        assertEquals(PICTURE, person.getPortrait());
+
+        options.set(CampaignOption.RANDOM_PORTRAIT_SOURCE, RandomPortraitSource.BUILT_FACES);
+        humanResources.assignRandomPortraitFor(campaign, person);
+        assertEquals(BUILT, person.getPortrait());
+    }
+
+    @Test
+    void roleChangeKeepsTheFaceOnlyWhenTheOptionIsOn() {
+        Person person = personAged(30);
+        person.setPortrait(BUILT);
+        humanResources.updatePortraitOnRoleChange(campaign, person);
+        assertEquals(BUILT, person.getPortrait());
+
+        options.set(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE, true);
+        humanResources.updatePortraitOnRoleChange(campaign, person);
+        assertEquals(DRESSED, person.getPortrait());
+    }
+
+    @Test
+    void installedPictureIsNeverChangedByARoleChange() {
+        options.set(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE, true);
+        Person person = personAged(30);
+        person.setPortrait(PICTURE);
+        humanResources.updatePortraitOnRoleChange(campaign, person);
+        assertEquals(PICTURE, person.getPortrait());
+        assertFalse(BuiltPortraitGenerator.changeUniformToMatchRole(person));
+    }
+
+    @Test
+    void someoneWhoTurnsOutToBeAChildGetsAnInstalledPictureInsteadOfAnAdultFace() {
+        Person child = personAged(2);
+        child.setPortrait(BUILT);
+        humanResources.replaceOutdatedBuiltPortrait(campaign, child);
+        assertEquals(PICTURE, child.getPortrait());
+    }
+
+    @Test
+    void officersOnlyGetTheirFaceOnceTheyHaveTheirRank() {
+        options.set(CampaignOption.RANDOM_PORTRAITS_FOR_OFFICERS_ONLY, true);
+        options.setUsePortraitForRole(PersonnelRole.DOCTOR.ordinal(), true);
+        Person recruit = spy(personAged(30));
+        doReturn(rank(false)).when(recruit).getRank();
+        humanResources.assignRandomPortraitOnRankChange(campaign, recruit);
+        assertTrue(recruit.getPortrait().hasDefaultFilename());
+
+        doReturn(rank(true)).when(recruit).getRank();
+        humanResources.assignRandomPortraitOnRankChange(campaign, recruit);
+        assertEquals(BUILT, recruit.getPortrait());
+    }
+
+    @Test
+    void newRankNeverReplacesAPortrait() {
+        options.set(CampaignOption.RANDOM_PORTRAITS_FOR_OFFICERS_ONLY, true);
+        options.setUsePortraitForRole(PersonnelRole.DOCTOR.ordinal(), true);
+        Person recruit = spy(personAged(30));
+        recruit.setPortrait(PICTURE);
+        doReturn(rank(true)).when(recruit).getRank();
+        humanResources.assignRandomPortraitOnRankChange(campaign, recruit);
+        assertEquals(PICTURE, recruit.getPortrait());
+    }
+}

@@ -608,6 +608,9 @@ public abstract class AbstractProcreation {
         if (campaign.getCampaignOptions().get(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN) &&
                   child.isChild(campaign.getLocalDate(), false)) {
             child.setPortrait(new Portrait());
+        } else {
+            // The portrait was made before the child was given their real age
+            campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, child);
         }
 
         return child;

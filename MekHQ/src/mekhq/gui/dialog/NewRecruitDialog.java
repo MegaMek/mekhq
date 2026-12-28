@@ -62,13 +62,13 @@ import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.Profession;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.displayWrappers.RankDisplay;
 import mekhq.gui.view.PersonViewPanel;
-import mekhq.campaign.campaignOptions.CampaignOption;
 
 /**
  * This dialog is used to both hire new pilots and to edit existing ones
@@ -83,6 +83,9 @@ public class NewRecruitDialog extends JDialog {
     private JComboBox<RankDisplay> choiceRanks;
 
     private JScrollPane scrollView;
+
+    /** {@code true} once the player has picked a portrait, which must then not be replaced by a random one. */
+    private boolean isPortraitChosen = false;
 
     /** Creates new form CustomizePilotDialog */
     public NewRecruitDialog(CampaignGUI hqView, boolean modal, Person person) {
@@ -271,7 +274,8 @@ public class NewRecruitDialog extends JDialog {
 
     private void randomPortrait() {
         mekhq.campaign.Campaign campaign = getCampaign();
-        campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(), person);
+        campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign, person);
+        isPortraitChosen = false;
         refreshView();
     }
 
@@ -286,6 +290,7 @@ public class NewRecruitDialog extends JDialog {
         final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(hqView.getFrame(), person.getPortrait());
         if (portraitDialog.showDialog().isConfirmed()) {
             person.setPortrait(portraitDialog.getSelectedItem());
+            isPortraitChosen = true;
             refreshView();
         }
     }
@@ -294,7 +299,7 @@ public class NewRecruitDialog extends JDialog {
         Gender gender = person.getGender();
         CustomizePersonDialog npd = new CustomizePersonDialog(hqView.getFrame(), true, person, getCampaign());
         npd.setVisible(true);
-        if (gender != person.getGender()) {
+        if ((gender != person.getGender()) && !isPortraitChosen) {
             randomPortrait();
         }
         refreshRanksCombo();
@@ -306,12 +311,17 @@ public class NewRecruitDialog extends JDialog {
         final PersonnelRole primaryRole = person.getPrimaryRole();
         final PersonnelRole secondaryRole = person.getSecondaryRole();
         person = campaign.getPlayerForce().getHumanResources().newPerson(campaign, primaryRole, secondaryRole);
+        isPortraitChosen = false;
         refreshRanksCombo();
         refreshView();
     }
 
     private void changeRank() {
         person.setRank(((RankDisplay) Objects.requireNonNull(choiceRanks.getSelectedItem())).rankNumeric());
+        if (!isPortraitChosen) {
+            Campaign campaign = getCampaign();
+            campaign.getPlayerForce().getHumanResources().assignRandomPortraitOnRankChange(campaign, person);
+        }
         refreshView();
     }
 

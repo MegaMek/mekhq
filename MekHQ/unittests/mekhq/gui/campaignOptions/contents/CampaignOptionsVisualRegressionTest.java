@@ -84,7 +84,8 @@ class CampaignOptionsVisualRegressionTest {
     void portraitRoleChangeTooltipUsesOneVerb() {
         assertEquals(
               "With this enabled, a person without a portrait will automatically gain a random portrait when their "
-                    + "primary role changes.",
+                    + "primary role changes. A person with a built face keeps the face and changes into a uniform "
+                    + "that suits the new role. Installed pictures stay as they are.",
               getTextAt(getCampaignOptionsResourceBundle(), "lblAssignPortraitOnRoleChange.tooltip"));
     }
 

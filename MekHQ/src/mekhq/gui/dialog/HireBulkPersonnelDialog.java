@@ -379,6 +379,7 @@ public class HireBulkPersonnelDialog extends JDialog {
                     LocalDate birthDay = earliestBirthDate.plusDays(Compute.randomInt(days));
                     person.setDateOfBirth(birthDay);
                     age = person.getAge(today);
+                    campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, person);
                 }
 
                 // Limit skills by age for children and adolescents
@@ -393,6 +394,8 @@ public class HireBulkPersonnelDialog extends JDialog {
                     person.setPortrait(new Portrait());
                 }
             }
+            // With random portraits for officers only, nobody got one before they had their rank
+            campaign.getPlayerForce().getHumanResources().assignRandomPortraitOnRankChange(campaign, person);
 
             SkillLevel actualSkillLevel = person.getSkillLevel(campaign, false);
             reRollLoyalty(person, actualSkillLevel);

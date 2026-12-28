@@ -1781,8 +1781,7 @@ public class CampaignNewDayManager {
                       isUsePortraitForRole &&
                       hasDefaultPortrait &&
                       ForceHumanResources.isRankEligibleForRandomPortrait(campaignOptions, person)) {
-                campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(),
-                      person);
+                campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign, person);
             }
 
             // We want the event trigger to fire before the dialog is shown, so that the character will have finished

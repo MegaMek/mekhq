@@ -1,0 +1,122 @@
+/*
+ * Copyright (C) 2026 The MegaMek Team. All Rights Reserved.
+ *
+ * This file is part of MekHQ.
+ *
+ * MekHQ is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License (GPL),
+ * version 3 or (at your option) any later version,
+ * as published by the Free Software Foundation.
+ *
+ * MekHQ is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty
+ * of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+ * See the GNU General Public License for more details.
+ *
+ * A copy of the GPL should have been included with this project;
+ * if not, see <https://www.gnu.org/licenses/>.
+ *
+ * NOTICE: The MegaMek organization is a non-profit group of volunteers
+ * creating free software for the BattleTech community.
+ *
+ * MechWarrior, BattleMech, `Mech and AeroTech are registered trademarks
+ * of The Topps Company, Inc. All Rights Reserved.
+ *
+ * Catalyst Game Labs and the Catalyst Game Labs logo are trademarks of
+ * InMediaRes Productions, LLC.
+ *
+ * MechWarrior Copyright Microsoft Corporation. MekHQ was created under
+ * Microsoft's "Game Content Usage Rules"
+ * <https://www.xbox.com/en-US/developers/rules> and it is not endorsed by or
+ * affiliated with Microsoft.
+ */
+package mekhq.campaign.personnel.generator;
+
+import java.time.LocalDate;
+
+import jakarta.annotation.Nullable;
+import megamek.client.generator.CrewPortraitGenerator;
+import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitAge;
+import megamek.common.icons.portrait.PortraitRole;
+import megamek.common.icons.portrait.PortraitSubject;
+import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.enums.PersonnelRole;
+
+/** Builds portraits for people from parts, to suit their gender, age, name and primary role. */
+public final class BuiltPortraitGenerator {
+
+    private BuiltPortraitGenerator() {}
+
+    /**
+     * Rolls a new face for a person.
+     *
+     * @param person      the person
+     * @param today       the date, to work out their age
+     * @param nameFaction the code of the faction whose names the person's name was picked from
+     *
+     * @return the portrait, or {@code null} if one cannot be built because the person is a child or the portrait parts
+     *       are not installed
+     */
+    public static @Nullable Portrait generate(Person person, LocalDate today, String nameFaction) {
+        // There are no children's faces among the parts.
+        if (person.isChild(today) || !BuiltPortraits.isAvailable()) {
+            return null;
+        }
+        String name = person.getGivenName() + ' ' + person.getSurname();
+        return BuiltPortraits.createRandom(new PortraitSubject(person.getGender().isFemale(),
+              PortraitAge.fromYears(person.getAge(today)),
+              getPortraitRole(person),
+              CrewPortraitGenerator.findAncestry(name, nameFaction)));
+    }
+
+    /**
+     * Gives a person with a built portrait the uniform and background of their primary role. Their face stays the same.
+     *
+     * @param person the person
+     *
+     * @return {@code true} if the portrait was changed, {@code false} if it is not a built one or already suits the
+     *       role
+     */
+    public static boolean changeUniformToMatchRole(Person person) {
+        Portrait current = person.getPortrait();
+        Portrait dressed = BuiltPortraits.dressForRole(current, getPortraitRole(person));
+        if (dressed.equals(current)) {
+            return false;
+        }
+        person.setPortrait(dressed);
+        return true;
+    }
+
+    /**
+     * @param person a person
+     *
+     * @return the job that decides which uniforms suit them; all civilian professions share one
+     */
+    static PortraitRole getPortraitRole(Person person) {
+        PersonnelRole role = person.getPrimaryRole();
+        return switch (role) {
+            case MEKWARRIOR -> PortraitRole.MEKWARRIOR;
+            case LAM_PILOT -> PortraitRole.LAM_PILOT;
+            case VEHICLE_CREW_GROUND, VEHICLE_CREW_NAVAL, VEHICLE_CREW_VTOL -> PortraitRole.VEHICLE_CREW;
+            case AEROSPACE_PILOT -> PortraitRole.AEROSPACE_PILOT;
+            case CONVENTIONAL_AIRCRAFT_PILOT -> PortraitRole.CONVENTIONAL_AIRCRAFT_CREW;
+            case PROTOMEK_PILOT -> PortraitRole.PROTOMEK_PILOT;
+            case BATTLE_ARMOUR -> person.isClanPersonnel() ? PortraitRole.ELEMENTAL : PortraitRole.BATTLE_ARMOR_PILOT;
+            case SOLDIER -> PortraitRole.SOLDIER;
+            case VESSEL_PILOT -> PortraitRole.VESSEL_PILOT;
+            case VESSEL_GUNNER -> PortraitRole.VESSEL_GUNNER;
+            case VESSEL_CREW -> PortraitRole.VESSEL_CREW;
+            case VESSEL_NAVIGATOR -> PortraitRole.HYPERSPACE_NAVIGATOR;
+            case MEK_TECH -> PortraitRole.MEK_TECH;
+            case MECHANIC -> PortraitRole.MECHANIC;
+            case AERO_TEK -> PortraitRole.AERO_TEK;
+            case BA_TECH -> PortraitRole.BATTLE_ARMOR_TECH;
+            case ASTECH -> PortraitRole.ASTECH;
+            case DOCTOR -> PortraitRole.DOCTOR;
+            case MEDIC -> PortraitRole.MEDIC;
+            default -> role.isAdministrator() ? PortraitRole.ADMINISTRATOR : PortraitRole.CIVILIAN;
+        };
+    }
+}

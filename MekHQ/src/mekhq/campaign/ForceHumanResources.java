@@ -64,6 +64,7 @@ import megamek.codeUtilities.MathUtility;
 import megamek.codeUtilities.ObjectUtility;
 import megamek.common.enums.Gender;
 import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.options.IOption;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Aero;
@@ -100,6 +101,7 @@ import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.generator.AbstractPersonnelGenerator;
 import mekhq.campaign.personnel.generator.AbstractSpecialAbilityGenerator;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultPersonnelGenerator;
 import mekhq.campaign.personnel.generator.DefaultSpecialAbilityGenerator;
 import mekhq.campaign.personnel.generator.RandomPortraitGenerator;
@@ -1404,12 +1406,78 @@ public class ForceHumanResources {
     }
 
     /**
-     * Assigns a random portrait to a {@link Person}.
+     * Assigns a random portrait to a {@link Person}, from the source chosen in the campaign options. If no face can be
+     * built for them, they get an installed picture instead. If there is none either, they keep the portrait they have.
      *
-     * @param campaignOptions the campaign options
-     * @param person          the person who should receive a randomized portrait
+     * @param campaign the campaign
+     * @param person   the person who should receive a randomized portrait
      */
+    public void assignRandomPortraitFor(Campaign campaign, final Person person) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (campaignOptions.get(CampaignOption.RANDOM_PORTRAIT_SOURCE).isBuiltFaces()) {
+            final String nameFaction = campaignOptions.get(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES) ?
+                                             person.getOriginFaction().getShortName() :
+                                             RandomNameGenerator.getInstance().getChosenFaction();
+            final Portrait builtPortrait = BuiltPortraitGenerator.generate(person, campaign.getLocalDate(),
+                  nameFaction);
+            if (builtPortrait != null) {
+                person.setPortrait(builtPortrait);
+                return;
+            }
+            LOGGER.debug("[PortraitBuilder] {}: no face can be built, looking for an installed picture",
+                  person.getFullName());
+        }
+        assignRandomInstalledPortraitFor(campaignOptions, person);
+    }
+
+    /**
+     * Rolls a new face for someone whose age or gender was changed after they were created. Portraits that were not
+     * built from parts are left alone.
+     *
+     * @param campaign the campaign
+     * @param person   the person who was changed
+     */
+    public void replaceOutdatedBuiltPortrait(Campaign campaign, final Person person) {
+        if (BuiltPortraits.isBuilt(person.getPortrait())) {
+            person.setPortrait(new Portrait());
+            assignRandomPortraitFor(campaign, person);
+        }
+    }
+
+    /**
+     * Updates the portrait of a person whose primary role has changed, if the campaign is set to do so. A built
+     * portrait keeps its face and changes its uniform. Someone without a portrait gets a random one, if their new role
+     * and rank allow it. An installed picture stays as it is.
+     *
+     * @param campaign the campaign
+     * @param person   the person whose primary role has changed
+     */
+    public void updatePortraitOnRoleChange(Campaign campaign, final Person person) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (!campaignOptions.get(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE)) {
+            return;
+        }
+        if (BuiltPortraits.isBuilt(person.getPortrait())) {
+            BuiltPortraitGenerator.changeUniformToMatchRole(person);
+            return;
+        }
+        if (person.getPortrait().hasDefaultFilename()
+                  && campaignOptions.isUsePortraitForRole(person.getPrimaryRole())
+                  && isRankEligibleForRandomPortrait(campaignOptions, person)) {
+            assignRandomPortraitFor(campaign, person);
+        }
+    }
+
+    /**
+     * @deprecated Use {@link #assignRandomPortraitFor(Campaign, Person)} instead. This version only picks from the
+     *       installed pictures.
+     */
+    @Deprecated(since = "0.51.01", forRemoval = true)
     public void assignRandomPortraitFor(CampaignOptions campaignOptions, final Person person) {
+        assignRandomInstalledPortraitFor(campaignOptions, person);
+    }
+
+    private void assignRandomInstalledPortraitFor(CampaignOptions campaignOptions, final Person person) {
         final boolean allowDuplicatePortraits = campaignOptions.get(CampaignOption.ALLOW_DUPLICATE_PORTRAITS);
         final boolean genderedPortraitsOnly = campaignOptions.get(CampaignOption.USE_GENDERED_PORTRAITS_ONLY);
         final Portrait portrait = RandomPortraitGenerator.generate(getPersonnel(),
@@ -1463,7 +1531,7 @@ public class ForceHumanResources {
             return;
         }
 
-        assignRandomPortraitFor(campaignOptions, person);
+        assignRandomPortraitFor(campaign, person);
     }
 
     /**
@@ -2181,7 +2249,7 @@ public class ForceHumanResources {
         // Assign a random portrait after we generate a new person
         if (campaignOptions.isUsePortraitForRole(primaryRole) && isRankEligibleForRandomPortrait(campaignOptions, person)) {
             if (!campaignOptions.get(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN) || !person.isChild(currentDay, false)) {
-                assignRandomPortraitFor(campaignOptions, person);
+                assignRandomPortraitFor(campaign, person);
             }
         }
 

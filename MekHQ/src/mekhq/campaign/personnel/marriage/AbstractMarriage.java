@@ -444,6 +444,7 @@ public abstract class AbstractMarriage {
 
             externalSpouse.setDateOfBirth(externalSpouse.getDateOfBirth().plusYears(difference));
         }
+        campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, externalSpouse);
 
         // update sexual preferences
         Gender originGender = person.getGender();

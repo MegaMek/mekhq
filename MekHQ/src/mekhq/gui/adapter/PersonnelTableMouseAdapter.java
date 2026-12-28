@@ -102,13 +102,13 @@ import megamek.client.ratgenerator.CrewDescriptor;
 import megamek.client.ui.dialogs.iconChooser.PortraitChooserDialog;
 import megamek.codeUtilities.MathUtility;
 import megamek.codeUtilities.ObjectUtility;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.units.EntityWeightClass;
 import megamek.common.util.sorter.NaturalOrderComparator;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.Utilities;
 import mekhq.campaign.Campaign;
-import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.Kill;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
@@ -134,6 +134,7 @@ import mekhq.campaign.personnel.enums.education.EducationLevel;
 import mekhq.campaign.personnel.enums.education.EducationStage;
 import mekhq.campaign.personnel.familyTree.Genealogy;
 import mekhq.campaign.personnel.generator.AbstractSkillGenerator;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultSkillGenerator;
 import mekhq.campaign.personnel.generator.SingleSpecialAbilityGenerator;
 import mekhq.campaign.personnel.marriage.AbstractMarriage;
@@ -234,6 +235,7 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
     private static final String CMD_CHANGE_XP = "CHANGE_XP";
     private static final String CMD_EDIT_BIOGRAPHY = "BIOGRAPHY";
     private static final String CMD_EDIT_PORTRAIT = "PORTRAIT";
+    private static final String CMD_CHANGE_UNIFORM = "CHANGE_UNIFORM";
     private static final String CMD_EDIT_HITS = "EDIT_HITS";
     private static final String CMD_EDIT = "EDIT";
     private static final String CMD_SACK = "SACK";
@@ -485,17 +487,8 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
                     writeInterviewersNotes(person);
                     Campaign campaign = getCampaign();
                     equipDefaultKitsOnRoleChange(person, KitSlot.PRIMARY);
+                    campaign.getPlayerForce().getHumanResources().updatePortraitOnRoleChange(campaign, person);
                     campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
-                    if (getCampaignOptions().isUsePortraitForRole(role) &&
-                              getCampaignOptions().get(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE) &&
-                              person.getPortrait().hasDefaultFilename() &&
-                              ForceHumanResources.isRankEligibleForRandomPortrait(getCampaignOptions(), person)) {
-                        Campaign campaign1 = getCampaign();
-                        campaign1.getPlayerForce()
-                              .getHumanResources()
-                              .assignRandomPortraitFor(campaign1.getCampaignOptions(),
-                                    person);
-                    }
                 }
                 break;
             }
@@ -797,9 +790,10 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
 
                     person.setPrimaryRole(getCampaign(), randomProfession);
                     equipDefaultKitsOnRoleChange(person, KitSlot.PRIMARY);
+                    Campaign campaign = getCampaign();
+                    campaign.getPlayerForce().getHumanResources().updatePortraitOnRoleChange(campaign, person);
 
                     MekHQ.triggerEvent(new PersonChangedEvent(person));
-                    Campaign campaign = getCampaign();
                     campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
                 }
 
@@ -1789,9 +1783,17 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             case CMD_RANDOM_PORTRAIT: {
                 for (final Person person : people) {
                     Campaign campaign = getCampaign();
-                    campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(),
-                          person);
-                    MekHQ.triggerEvent(new PersonChangedEvent(person));
+                    campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign, person);
+                    campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
+                }
+                break;
+            }
+            case CMD_CHANGE_UNIFORM: {
+                for (final Person person : people) {
+                    if (BuiltPortraitGenerator.changeUniformToMatchRole(person)) {
+                        Campaign campaign = getCampaign();
+                        campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
+                    }
                 }
                 break;
             }
@@ -3360,6 +3362,8 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             menuItem.addActionListener(this);
             changeProfileMenu.add(menuItem);
 
+            addChangeUniformItem(changeProfileMenu, selected);
+
             menuItem = new JMenuItem(resources.getString("changeBiography.text"));
             menuItem.setActionCommand(CMD_EDIT_BIOGRAPHY);
             menuItem.addActionListener(this);
@@ -3378,6 +3382,8 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             menuItem.setActionCommand(CMD_EDIT_PORTRAIT);
             menuItem.addActionListener(this);
             changeProfileMenu.add(menuItem);
+
+            addChangeUniformItem(changeProfileMenu, selected);
 
             JMenuHelpers.addMenuIfNonEmpty(popup, changeProfileMenu);
         }
@@ -4949,6 +4955,29 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
         result.addActionListener(this);
         result.setEnabled(true);
         return result;
+    }
+
+    /**
+     * Adds the item that dresses people for their primary role. It can only be used if someone selected has a built
+     * portrait, because the clothes in an installed picture cannot be changed.
+     *
+     * @param menu     the menu to add to
+     * @param selected the selected people
+     */
+    private void addChangeUniformItem(JMenu menu, Person[] selected) {
+        boolean hasBuiltPortrait = false;
+        for (Person person : selected) {
+            if (BuiltPortraits.isBuilt(person.getPortrait())) {
+                hasBuiltPortrait = true;
+                break;
+            }
+        }
+        JMenuItem changeUniformItem = new JMenuItem(resources.getString("changeUniform.text"));
+        changeUniformItem.setToolTipText(wordWrap(resources.getString("changeUniform.toolTipText")));
+        changeUniformItem.setActionCommand(CMD_CHANGE_UNIFORM);
+        changeUniformItem.addActionListener(this);
+        changeUniformItem.setEnabled(hasBuiltPortrait);
+        menu.add(changeUniformItem);
     }
 
     /**

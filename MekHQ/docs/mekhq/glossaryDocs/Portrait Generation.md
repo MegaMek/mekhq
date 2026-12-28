@@ -2,22 +2,24 @@
 
 ## When Does MekHQ Assign a Random Portrait?
 
-If you have added portraits, MekHQ can assign them in these situations:
+By default, MekHQ puts a face together from parts (a **built face**), so this works without any portraits installed. You
+can switch to your own installed pictures instead; see *Random Portrait Source* below. Either way, MekHQ can assign a
+random portrait in these situations:
 
 | Situation                                      | Extra conditions                                                                                       |
 |------------------------------------------------|--------------------------------------------------------------------------------------------------------|
 | A new character is created                     | Hiring, recruiting, and so on                                                                           |
 | The Force Generator crews a unit               | Ignores the role checkboxes and the child option; *Random Portraits for Officers Only* still applies   |
-| A character's primary role is changed          | Only with *Reassign Portrait on Role Change* on, and only if they still have the default portrait       |
+| A character's primary role is changed          | Only with *Reassign Portrait on Role Change* on. Someone with the default portrait gets a new one; a built face only changes uniform |
 | A character is promoted to an officer rank     | Only with *Random Portraits for Officers Only* on, and only if they still have the default portrait     |
 | A child comes of age (their 16th birthday)     | Only with *Generate Random Portraits for Children Coming of Age* on, and only if they still have the default portrait |
 | You ask for one by hand                        | Always (see below)                                                                                     |
 
 The automatic cases check the campaign options below first. Asking by hand (**Randomize Portrait** on the personnel
 right-click menu, or the random portrait button in the new recruit dialog) skips the role, child and officer checks:
-only *Allow Duplicate Portraits* and *Portraits Ignore Roles* affect which pictures are eligible.
+only *Random Portrait Source* matters, and for installed pictures *Allow Duplicate Portraits* and *Portraits Ignore Roles*.
 
-If no eligible picture is found anywhere, the character keeps the portrait they had.
+If no face can be built and no eligible picture is found anywhere, the character keeps the portrait they had.
 
 ### Campaign Options
 
@@ -26,9 +28,10 @@ The options live under *Campaign Options → Name and Portrait Generation Option
 | Option                                              | Default | Effect                                                                                                                                                  |
 |-----------------------------------------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Portrait Assignment (one checkbox per primary role) | MekWarrior only | A character whose **primary** role is unticked is never given a random portrait automatically. This is usually the first thing to change. |
-| Reassign Portrait on Role Change                    | Off     | Gives a portrait to a character without one when their primary role changes.                                                                           |
-| Allow Duplicate Portraits                           | On      | With this off, any portrait already used by someone in the campaign is removed from the pool before picking.                                            |
-| Portraits Ignore Roles                              | Off     | Skips the role and role group folders and goes straight to Combat/Support, then the gender folder.                                                     |
+| Random Portrait Source                              | Built Faces | Where new random portraits come from: *Built Faces* or *Installed Pictures*. Changing it does not change anyone's current portrait.                 |
+| Reassign Portrait on Role Change                    | Off     | When a character's primary role changes: gives a portrait to someone without one, and puts someone with a built face in a uniform for the new role.    |
+| Allow Duplicate Portraits                           | On      | With this off, any portrait already used by someone in the campaign is removed from the pool before picking. Installed pictures only.                                            |
+| Portraits Ignore Roles                              | Off     | Skips the role and role group folders and goes straight to Combat/Support, then the gender folder. Installed pictures only.                                                     |
 | No Random Portraits for Children                    | On      | Children are not given a portrait when they are created.                                                                                                |
 | Random Portraits for Officers Only                  | Off     | Only characters holding an officer rank are given a portrait automatically. Characters without one get it when promoted to an officer rank.             |
 | Generate Random Portraits for Children Coming of Age| On      | Gives a portrait to a character on their 16th birthday, if they still have the default one. This works whether or not *No Random Portraits for Children* is on. |
@@ -36,7 +39,28 @@ The options live under *Campaign Options → Name and Portrait Generation Option
 The portrait assignment list has a single **Civilian** checkbox that covers every civilian role, and
 **Enable All** / **Disable All** buttons.
 
-## How a Portrait Is Picked
+## Built Faces
+
+A built face is put together to suit the character:
+
+- **Gender and age**: younger, middle-aged and older faces.
+- **Name**: the face, skin, hair and eye colour follow the peoples the name is common with.
+- **Primary role**: the uniform and background.
+
+A few people wear glasses, more often as they get older, with frames that suit the shape of the face.
+
+To change one, right-click the character, choose **Change Profile → Change Portrait**, and then **Build a Portrait...**. There you
+can swap the face, hair, glasses, uniform and so on one at a time.
+
+**Changing uniform.** Select one or more people, right-click and choose **Change Profile → Change Uniform to Match
+Role**. Everyone with a built face gets the uniform and background of their primary role, and keeps their face. This
+works whether or not *Reassign Portrait on Role Change* is on. Installed pictures are not changed.
+
+**Children** have no built faces. If a child is due a portrait, MekHQ looks for an installed picture instead.
+
+## How an Installed Picture Is Picked
+
+This is used when *Random Portrait Source* is set to *Installed Pictures*, or when no face can be built.
 
 MekHQ works out the character's gender folder, then tries these folders in order:
 
@@ -191,6 +215,8 @@ role you filed it under.
 
 | Class                         | Package                                  | Purpose                                                                                       |
 |-------------------------------|------------------------------------------|-----------------------------------------------------------------------------------------------|
+| `BuiltPortraitGenerator`      | `mekhq.campaign.personnel.generator`     | Builds a face for a person, and changes their uniform to match their role.                    |
+| `BuiltPortraits`              | `megamek.common.icons.portrait` (MegaMek) | Turns a list of parts into a portrait and its picture.                                       |
 | `RandomPortraitGenerator`     | `mekhq.campaign.personnel.generator`     | The folder search described above.                                                            |
 | `ForceHumanResources`         | `mekhq.campaign`                         | `assignRandomPortraitFor()`, the officer check, and the new-person and promotion triggers.    |
 | `CampaignNewDayManager`       | `mekhq.campaign`                         | The coming-of-age trigger.                                                                    |

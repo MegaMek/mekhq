@@ -161,6 +161,7 @@ final class CampaignOptionCodecs {
         register(CampaignOption.RANDOM_PROCREATION_METHOD, enumCodec(RandomProcreationMethod::fromString));
         register(CampaignOption.TURNOVER_FREQUENCY, enumCodec(TurnoverFrequency::valueOf));
         register(CampaignOption.FINANCIAL_YEAR_DURATION, enumCodec(FinancialYearDuration::parseFromString));
+        register(CampaignOption.RANDOM_PORTRAIT_SOURCE, enumCodec(RandomPortraitSource::fromString));
         register(CampaignOption.PERSONNEL_MARKET_STYLE, enumCodec(PersonnelMarketStyle::fromString));
         register(CampaignOption.UNIT_MARKET_METHOD, enumCodec(UnitMarketMethod::valueOf));
         register(CampaignOption.CONTRACT_MARKET_METHOD, enumCodec(ContractMarketMethod::fromString));

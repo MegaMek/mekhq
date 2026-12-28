@@ -110,6 +110,7 @@ import megamek.common.enums.Gender;
 import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.HandheldWeapon;
 import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.options.IOption;
 import megamek.common.options.IOptionGroup;
 import megamek.common.options.OptionsConstants;
@@ -1259,6 +1260,10 @@ public class Person implements ILocatable {
     public boolean hasPortraitImage() {
         if (hasDefaultPortrait()) {
             return false;
+        }
+        // A built portrait has no file of its own; it only needs the parts it is made from
+        if (BuiltPortraits.isBuilt(portrait) && BuiltPortraits.isAvailable()) {
+            return true;
         }
         AbstractDirectory portraits = MHQStaticDirectoryManager.getPortraits();
         if (portraits == null) {
