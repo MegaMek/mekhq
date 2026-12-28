@@ -1251,11 +1251,15 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
             case CMD_EDIT_PORTRAIT: {
                 final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(getFrame(),
                       selectedPerson.getPortrait());
+                portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(getCampaignOptions(),
+                      selectedPerson.getAge(getCampaign().getLocalDate())));
                 if (portraitDialog.showDialog().isConfirmed()) {
                     for (Person person : people) {
                         if (!person.getPortrait().equals(portraitDialog.getSelectedItem())) {
                             person.setPortrait(portraitDialog.getSelectedItem());
                             Campaign campaign = getCampaign();
+                            BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(),
+                                  campaign.getLocalDate());
                             campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
                         }
                     }

@@ -94,6 +94,7 @@ import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.SpecialAbility;
 import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillModifierData;
 import mekhq.campaign.personnel.skills.SkillType;
@@ -1137,6 +1138,7 @@ public class CreateCharacterDialog extends JDialog implements DialogOptionListen
         portraitButton.addActionListener(e -> {
             final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(null, portrait);
             portraitDialog.setAlwaysOnTop(true);
+            portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(campaign.getCampaignOptions(), getAge()));
             if (portraitDialog.showDialog().isConfirmed()) {
                 portrait = portraitDialog.getSelectedItem();
                 portraitButton.setIcon(portraitDialog.getSelectedItem().getImageIcon());
@@ -1824,6 +1826,7 @@ public class CreateCharacterDialog extends JDialog implements DialogOptionListen
         }
 
         person.setPortrait(portrait);
+        BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(), campaign.getLocalDate());
         int xpSpent = xpPool - getSkillXpSpent();
         if (xpSpent > 0) {
             person.setXP(campaign, xpSpent);

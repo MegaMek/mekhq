@@ -87,6 +87,7 @@ import mekhq.campaign.personnel.SpecialAbility;
 import mekhq.campaign.personnel.enums.BloodGroup;
 import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.AdvancedMedicalAlternateImplants;
 import mekhq.campaign.personnel.skills.Skill;
 import mekhq.campaign.personnel.skills.SkillModifierData;
@@ -1947,6 +1948,7 @@ public class CustomizePersonDialog extends JDialog implements DialogOptionListen
         }
 
         person.setDateOfBirth(birthdate);
+        BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(), campaign.getLocalDate());
         person.setLastRankChangeDate(lastRankChangeDate);
         person.setRetirement(retirement);
         person.setOriginFaction((Faction) choiceFaction.getSelectedItem());

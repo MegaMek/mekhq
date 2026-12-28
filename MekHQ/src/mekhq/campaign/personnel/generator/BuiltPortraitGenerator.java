@@ -38,14 +38,17 @@ import jakarta.annotation.Nullable;
 import megamek.client.generator.CrewPortraitGenerator;
 import megamek.common.icons.Portrait;
 import megamek.common.icons.portrait.BuiltPortraits;
-import megamek.common.icons.portrait.PortraitAge;
 import megamek.common.icons.portrait.PortraitRole;
 import megamek.common.icons.portrait.PortraitSubject;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 
 /** Builds portraits for people from parts, to suit their gender, age, name and primary role. */
 public final class BuiltPortraitGenerator {
+    /** There are no faces younger than this; see {@link Person#isChild(LocalDate)}. */
+    private static final int YOUNGEST_FACE = 16;
 
     private BuiltPortraitGenerator() {}
 
@@ -66,9 +69,47 @@ public final class BuiltPortraitGenerator {
         }
         String name = person.getGivenName() + ' ' + person.getSurname();
         return BuiltPortraits.createRandom(new PortraitSubject(person.getGender().isFemale(),
-              PortraitAge.fromYears(person.getAge(today)),
+              person.getAge(today),
               getPortraitRole(person),
               CrewPortraitGenerator.findAncestry(name, nameFaction)));
+    }
+
+    /**
+     * Decides whether a portrait has to follow someone's real age.
+     *
+     * @param options the campaign options
+     * @param years   the person's age in years
+     *
+     * @return the age their built portrait has to show, or {@code null} if the player may choose one because portraits
+     *       do not age in this campaign, or because the person is a child
+     */
+    public static @Nullable Integer getAgeToShow(CampaignOptions options, int years) {
+        boolean followsAge = options.get(CampaignOption.AGE_BUILT_PORTRAITS) && (years >= YOUNGEST_FACE);
+        return followsAge ? years : null;
+    }
+
+    /**
+     * Makes a person's built portrait show their real age, if the campaign is set to do so. They stay the same person.
+     *
+     * @param person  the person
+     * @param options the campaign options
+     * @param today   the date, to work out their age
+     *
+     * @return {@code true} if the portrait was changed, {@code false} if it is not a built one, already shows that age,
+     *       or does not have to
+     */
+    public static boolean changeAgeToMatch(Person person, CampaignOptions options, LocalDate today) {
+        Integer years = getAgeToShow(options, person.getAge(today));
+        if (years == null) {
+            return false;
+        }
+        Portrait current = person.getPortrait();
+        Portrait aged = BuiltPortraits.ageTo(current, years);
+        if (aged.equals(current)) {
+            return false;
+        }
+        person.setPortrait(aged);
+        return true;
     }
 
     /**

@@ -94,6 +94,7 @@ class NameAndPortraitGenerationPage {
     private JLabel lblRandomPortraitSource;
     private MMComboBox<RandomPortraitSource> comboRandomPortraitSource;
     private JCheckBox chkAssignPortraitOnRoleChange;
+    private JCheckBox chkAgeBuiltPortraits;
     private JCheckBox chkAllowDuplicatePortraits;
     private JCheckBox chkUseGenderedPortraitsOnly;
     private JCheckBox chkNoRandomPortraitsForChildren;
@@ -133,6 +134,10 @@ class NameAndPortraitGenerationPage {
         chkAssignPortraitOnRoleChange = new CampaignOptionsCheckBox("AssignPortraitOnRoleChange",
               getMetadata(new Version("0.43.05")));
         chkAssignPortraitOnRoleChange.addMouseListener(createTipPanelUpdater("AssignPortraitOnRoleChange"));
+
+        chkAgeBuiltPortraits = new CampaignOptionsCheckBox("AgeBuiltPortraits",
+              getMetadata(new Version("0.51.01.15")));
+        chkAgeBuiltPortraits.addMouseListener(createTipPanelUpdater("AgeBuiltPortraits"));
 
         chkAllowDuplicatePortraits = new CampaignOptionsCheckBox("AllowDuplicatePortraits",
               getMetadata(new Version("0.50.04")));
@@ -211,6 +216,7 @@ class NameAndPortraitGenerationPage {
                 LABEL_COLUMN_WIDTH,
                 CONTROL_COLUMN_WIDTH);
         panel.addRow(lblRandomPortraitSource, comboRandomPortraitSource);
+        panel.addCheckBox(chkAgeBuiltPortraits);
         panel.addCheckBoxGrid(2,
             chkAssignPortraitOnRoleChange,
             chkAllowDuplicatePortraits,
@@ -330,6 +336,7 @@ class NameAndPortraitGenerationPage {
         chkAssignPortraitOnRoleChange.setSelected(model.assignPortraitOnRoleChange);
         comboRandomPortraitSource.setSelectedItem(model.randomPortraitSource);
         updateInstalledPictureOptionsEnabledState();
+        chkAgeBuiltPortraits.setSelected(model.ageBuiltPortraits);
         chkAllowDuplicatePortraits.setSelected(model.allowDuplicatePortraits);
         chkUseGenderedPortraitsOnly.setSelected(model.useGenderedPortraitsOnly);
         chkNoRandomPortraitsForChildren.setSelected(model.noRandomPortraitsForChildren);
@@ -389,6 +396,7 @@ class NameAndPortraitGenerationPage {
         model.factionNames = comboFactionNames.getSelectedItem();
         model.assignPortraitOnRoleChange = chkAssignPortraitOnRoleChange.isSelected();
         model.randomPortraitSource = comboRandomPortraitSource.getSelectedItem();
+        model.ageBuiltPortraits = chkAgeBuiltPortraits.isSelected();
         model.allowDuplicatePortraits = chkAllowDuplicatePortraits.isSelected();
         model.useGenderedPortraitsOnly = chkUseGenderedPortraitsOnly.isSelected();
         model.noRandomPortraitsForChildren = chkNoRandomPortraitsForChildren.isSelected();

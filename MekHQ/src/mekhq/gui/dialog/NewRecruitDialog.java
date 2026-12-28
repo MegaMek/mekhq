@@ -66,6 +66,7 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.Profession;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.displayWrappers.RankDisplay;
 import mekhq.gui.view.PersonViewPanel;
@@ -288,6 +289,8 @@ public class NewRecruitDialog extends JDialog {
 
     private void choosePortrait() {
         final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(hqView.getFrame(), person.getPortrait());
+        portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(getCampaign().getCampaignOptions(),
+              person.getAge(getCampaign().getLocalDate())));
         if (portraitDialog.showDialog().isConfirmed()) {
             person.setPortrait(portraitDialog.getSelectedItem());
             isPortraitChosen = true;

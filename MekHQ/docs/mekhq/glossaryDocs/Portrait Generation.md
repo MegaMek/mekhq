@@ -29,6 +29,7 @@ The options live under *Campaign Options → Name and Portrait Generation Option
 |-----------------------------------------------------|---------|---------------------------------------------------------------------------------------------------------------------------------------------------------|
 | Portrait Assignment (one checkbox per primary role) | MekWarrior only | A character whose **primary** role is unticked is never given a random portrait automatically. This is usually the first thing to change. |
 | Random Portrait Source                              | Built Faces | Where new random portraits come from: *Built Faces* or *Installed Pictures*. Changing it does not change anyone's current portrait.                 |
+| Built Portraits Age With the Character              | On      | A built face gets a little older on every birthday. With this off, portraits stay as they are, and you choose the age yourself when you build one. |
 | Reassign Portrait on Role Change                    | Off     | When a character's primary role changes: gives a portrait to someone without one, and puts someone with a built face in a uniform for the new role.    |
 | Allow Duplicate Portraits                           | On      | With this off, any portrait already used by someone in the campaign is removed from the pool before picking. Installed pictures only.                                            |
 | Portraits Ignore Roles                              | Off     | Skips the role and role group folders and goes straight to Combat/Support, then the gender folder. Installed pictures only.                                                     |
@@ -43,7 +44,7 @@ The portrait assignment list has a single **Civilian** checkbox that covers ever
 
 A built face is put together to suit the character:
 
-- **Gender and age**: younger, middle-aged and older faces.
+- **Gender and age**: the face and hair suit the character's real age.
 - **Name**: the face, skin, hair and eye colour follow the peoples the name is common with.
 - **Primary role**: the uniform and background.
 
@@ -55,6 +56,19 @@ can swap the face, hair, glasses, uniform and so on one at a time.
 **Changing uniform.** Select one or more people, right-click and choose **Change Profile → Change Uniform to Match
 Role**. Everyone with a built face gets the uniform and background of their primary role, and keeps their face. This
 works whether or not *Reassign Portrait on Role Change* is on. Installed pictures are not changed.
+
+**Growing older.** While *Built Portraits Age With the Character* is on, a built face always shows the character's real
+age, and changes a little on every birthday:
+
+- The face starts to change at about 35 and reaches its oldest look at 70. A few faces were made for old people only;
+  those do not change.
+- The hair, eyebrows and beard turn grey over about 20 years. When that starts differs from person to person, between
+  35 and 62.
+- The person stays the same: same face, hairstyle, beard, glasses and uniform.
+
+The age in **Build a Portrait...** is fixed then, because it follows the character. If you change a character's date of
+birth, the portrait follows. In MegaMek, a pilot without a MekHQ campaign has no age, so MegaMek picks one from
+20 to 50 for the portrait, and you can change it there. Installed pictures never age.
 
 **Children** have no built faces. If a child is due a portrait, MekHQ looks for an installed picture instead.
 
@@ -215,11 +229,11 @@ role you filed it under.
 
 | Class                         | Package                                  | Purpose                                                                                       |
 |-------------------------------|------------------------------------------|-----------------------------------------------------------------------------------------------|
-| `BuiltPortraitGenerator`      | `mekhq.campaign.personnel.generator`     | Builds a face for a person, and changes their uniform to match their role.                    |
+| `BuiltPortraitGenerator`      | `mekhq.campaign.personnel.generator`     | Builds a face for a person, and changes their uniform and age to match.                       |
 | `BuiltPortraits`              | `megamek.common.icons.portrait` (MegaMek) | Turns a list of parts into a portrait and its picture.                                       |
 | `RandomPortraitGenerator`     | `mekhq.campaign.personnel.generator`     | The folder search described above.                                                            |
 | `ForceHumanResources`         | `mekhq.campaign`                         | `assignRandomPortraitFor()`, the officer check, and the new-person and promotion triggers.    |
-| `CampaignNewDayManager`       | `mekhq.campaign`                         | The coming-of-age trigger.                                                                    |
+| `CampaignNewDayManager`       | `mekhq.campaign`                         | The coming-of-age trigger, and the birthday that ages a built face.                            |
 | `PersonnelTableMouseAdapter`  | `mekhq.gui.adapter`                      | The role-change trigger and the manual *Randomize Portrait* command.                          |
 | `CampaignOption`              | `mekhq.campaign.campaignOptions`         | The option keys and defaults (`USE_PORTRAIT_FOR_ROLE`, `ALLOW_DUPLICATE_PORTRAITS`, and so on).|
 | `NameAndPortraitGenerationPage` | `mekhq.gui.campaignOptions.contents`   | The options page, including the single Civilian checkbox.                                     |

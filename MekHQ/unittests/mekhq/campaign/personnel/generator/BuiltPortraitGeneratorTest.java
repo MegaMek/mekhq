@@ -55,7 +55,6 @@ import java.util.Set;
 import megamek.common.enums.Gender;
 import megamek.common.icons.Portrait;
 import megamek.common.icons.portrait.BuiltPortraits;
-import megamek.common.icons.portrait.PortraitAge;
 import megamek.common.icons.portrait.PortraitRole;
 import megamek.common.icons.portrait.PortraitSubject;
 import mekhq.campaign.Campaign;
@@ -131,8 +130,38 @@ class BuiltPortraitGeneratorTest {
         ArgumentCaptor<PortraitSubject> subject = ArgumentCaptor.forClass(PortraitSubject.class);
         builtPortraits.verify(() -> BuiltPortraits.createRandom(subject.capture()));
         assertTrue(subject.getValue().isFemale());
-        assertEquals(PortraitAge.MIDDLE, subject.getValue().age());
+        assertEquals(45, subject.getValue().age());
         assertEquals(PortraitRole.DOCTOR, subject.getValue().role());
+    }
+
+    @Test
+    void faceFollowsTheRealAgeAndStaysTheSamePerson() {
+        Person person = personAged(47);
+        person.setPortrait(BUILT);
+        assertTrue(BuiltPortraitGenerator.changeAgeToMatch(person, options, TODAY));
+        assertEquals(BUILT.getFilename() + "_none_47", person.getPortrait().getFilename());
+        assertFalse(BuiltPortraitGenerator.changeAgeToMatch(person, options, TODAY));
+
+        assertTrue(BuiltPortraitGenerator.changeAgeToMatch(person, options, TODAY.plusYears(1)));
+        assertEquals(BUILT.getFilename() + "_none_48", person.getPortrait().getFilename());
+    }
+
+    @Test
+    void picturesChildrenAndCampaignsWithoutAgingStayAsTheyAre() {
+        Person withPicture = personAged(47);
+        withPicture.setPortrait(PICTURE);
+        assertFalse(BuiltPortraitGenerator.changeAgeToMatch(withPicture, options, TODAY));
+        assertEquals(PICTURE, withPicture.getPortrait());
+
+        Person child = personAged(15);
+        child.setPortrait(BUILT);
+        assertFalse(BuiltPortraitGenerator.changeAgeToMatch(child, options, TODAY));
+
+        options.set(CampaignOption.AGE_BUILT_PORTRAITS, false);
+        Person person = personAged(47);
+        person.setPortrait(BUILT);
+        assertFalse(BuiltPortraitGenerator.changeAgeToMatch(person, options, TODAY));
+        assertEquals(BUILT, person.getPortrait());
     }
 
     @Test

@@ -161,6 +161,9 @@ class CampaignOptionsSerializationTest {
         assertEquals(RandomPortraitSource.INSTALLED_PICTURES,
               reloadTags("<randomPortraitSource>INSTALLED_PICTURES</randomPortraitSource>")
                     .get(CampaignOption.RANDOM_PORTRAIT_SOURCE));
+        assertTrue(reloadTags("").get(CampaignOption.AGE_BUILT_PORTRAITS));
+        assertFalse(reloadTags("<ageBuiltPortraits>false</ageBuiltPortraits>")
+                          .get(CampaignOption.AGE_BUILT_PORTRAITS));
     }
 
     @Test

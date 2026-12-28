@@ -169,6 +169,7 @@ import mekhq.campaign.personnel.enums.ExtraIncome;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.familiarity.Familiarity;
 import mekhq.campaign.personnel.generator.AbstractSkillGenerator;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultSkillGenerator;
 import mekhq.campaign.personnel.generator.SingleSpecialAbilityGenerator;
 import mekhq.campaign.personnel.lifeEvents.ComingOfAgeAnnouncement;
@@ -1752,6 +1753,10 @@ public class CampaignNewDayManager {
         // This is where we update all the aging modifiers for the character.
         if (campaignOptions.get(CampaignOption.USE_AGE_EFFECTS) && isBirthday) {
             applyAgingSPA(age, person);
+        }
+
+        if (isBirthday && BuiltPortraitGenerator.changeAgeToMatch(person, campaignOptions, today)) {
+            campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
         }
 
         // Coming of Age Events
