@@ -111,6 +111,8 @@ import mekhq.gui.baseComponents.tables.MHQTableModel;
 import mekhq.utilities.ReportingUtilities;
 import org.apache.commons.csv.CSVFormat;
 import org.apache.commons.csv.CSVPrinter;
+import org.apache.commons.lang3.SerializationException;
+import org.apache.commons.lang3.SerializationUtils;
 import org.w3c.dom.Node;
 
 public class Utilities {
@@ -1520,6 +1522,47 @@ public class Utilities {
 
         // Return the buffered image
         return bImage;
+    }
+
+    /**
+     * Checks whether the lobby can load this passenger after allocating bays to earlier deploying passengers.
+     * The lobby resets TO&amp;E reservations, so neither checking current space nor reserving live bays is safe here.
+     *
+     * @param passenger the unit that needs transport
+     * @param ship      the assigned ship
+     * @param deploying units that passed the general deployment checks
+     *
+     * @return whether the passenger gets a usable bay
+     */
+    public static boolean canLoadOnShip(Unit passenger, Unit ship, Set<Unit> deploying) {
+        Entity transport;
+        try {
+            transport = SerializationUtils.clone(ship.getEntity());
+        } catch (SerializationException ex) {
+            LOGGER.error(ex, "Cannot check bay space on transport {}", ship.getId());
+            return false;
+        }
+        Entity cargo = passenger.getEntity();
+        // The owner is transient. The lobby gives all player units the same owner.
+        if (cargo.getOwner() != null) {
+            transport.setOwner(cargo.getOwner());
+        }
+        transport.resetTransporter();
+        if (!transport.canLoad(cargo, false)) {
+            return false;
+        }
+
+        for (Unit unit : GameThread.inTOEOrder(new ArrayList<>(deploying), passenger.getCampaign())) {
+            var assignment = unit.getTransportShipAssignment();
+            if ((assignment == null) || !ship.equals(assignment.getTransportShip())) {
+                continue;
+            }
+            int bay = selectBestBayFor(unit.getEntity(), transport);
+            if (unit.equals(passenger)) {
+                return bay != -1;
+            }
+        }
+        return false;
     }
 
     /**
