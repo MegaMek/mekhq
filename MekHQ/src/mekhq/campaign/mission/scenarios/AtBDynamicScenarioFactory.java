@@ -1630,30 +1630,31 @@ public class AtBDynamicScenarioFactory {
      */
     public static void applyPlayerOffBoardDeployment(@Nullable AtBDynamicScenario scenario, Unit unit, Entity entity,
           Campaign campaign) {
-        if ((scenario == null) || (unit == null) || (entity == null)) {
-            return;
+        if ((scenario != null) && (unit != null) && (entity != null)
+                  && isPlayerDeployingOffBoard(scenario, unit, entity, campaign)) {
+            deployArtilleryOffBoard(List.of(entity));
         }
+    }
+
+    /** Whether the unit will be placed off-board rather than entering through its deployment zone. */
+    public static boolean isPlayerDeployingOffBoard(AtBDynamicScenario scenario, Unit unit, Entity entity,
+          Campaign campaign) {
         if (scenario.getOffBoardForceIDs().isEmpty() && scenario.getOffBoardUnitIDs().isEmpty()) {
-            return;
+            return false;
         }
 
         if (scenario.isUnitDeployingOffBoard(unit.getId())) {
-            if (entityHasArtillery(entity)) {
-                deployArtilleryOffBoard(List.of(entity));
-            }
-            return;
+            return entityHasArtillery(entity);
         }
 
         Formation formation = campaign.getPlayerForce().getFormationFor(unit);
         while (formation != null) {
             if (scenario.isForceDeployingOffBoard(formation.getId())) {
-                if (entityHasArtillery(entity)) {
-                    deployArtilleryOffBoard(List.of(entity));
-                }
-                return;
+                return entityHasArtillery(entity);
             }
             formation = formation.getParentFormation();
         }
+        return false;
     }
 
     /**

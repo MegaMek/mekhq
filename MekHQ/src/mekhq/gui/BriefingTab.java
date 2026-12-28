@@ -1494,11 +1494,9 @@ public final class BriefingTab extends CampaignGuiTab {
             return;
         }
 
-        List<Unit> chosen = new ArrayList<>();
-        List<Unit> unDeployedUnits = new ArrayList<>();
         StringBuilder unDeployed = new StringBuilder();
 
-        Map<Unit, Entity> unitEntityMap = new HashMap<>();
+        Set<Unit> candidates = new HashSet<>();
         for (UUID uid : uids) {
             Unit unit = getCampaign().getUnit(uid);
 
@@ -1529,23 +1527,39 @@ public final class BriefingTab extends CampaignGuiTab {
                       .append(" (a space-only unit cannot deploy on a ")
                       .append(Scenario.getBoardTypeName(scenario.getBoardType()).toLowerCase(Locale.ROOT))
                       .append(" map)");
-                unDeployedUnits.add(unit);
                 continue;
             }
 
             String deploymentStatus = unit.checkDeployment();
             if (deploymentStatus != null) {
-                unDeployed.append('\n').append(unit.getName()).append(" (").append(unit.checkDeployment()).append(')');
-                unDeployedUnits.add(unit);
+                unDeployed.append('\n').append(unit.getName()).append(" (").append(deploymentStatus).append(')');
                 continue;
             }
 
-            unitEntityMap.put(unit, entity);
+            unit.resetPilotAndEntity();
+            candidates.add(unit);
         }
 
-        List<Unit> prospectiveCommanders = new ArrayList<>();
+        if (scenario instanceof AtBDynamicScenario atBDynamicScenario) {
+            AtBDynamicScenarioFactory.setPlayerDeploymentTurns(atBDynamicScenario, getCampaign());
+            AtBDynamicScenarioFactory.finalizeStaggeredDeploymentTurns(atBDynamicScenario, getCampaign());
+            AtBDynamicScenarioFactory.setPlayerDeploymentZones(atBDynamicScenario, getCampaign());
+        }
 
-        for (Unit unit : unitEntityMap.keySet()) {
+        // Resetting the crew clears starting positions. Check the final zones before choosing a commander.
+        List<Unit> chosen = new ArrayList<>();
+        for (Unit unit : candidates) {
+            String problem = unit.checkWalkOnDeployment(scenario, candidates);
+            if (problem != null) {
+                unDeployed.append('\n').append(unit.getName()).append(" (").append(problem).append(')');
+            } else {
+                chosen.add(unit);
+            }
+        }
+
+        Unit commandUnit = null;
+        Person overallCommander = null;
+        for (Unit unit : chosen) {
             int forceId = unit.getFormationId();
             Campaign campaign = getCampaign();
             Formation formation = campaign.getPlayerForce().getFormation(forceId);
@@ -1566,60 +1580,19 @@ public final class BriefingTab extends CampaignGuiTab {
 
             UUID unitCommanderId = unitCommander.getId();
 
-            if (Objects.equals(forceCommanderId, unitCommanderId)) {
-                prospectiveCommanders.add(unit);
+            if (Objects.equals(forceCommanderId, unitCommanderId)
+                      && unitCommander.outRanksUsingSkillTiebreaker(campaign.getCampaignOptions(),
+                            campaign.getPlayerForce().isClanForce(), campaign.getLocalDate(), overallCommander)) {
+                overallCommander = unitCommander;
+                commandUnit = unit;
             }
         }
 
-        Unit commandUnit = null;
-        if (prospectiveCommanders.isEmpty()) {
-            // If we don't have an empty map we can just grab someone at random
-            if (!unitEntityMap.isEmpty()) {
-                Entity entity = ObjectUtility.getRandomItem(unitEntityMap.values());
-                entity.setCommander(true);
+        if (!chosen.isEmpty()) {
+            if (commandUnit == null) {
+                commandUnit = ObjectUtility.getRandomItem(chosen);
             }
-        } else {
-            Person overallCommander = null;
-            for (Unit unit : prospectiveCommanders) {
-                Person commander = unit.getCommander();
-
-                if (commander.outRanksUsingSkillTiebreaker(getCampaign(), overallCommander)) {
-                    overallCommander = commander;
-                    commandUnit = unit;
-                }
-            }
-
-            if (commandUnit != null) {
-                Entity entity = unitEntityMap.get(commandUnit);
-                entity.setCommander(true);
-            } else {
-                if (!unitEntityMap.isEmpty()) {
-                    commandUnit = ObjectUtility.getRandomItem(unitEntityMap.keySet());
-                }
-            }
-        }
-
-        for (Unit unit : unitEntityMap.keySet()) {
-            if (!unDeployedUnits.contains(unit)) {
-                // Make sure the unit's entity and pilot are fully up to date!
-                unit.resetPilotAndEntity();
-
-                // Assign commander - we need to do this here because otherwise the above step will wipe it
-                Entity commandEntity = unitEntityMap.get(commandUnit);
-
-                if (commandEntity != null) {
-                    commandEntity.setCommander(true);
-                }
-
-                // Add and run
-                chosen.add(unit);
-            }
-        }
-
-        if (scenario instanceof AtBDynamicScenario atBDynamicScenario) {
-            AtBDynamicScenarioFactory.setPlayerDeploymentTurns(atBDynamicScenario, getCampaign());
-            AtBDynamicScenarioFactory.finalizeStaggeredDeploymentTurns(atBDynamicScenario, getCampaign());
-            AtBDynamicScenarioFactory.setPlayerDeploymentZones(atBDynamicScenario, getCampaign());
+            commandUnit.getEntity().setCommander(true);
         }
 
         if (!unDeployed.isEmpty()) {
