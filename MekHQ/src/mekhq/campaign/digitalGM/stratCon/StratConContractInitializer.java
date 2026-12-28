@@ -1734,6 +1734,10 @@ public class StratConContractInitializer {
             return false;
         }
 
+        // A source added to an ongoing contract can land on a hex the player has already scouted.
+        if (track.getRevealedCoords().contains(coords)) {
+            source.setVisible(true);
+        }
         track.addFacility(coords, source);
         return true;
     }

@@ -2804,30 +2804,35 @@ public class StratConPanel extends JPanel implements ActionListener {
      * been revealed, assigned forces, scenarios, facilities, etc.
      */
     private String buildSelectedHexInfo(Campaign campaign) {
+        StratConCoords coords = boardState.getSelectedCoords();
         StringBuilder infoBuilder = new StringBuilder();
         // Bound the width so long content (e.g. long terrain/scenario names) wraps instead of overflowing the HUD.
         infoBuilder.append("<html><body style='width: ").append(UIUtil.scaleForGUI(300)).append("px'>");
 
         infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.environment.temperature",
-              selectedHexTemperature(boardState.getSelectedCoords())));
+              selectedHexTemperature(coords)));
         infoBuilder.append("<br/>");
         infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.environment.terrain",
-              currentTrack.getTerrainTile(boardState.getSelectedCoords())));
+              currentTrack.getTerrainTile(coords)));
         infoBuilder.append("<br/>");
 
-        if (currentTrack.isCity(boardState.getSelectedCoords())) {
+        if (currentTrack.isCity(coords)) {
             infoBuilder.append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.city"));
         }
 
         boolean coordsRevealed = currentTrack.hasActiveTrackReveal() ||
-                                       currentTrack.getRevealedCoords().contains(boardState.getSelectedCoords());
+                                       currentTrack.getRevealedCoords().contains(coords);
+        boolean showHexDetails = coordsRevealed || currentTrack.isGmRevealed();
         if (coordsRevealed) {
             infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.reconComplete",
                   spanOpeningWithCustomColor(getPositiveColor()), CLOSING_SPAN_TAG));
+        } else if (!showHexDetails) {
+            infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.reconIncomplete",
+                  spanOpeningWithCustomColor(getWarningColor()), CLOSING_SPAN_TAG));
         }
 
-        if (currentTrack.getAssignedCoordForces().containsKey(boardState.getSelectedCoords())) {
-            for (int forceID : currentTrack.getAssignedCoordForces().get(boardState.getSelectedCoords())) {
+        if (currentTrack.getAssignedCoordForces().containsKey(coords)) {
+            for (int forceID : currentTrack.getAssignedCoordForces().get(coords)) {
                 Formation formation = this.campaign.getPlayerForce().getFormation(forceID);
                 infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE,
                       "stratConTab.hexInfo.assignment",
@@ -2843,38 +2848,35 @@ public class StratConPanel extends JPanel implements ActionListener {
             }
         }
 
-        if (coordsRevealed || currentTrack.isGmRevealed()) {
-            StratConFacility facility = currentTrack.getFacility(boardState.getSelectedCoords());
+        // A facility can be located before its hex is scouted, or added after it was scouted.
+        StratConFacility facility = StratConFacilityOperations.getKnownFacility(currentTrack, coords);
+        if ((facility != null) && (facility.getFacilityType() != null)) {
+            if (facility.isStrategicObjective()) {
+                infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.strategicObjective",
+                      spanOpeningWithCustomColor(getAmazingColor()), CLOSING_SPAN_TAG));
+            }
+            infoBuilder.append("<span color='")
+                  .append(facility.isOwnerAlliedToPlayer() ? getPositiveColor() : ReportingUtilities.getNegativeColor())
+                  .append("'>")
+                  .append("<br/>")
+                  .append(facility.getFormattedDisplayableName());
 
-            if ((facility != null) && (facility.getFacilityType() != null)) {
-                if (facility.isStrategicObjective()) {
-                    infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.strategicObjective",
-                          spanOpeningWithCustomColor(getAmazingColor()), CLOSING_SPAN_TAG));
-                }
-                infoBuilder.append("<span color='")
-                      .append(facility.isOwnerAlliedToPlayer() ?
-                                    getPositiveColor() :
-                                    ReportingUtilities.getNegativeColor())
-                      .append("'>")
-                      .append("<br/>")
-                      .append(facility.getFormattedDisplayableName());
-
-                if (facility.getUserDescription() != null) {
-                    infoBuilder.append("<br/>").append(facility.getUserDescription());
-                }
-
-                appendFacilityStatus(infoBuilder, facility);
-                appendFacilityNetworkInfo(infoBuilder, boardState.getSelectedCoords());
-                appendFacilityEffects(infoBuilder, boardState.getSelectedCoords());
-
-                infoBuilder.append("<span>");
-                appendFacilityHints(infoBuilder, boardState.getSelectedCoords());
-            } else if (facility == null) {
-                appendFacilityHints(infoBuilder, boardState.getSelectedCoords());
+            if (facility.getUserDescription() != null) {
+                infoBuilder.append("<br/>").append(facility.getUserDescription());
             }
 
+            appendFacilityStatus(infoBuilder, facility);
+            appendFacilityNetworkInfo(infoBuilder, coords);
+            appendFacilityEffects(infoBuilder, coords);
+            infoBuilder.append("</span>");
+        }
+        if (showHexDetails || (facility != null)) {
+            appendFacilityHints(infoBuilder, coords);
+        }
+
+        if (showHexDetails) {
             for (StratConRoadCut roadCut : currentTrack.getRoadCuts()) {
-                if (roadCut.getCoords().equals(boardState.getSelectedCoords())) {
+                if (roadCut.getCoords().equals(coords)) {
                     infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE,
                           "stratConTab.hexInfo.roadCut",
                           StratConFacilityAdvisor.formatDate(roadCut.getEndDate())));
@@ -2883,27 +2885,23 @@ public class StratConPanel extends JPanel implements ActionListener {
 
             // A facility's own hex says how it is supplied with the facility; an open hex says whose supply crosses it.
             if ((facility == null) && StratConFacilitySupply.isSupplyLinesActive(campaign)) {
-                if (StratConFacilitySupply.isOnSupplyNetwork(currentTrack, boardState.getSelectedCoords(), true)) {
+                if (StratConFacilitySupply.isOnSupplyNetwork(currentTrack, coords, true)) {
                     infoBuilder.append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.supplyRoute.player"));
                 }
-                if (StratConFacilitySupply.isOnSupplyNetwork(currentTrack, boardState.getSelectedCoords(), false)) {
+                if (StratConFacilitySupply.isOnSupplyNetwork(currentTrack, coords, false)) {
                     infoBuilder.append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.supplyRoute.enemy"));
                 }
             }
-
-        } else {
-            infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.reconIncomplete",
-                  spanOpeningWithCustomColor(getWarningColor()), CLOSING_SPAN_TAG));
         }
 
-        appendPointsOfInterestInfo(infoBuilder, boardState.getSelectedCoords());
+        appendPointsOfInterestInfo(infoBuilder, coords);
         infoBuilder.append("<br/>");
 
         StratConScenario selectedScenario = getSelectedScenario();
         if (selectedScenario != null) {
             AtBDynamicScenario backingScenario = selectedScenario.getBackingScenario();
 
-            if (coordsRevealed || !backingScenario.isCloaked() || currentTrack.isGmRevealed()) {
+            if (showHexDetails || !backingScenario.isCloaked()) {
                 infoBuilder.append(selectedScenario.getInfo(campaign,
                       StratConFacilityEffectStatus.getScenarioSupportLines(currentTrack, selectedScenario)));
             }
