@@ -66,6 +66,7 @@ import java.util.ResourceBundle;
 import java.util.Set;
 import javax.swing.*;
 
+import jakarta.annotation.Nullable;
 import megamek.client.generator.RandomCallsignGenerator;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.client.ui.clientGUI.DialogOptionListener;
@@ -78,6 +79,8 @@ import megamek.codeUtilities.MathUtility;
 import megamek.common.enums.Gender;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.PortraitImplantKind;
+import megamek.common.icons.portrait.PortraitSubject;
 import megamek.common.options.IOption;
 import megamek.common.options.IOptionGroup;
 import megamek.common.options.Option;
@@ -87,7 +90,9 @@ import megamek.common.units.Crew;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.personnel.Bloodname;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
@@ -1136,9 +1141,10 @@ public class CreateCharacterDialog extends JDialog implements DialogOptionListen
         portraitButton.setPreferredSize(new Dimension(72, 72));
         portraitButton.setName("portrait");
         portraitButton.addActionListener(e -> {
-            final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(null, portrait);
+            final Integer ageToShow = BuiltPortraitGenerator.getAgeToShow(campaign.getCampaignOptions(), getAge());
+            final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(null, portrait,
+                  describeForPortrait(ageToShow), ageToShow != null, true);
             portraitDialog.setAlwaysOnTop(true);
-            portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(campaign.getCampaignOptions(), getAge()));
             if (portraitDialog.showDialog().isConfirmed()) {
                 portrait = portraitDialog.getSelectedItem();
                 portraitButton.setIcon(portraitDialog.getSelectedItem().getImageIcon());
@@ -1147,6 +1153,16 @@ public class CreateCharacterDialog extends JDialog implements DialogOptionListen
 
         portraitButton.setIcon(portrait.getImageIcon());
         return portraitButton;
+    }
+
+    /** Gathers what a portrait has to suit, with the gender and age as they are in this dialog now. */
+    private PortraitSubject describeForPortrait(@Nullable Integer ageToShow) {
+        PortraitSubject saved = BuiltPortraitGenerator.describe(person, campaign.getCampaignOptions(),
+              campaign.getLocalDate(), ForceHumanResources.getNameFactionFor(campaign.getCampaignOptions(), person));
+        Gender gender = (Gender) choiceGender.getSelectedItem();
+        return new PortraitSubject((gender == null) ? saved.isFemale() : gender.isFemale(),
+              (ageToShow == null) ? saved.age() : ageToShow, saved.role(), saved.ancestry(), saved.implants(),
+              saved.parents());
     }
 
     private JPanel getButtonPanel() {
@@ -1833,7 +1849,11 @@ public class CreateCharacterDialog extends JDialog implements DialogOptionListen
         }
 
         setSkills();
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions);
         setOptions();
+        BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+              BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions));
 
         person.validateRoles(campaign);
 

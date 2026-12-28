@@ -49,21 +49,29 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
+import java.util.Arrays;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Set;
 
 import megamek.common.enums.Gender;
 import megamek.common.icons.Portrait;
 import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitImplantKind;
+import megamek.common.icons.portrait.PortraitRecipe;
 import megamek.common.icons.portrait.PortraitRole;
 import megamek.common.icons.portrait.PortraitSubject;
+import megamek.common.options.OptionsConstants;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.enums.FamilialRelationshipType;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.RandomPortraitSource;
+import mekhq.campaign.personnel.medical.advancedMedicalAlternate.ProstheticType;
 import mekhq.campaign.personnel.ranks.Rank;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -125,7 +133,7 @@ class BuiltPortraitGeneratorTest {
 
     @Test
     void faceSuitsGenderAgeAndRole() {
-        assertSame(BUILT, BuiltPortraitGenerator.generate(personAged(45), TODAY, "FS"));
+        assertSame(BUILT, BuiltPortraitGenerator.generate(personAged(45), options, TODAY, "FS"));
 
         ArgumentCaptor<PortraitSubject> subject = ArgumentCaptor.forClass(PortraitSubject.class);
         builtPortraits.verify(() -> BuiltPortraits.createRandom(subject.capture()));
@@ -166,8 +174,8 @@ class BuiltPortraitGeneratorTest {
 
     @Test
     void childrenGetNoBuiltFace() {
-        assertNull(BuiltPortraitGenerator.generate(personAged(15), TODAY, "FS"));
-        assertNotNull(BuiltPortraitGenerator.generate(personAged(16), TODAY, "FS"));
+        assertNull(BuiltPortraitGenerator.generate(personAged(15), options, TODAY, "FS"));
+        assertNotNull(BuiltPortraitGenerator.generate(personAged(16), options, TODAY, "FS"));
     }
 
     @Test
@@ -252,5 +260,102 @@ class BuiltPortraitGeneratorTest {
         doReturn(rank(true)).when(recruit).getRank();
         humanResources.assignRandomPortraitOnRankChange(campaign, recruit);
         assertEquals(PICTURE, recruit.getPortrait());
+    }
+
+    private void expectImplantChange(Portrait expected, Set<PortraitImplantKind> before,
+          Set<PortraitImplantKind> after) {
+        builtPortraits.when(() -> BuiltPortraits.changeImplants(BUILT, before, after)).thenReturn(expected);
+    }
+
+    private static Injury implantIn(Person person, ProstheticType prosthetic) {
+        Injury implant = mock(Injury.class);
+        when(implant.getType()).thenReturn(prosthetic.getInjuryType());
+        when(implant.getSubType()).thenReturn(prosthetic.getInjuryType().getSubType());
+        person.addInjury(implant);
+        return implant;
+    }
+
+    @Test
+    void grantedImplantsShowOnlyWhileTheCampaignUsesImplants() {
+        Person person = personAged(30);
+        assertEquals(Set.of(), BuiltPortraitGenerator.getImplantsToShow(person, options));
+        person.getOptions().getOption(OptionsConstants.MD_VDNI).setValue(true);
+        options.set(CampaignOption.USE_IMPLANTS, false);
+        assertEquals(Set.of(), BuiltPortraitGenerator.getImplantsToShow(person, options));
+        options.set(CampaignOption.USE_IMPLANTS, true);
+        assertEquals(Set.of(PortraitImplantKind.SOCKETS), BuiltPortraitGenerator.getImplantsToShow(person, options));
+        assertEquals(Set.of(PortraitImplantKind.SOCKETS),
+              BuiltPortraitGenerator.describe(person, options, TODAY, "FS").implants());
+    }
+
+    @Test
+    void surgeryShowsAndTakingTheImplantOutHidesItAgain() {
+        options.set(CampaignOption.USE_IMPLANTS, false);
+        Person person = personAged(30);
+        implantIn(person, ProstheticType.BIONIC_EYE);
+        assertEquals(Set.of(), BuiltPortraitGenerator.getImplantsToShow(person, options));
+        Injury lens = implantIn(person, ProstheticType.CYBERNETIC_EYE_LASER);
+        Set<PortraitImplantKind> eye = Set.of(PortraitImplantKind.EYE);
+        assertEquals(eye, BuiltPortraitGenerator.getImplantsToShow(person, options));
+        person.removeInjury(lens, TODAY);
+
+        expectImplantChange(DRESSED, Set.of(), eye);
+        expectImplantChange(DRESSED, eye, Set.of());
+        person.setPortrait(BUILT);
+        lens = implantIn(person, ProstheticType.CYBERNETIC_EYE_LASER);
+        assertEquals(DRESSED, person.getPortrait());
+
+        person.setPortrait(BUILT);
+        person.removeInjury(lens, TODAY);
+        assertEquals(DRESSED, person.getPortrait());
+        assertEquals(Set.of(), BuiltPortraitGenerator.getImplantsToShow(person, options));
+    }
+
+    @Test
+    void someoneElsesPortraitLosesImplantsThePersonDoesNotHave() {
+        Person person = personAged(30);
+        person.setPortrait(BUILT);
+        expectImplantChange(DRESSED, EnumSet.allOf(PortraitImplantKind.class), Set.of());
+        assertTrue(BuiltPortraitGenerator.removeForeignImplants(person, options));
+        assertEquals(DRESSED, person.getPortrait());
+    }
+
+    private static PortraitRecipe recipeOf(Portrait portrait) {
+        return BuiltPortraits.getRecipe(portrait.getCategory(), portrait.getFilename());
+    }
+
+    @Test
+    void childrenTakeAfterTheParentsWhoHaveABuiltFace() {
+        Person child = personAged(16);
+        Person mother = personAged(45);
+        mother.setPortrait(BUILT);
+        Person father = personAged(45);
+        father.setPortrait(PICTURE);
+        assertEquals(List.of(), BuiltPortraitGenerator.describe(child, options, TODAY, "FS").parents());
+        child.getGenealogy().addFamilyMember(FamilialRelationshipType.PARENT, mother);
+        child.getGenealogy().addFamilyMember(FamilialRelationshipType.PARENT, father);
+        assertEquals(List.of(recipeOf(BUILT)),
+              BuiltPortraitGenerator.describe(child, options, TODAY, "FS").parents());
+
+        child.getExtraData().set(BuiltPortraitGenerator.ADOPTED, true);
+        assertEquals(List.of(), BuiltPortraitGenerator.describe(child, options, TODAY, "FS").parents());
+    }
+
+    @Test
+    void grownChildrenTakeAfterParentsTheyAreNotLinkedToYet() {
+        Person child = personAged(20);
+        child.setPortrait(DRESSED);
+        Person mother = personAged(45);
+        mother.setPortrait(BUILT);
+        humanResources.replaceOutdatedBuiltPortrait(campaign, child, Arrays.asList(mother, null));
+        ArgumentCaptor<PortraitSubject> subject = ArgumentCaptor.forClass(PortraitSubject.class);
+        builtPortraits.verify(() -> BuiltPortraits.createRandom(subject.capture()));
+        assertEquals(List.of(recipeOf(BUILT)), subject.getValue().parents());
+        assertEquals(BUILT, child.getPortrait());
+
+        Person baby = personAged(1);
+        baby.setPortrait(BUILT);
+        humanResources.replaceOutdatedBuiltPortrait(campaign, baby, List.of(mother));
+        assertEquals(PICTURE, baby.getPortrait());
     }
 }

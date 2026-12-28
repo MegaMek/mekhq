@@ -33,20 +33,33 @@
 package mekhq.campaign.personnel.generator;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.client.generator.CrewPortraitGenerator;
 import megamek.common.icons.Portrait;
 import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitImplantKind;
+import megamek.common.icons.portrait.PortraitRecipe;
 import megamek.common.icons.portrait.PortraitRole;
 import megamek.common.icons.portrait.PortraitSubject;
+import mekhq.campaign.ExtraData.BooleanKey;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.medical.advancedMedicalAlternate.ProstheticType;
 
 /** Builds portraits for people from parts, to suit their gender, age, name and primary role. */
 public final class BuiltPortraitGenerator {
+    /** Set for someone who was adopted, and so does not look like the parents in their family tree. */
+    public static final BooleanKey ADOPTED = new BooleanKey("genealogy:adopted");
     /** There are no faces younger than this; see {@link Person#isChild(LocalDate)}. */
     private static final int YOUNGEST_FACE = 16;
 
@@ -56,22 +69,159 @@ public final class BuiltPortraitGenerator {
      * Rolls a new face for a person.
      *
      * @param person      the person
+     * @param options     the campaign options
      * @param today       the date, to work out their age
      * @param nameFaction the code of the faction whose names the person's name was picked from
      *
      * @return the portrait, or {@code null} if one cannot be built because the person is a child or the portrait parts
      *       are not installed
      */
-    public static @Nullable Portrait generate(Person person, LocalDate today, String nameFaction) {
+    public static @Nullable Portrait generate(Person person, CampaignOptions options, LocalDate today,
+          String nameFaction) {
         // There are no children's faces among the parts.
         if (person.isChild(today) || !BuiltPortraits.isAvailable()) {
             return null;
         }
+        return BuiltPortraits.createRandom(describe(person, options, today, nameFaction));
+    }
+
+    /**
+     * Works like {@link #generate(Person, CampaignOptions, LocalDate, String)}, for a child who is not linked to their
+     * parents yet.
+     *
+     * @param person      the person
+     * @param options     the campaign options
+     * @param today       the date, to work out their age
+     * @param nameFaction the code of the faction whose names the person's name was picked from
+     * @param parents     the parents they were born to; those who are not known can be {@code null}
+     *
+     * @return the portrait, or {@code null} if one cannot be built because the person is a child or the portrait parts
+     *       are not installed
+     */
+    public static @Nullable Portrait generate(Person person, CampaignOptions options, LocalDate today,
+          String nameFaction, Collection<Person> parents) {
+        if (person.isChild(today) || !BuiltPortraits.isAvailable()) {
+            return null;
+        }
+        PortraitSubject subject = describe(person, options, today, nameFaction).withParents(getRecipes(parents));
+        return BuiltPortraits.createRandom(subject);
+    }
+
+    /**
+     * Gathers what is known about a person, for a portrait that suits them.
+     *
+     * @param person      the person
+     * @param options     the campaign options
+     * @param today       the date, to work out their age
+     * @param nameFaction the code of the faction whose names the person's name was picked from
+     *
+     * @return what is known about them; a child has no age here, because there are no children's faces
+     */
+    public static PortraitSubject describe(Person person, CampaignOptions options, LocalDate today,
+          String nameFaction) {
         String name = person.getGivenName() + ' ' + person.getSurname();
-        return BuiltPortraits.createRandom(new PortraitSubject(person.getGender().isFemale(),
-              person.getAge(today),
+        return new PortraitSubject(person.getGender().isFemale(),
+              person.isChild(today) ? null : Integer.valueOf(person.getAge(today)),
               getPortraitRole(person),
-              CrewPortraitGenerator.findAncestry(name, nameFaction)));
+              CrewPortraitGenerator.findAncestry(name, nameFaction),
+              getImplantsToShow(person, options),
+              findParents(person));
+    }
+
+    /** Finds the built portraits of the parents a person was born to. */
+    private static List<PortraitRecipe> findParents(Person person) {
+        boolean isAdopted = person.getExtraData().get(ADOPTED, false);
+        return isAdopted ? List.of() : getRecipes(person.getGenealogy().getParents());
+    }
+
+    private static List<PortraitRecipe> getRecipes(Collection<Person> people) {
+        List<PortraitRecipe> recipes = new ArrayList<>();
+        for (Person person : people) {
+            Portrait portrait = (person == null) ? null : person.getPortrait();
+            PortraitRecipe recipe = (portrait == null) ? null
+                  : BuiltPortraits.getRecipe(portrait.getCategory(), portrait.getFilename());
+            if (recipe != null) {
+                recipes.add(recipe);
+            }
+        }
+        return recipes;
+    }
+
+    /**
+     * Finds the implants a person has that show in a portrait. Implants from surgery always count, because they are in
+     * the medical record. Ones that were only granted count while the campaign uses implants.
+     *
+     * @param person  the person
+     * @param options the campaign options
+     *
+     * @return the kinds of implants their portrait may show
+     */
+    public static Set<PortraitImplantKind> getImplantsToShow(Person person, CampaignOptions options) {
+        return findImplants(person, options.get(CampaignOption.USE_IMPLANTS));
+    }
+
+    /**
+     * Finds the implants to compare before and after a change, for {@link #changeImplants(Person, Set, Set)}.
+     *
+     * @param person the person
+     *
+     * @return the kinds of implants they have that show in a portrait, whether the campaign uses implants or not;
+     *       nothing for someone without a built portrait, because then there is nothing to change
+     */
+    public static Set<PortraitImplantKind> getInstalledImplants(Person person) {
+        return hasBuiltPortrait(person) ? findImplants(person, true) : Set.of();
+    }
+
+    private static boolean hasBuiltPortrait(Person person) {
+        return BuiltPortraits.isBuilt(person.getPortrait());
+    }
+
+    private static Set<PortraitImplantKind> findImplants(Person person, boolean countsGranted) {
+        Set<String> fromSurgery = new HashSet<>();
+        for (Injury injury : person.getInjuries()) {
+            ProstheticType prosthetic = ProstheticType.getProstheticFromInjury(injury.getType());
+            if (prosthetic != null) {
+                fromSurgery.addAll(prosthetic.getAssociatedPilotOptions());
+            }
+        }
+        return CrewPortraitGenerator.findImplants(implant -> fromSurgery.contains(implant)
+              || (countsGranted && person.getOptions().booleanOption(implant)));
+    }
+
+    /**
+     * Shows implants a person has gained in their built portrait, and takes away the ones they have lost. Call this
+     * after every change to someone's implants. An implant the player chose not to show stays hidden.
+     *
+     * @param person the person
+     * @param before the kinds of implants that could show before the change
+     * @param after  the kinds of implants that can show now
+     *
+     * @return {@code true} if the portrait was changed
+     */
+    public static boolean changeImplants(Person person, Set<PortraitImplantKind> before,
+          Set<PortraitImplantKind> after) {
+        if (before.equals(after) || !hasBuiltPortrait(person)) {
+            return false;
+        }
+        Portrait current = person.getPortrait();
+        Portrait changed = BuiltPortraits.changeImplants(current, before, after);
+        if (changed.equals(current)) {
+            return false;
+        }
+        person.setPortrait(changed);
+        return true;
+    }
+
+    /**
+     * Takes implants a person does not have out of their built portrait, for when they get someone else's.
+     *
+     * @param person  the person
+     * @param options the campaign options
+     *
+     * @return {@code true} if the portrait was changed
+     */
+    public static boolean removeForeignImplants(Person person, CampaignOptions options) {
+        return changeImplants(person, EnumSet.allOf(PortraitImplantKind.class), getImplantsToShow(person, options));
     }
 
     /**

@@ -111,6 +111,7 @@ import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.HandheldWeapon;
 import megamek.common.icons.Portrait;
 import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.IOption;
 import megamek.common.options.IOptionGroup;
 import megamek.common.options.OptionsConstants;
@@ -156,6 +157,7 @@ import mekhq.campaign.personnel.enums.education.EducationLevel;
 import mekhq.campaign.personnel.enums.education.EducationStage;
 import mekhq.campaign.personnel.familiarity.Familiarity;
 import mekhq.campaign.personnel.familyTree.Genealogy;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultPersonnelGenerator;
 import mekhq.campaign.personnel.generator.SingleSpecialAbilityGenerator;
 import mekhq.campaign.personnel.medical.BodyLocation;
@@ -9433,10 +9435,12 @@ public class Person implements ILocatable {
     }
 
     public void removeInjury(final Injury injury, final LocalDate today) {
+        final Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getInstalledImplants(this);
         injuries.remove(injury);
 
         // We need to make sure we also remove any associated abilities and implants
         AdvancedMedicalAlternate.removeAssociatedInjuryOptions(injury, injuries, options);
+        BuiltPortraitGenerator.changeImplants(this, implantsBefore, BuiltPortraitGenerator.getInstalledImplants(this));
 
         InjuryType type = injury.getType();
         InjurySubType subType = injury.getSubType();
@@ -9658,7 +9662,9 @@ public class Person implements ILocatable {
     }
 
     public void addInjury(final Injury injury) {
+        final Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getInstalledImplants(this);
         injuries.add(Objects.requireNonNull(injury));
+        BuiltPortraitGenerator.changeImplants(this, implantsBefore, BuiltPortraitGenerator.getInstalledImplants(this));
         if (getUnit() != null) {
             getUnit().resetPilotAndEntity();
         }

@@ -45,13 +45,59 @@ The portrait assignment list has a single **Civilian** checkbox that covers ever
 A built face is put together to suit the character:
 
 - **Gender and age**: the face and hair suit the character's real age.
-- **Name**: the face, skin, hair and eye colour follow the peoples the name is common with.
+- **Name**: the face, skin, hair and eye colour follow the peoples the name is common with. Known parents come first; see
+  *Family* below.
 - **Primary role**: the uniform and background.
 
 A few people wear glasses, more often as they get older, with frames that suit the shape of the face.
 
-To change one, right-click the character, choose **Change Profile → Change Portrait**, and then **Build a Portrait...**. There you
-can swap the face, hair, glasses, uniform and so on one at a time.
+A few people also have a scar or burn (about 4 in 100) or a face tattoo (about 3 in 100), and some have freckles, mostly
+people with light skin or red hair. These are only part of the picture: they do not come from injuries, and they have no
+effect on the character. You can add, change or remove them in the portrait window. Portraits made before this keep the
+face they had.
+
+**Hats.** Nobody is given a hat at random. On the **Hat** page of the portrait window you can choose from four berets,
+three officer caps, a kepi and a side cap. They are worn level and just above the eyebrows, and hair is tucked away
+under them. A hat is only part of the picture. It stays on when the character changes role or grows older, and
+**Randomize** takes it off unless *Keep when randomizing* is ticked on that page.
+
+**Implants** show only on people who really have them. Nobody gets one at random. When surgery fits an implant that shows
+on the face, the built face changes with it, and it changes back if the implant is taken out. The same happens when you
+edit someone's implants or medical record. Implants that were given to someone without surgery show only while *Use
+Implants* is on.
+
+| Implant                                             | In the portrait            |
+|-----------------------------------------------------|----------------------------|
+| Cybernetic eye (infrared, laser or telescopic)      | A lens in place of an eye  |
+| Multi-modal implant, normal or enhanced             | A metal half mask          |
+| VDNI, buffered VDNI or prototype DNI                | Small sockets at the temple |
+| Enhanced Imaging                                    | Glowing lines on both sides of the face |
+| Dermal armor or dermal camouflage                   | Patches of metal in the skin |
+
+Other implants are out of sight. On the **Implants** page of the portrait window you can move an implant to the other
+side of the face or hide it. You cannot add one the character does not have. Enhanced Imaging lines
+are bright green; you can choose blue or red ones instead.
+
+**Family.** Someone whose parents are in the campaign takes after them. This shows when a child gets their portrait on
+their 16th birthday, and whenever a new face is rolled for someone with known parents.
+
+- The eyes, nose, mouth and face shape each come from one parent, so brothers and sisters look alike without being the
+  same. The skin is close to that of the parents.
+- Hair and eye color usually come from a parent. The darker of the two shows more often. Freckles run in the family.
+- Scars, tattoos, glasses, hats and implants are not passed on.
+- Only parents with a built face count. One is enough. A parent with an installed picture passes nothing on.
+- An adopted child does not take after the parents who adopted them.
+
+Faces people already have do not change. To give a grown child a family face, use **Randomize Portrait**.
+
+**Changing it yourself.** Click the character's picture on the Personnel tab or in the recruit window, or right-click the
+character and choose **Change Profile → Change Portrait**. The portrait window opens with a face already there: the
+character's own built face, or a new one that suits them. You can swap the face, hair, glasses, hat, uniform and so on one at
+a time. To use a finished picture instead, pick a folder on the left; **Build a Portrait** takes you back to the face you
+were working on. Nothing changes until you click **Use This Portrait**.
+
+**Body Type** in that window chooses between female and male faces and hairstyles. It is only about how the portrait
+looks. It does not change the character's gender.
 
 **Changing uniform.** Select one or more people, right-click and choose **Change Profile → Change Uniform to Match
 Role**. Everyone with a built face gets the uniform and background of their primary role, and keeps their face. This
@@ -64,9 +110,9 @@ age, and changes a little on every birthday:
   those do not change.
 - The hair, eyebrows and beard turn grey over about 20 years. When that starts differs from person to person, between
   35 and 62.
-- The person stays the same: same face, hairstyle, beard, glasses and uniform.
+- The person stays the same: same face, hairstyle, beard, glasses, hat, scars, tattoos and uniform.
 
-The age in **Build a Portrait...** is fixed then, because it follows the character. If you change a character's date of
+The age in the portrait window is fixed then, because it follows the character. If you change a character's date of
 birth, the portrait follows. In MegaMek, a pilot without a MekHQ campaign has no age, so MegaMek picks one from
 20 to 50 for the portrait, and you can change it there. Installed pictures never age.
 

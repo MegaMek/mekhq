@@ -34,12 +34,14 @@ package mekhq.campaign.universe.commandGeneration;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.common.enums.AugmentedUnitType;
 import megamek.common.enums.ManeiDominiAugmentationRank;
 import megamek.common.enums.ManeiDominiImplants;
 import megamek.common.enums.NeuralInterfaceMode;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
@@ -48,6 +50,7 @@ import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.enums.ManeiDominiClass;
 import mekhq.campaign.personnel.enums.ManeiDominiRank;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.AdvancedMedicalAlternateImplants;
 
 /**
@@ -189,11 +192,14 @@ public final class ManeiDominiAugmentor {
     private static int issueImplants(Campaign campaign, Person person,
           ManeiDominiAugmentationRank augmentationRank, String factionCode) {
         AugmentedUnitType unitType = unitTypeFor(person);
+        Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getInstalledImplants(person);
         // Selected and fitted by the shared code, so a warrior raised in MegaMek's generator is
         // augmented exactly as one raised here. A campaign's PersonnelOptions is a PilotOptions, which
         // is what lets the one method serve both.
         List<String> issued = ManeiDominiImplants.fitTo(person.getOptions(), augmentationRank,
               unitType, factionCode);
+        BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+              BuiltPortraitGenerator.getInstalledImplants(person));
 
         // Read every implant back off the person. Setting an option the group does not carry does
         // nothing, so a typo or a renamed constant would otherwise leave the log claiming implants the

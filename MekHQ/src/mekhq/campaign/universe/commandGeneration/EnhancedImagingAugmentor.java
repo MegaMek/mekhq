@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import jakarta.annotation.Nullable;
 import megamek.client.ratgenerator.ClanEnhancedImagingAugmentor;
@@ -43,11 +44,13 @@ import megamek.client.ratgenerator.FactionRecord;
 import megamek.client.ratgenerator.RATGenerator;
 import megamek.common.compute.Compute;
 import megamek.common.enums.AugmentedUnitType;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.OptionsConstants;
 import megamek.logging.MMLogger;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.unit.Unit;
 
 /**
@@ -190,7 +193,10 @@ public final class EnhancedImagingAugmentor {
         if (!ClanEnhancedImagingAugmentor.canUseEnhancedImaging(unitType)) {
             return false;
         }
+        Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getInstalledImplants(warrior);
         warrior.getOptions().getOption(OptionsConstants.MD_EI_IMPLANT).setValue(true);
+        BuiltPortraitGenerator.changeImplants(warrior, implantsBefore,
+              BuiltPortraitGenerator.getInstalledImplants(warrior));
         return true;
     }
 }

@@ -102,6 +102,7 @@ import java.util.UUID;
 
 import megamek.codeUtilities.StringUtility;
 import megamek.common.event.Subscribe;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.OptionsConstants;
 import megamek.logging.MMLogger;
 import mekhq.MHQOptions;
@@ -1019,7 +1020,11 @@ public class CampaignNewDayManager {
             person.checkForIlliterateRemoval();
 
             if (campaignOptions.get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL)) {
+                Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(person,
+                      campaignOptions);
                 AdvancedMedicalAlternateImplants.checkForDermalEligibility(person);
+                BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+                      BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions));
             }
 
             // Weekly events

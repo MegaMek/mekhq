@@ -99,7 +99,6 @@ import jakarta.annotation.Nullable;
 import megamek.client.generator.RandomCallsignGenerator;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.client.ratgenerator.CrewDescriptor;
-import megamek.client.ui.dialogs.iconChooser.PortraitChooserDialog;
 import megamek.codeUtilities.MathUtility;
 import megamek.codeUtilities.ObjectUtility;
 import megamek.common.icons.portrait.BuiltPortraits;
@@ -892,6 +891,7 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
                 for (Person parent : originalParents) {
                     orphanGenealogy.removeFamilyMember(FamilialRelationshipType.PARENT, parent);
                 }
+                orphan.getExtraData().set(BuiltPortraitGenerator.ADOPTED, true);
 
                 // add the new
                 for (Person person : people) {
@@ -1249,21 +1249,7 @@ public class PersonnelTableMouseAdapter extends JPopupMenuAdapter {
                 break;
             }
             case CMD_EDIT_PORTRAIT: {
-                final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(getFrame(),
-                      selectedPerson.getPortrait());
-                portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(getCampaignOptions(),
-                      selectedPerson.getAge(getCampaign().getLocalDate())));
-                if (portraitDialog.showDialog().isConfirmed()) {
-                    for (Person person : people) {
-                        if (!person.getPortrait().equals(portraitDialog.getSelectedItem())) {
-                            person.setPortrait(portraitDialog.getSelectedItem());
-                            Campaign campaign = getCampaign();
-                            BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(),
-                                  campaign.getLocalDate());
-                            campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
-                        }
-                    }
-                }
+                PersonPortraitDialog.changePortrait(getFrame(), getCampaign(), selectedPerson, List.of(people));
                 break;
             }
             case CMD_EDIT_BIOGRAPHY: {

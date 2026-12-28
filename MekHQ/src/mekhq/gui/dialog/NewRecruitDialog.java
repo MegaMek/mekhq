@@ -66,7 +66,6 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.Profession;
-import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.displayWrappers.RankDisplay;
 import mekhq.gui.view.PersonViewPanel;
@@ -103,7 +102,9 @@ public class NewRecruitDialog extends JDialog {
     }
 
     private void refreshView() {
-        scrollView.setViewportView(new PersonViewPanel(person, getCampaign(), hqView));
+        PersonViewPanel personView = new PersonViewPanel(person, getCampaign(), hqView);
+        personView.setPortraitAction(this::choosePortrait);
+        scrollView.setViewportView(personView);
         // This odd code is to make sure that the scrollbar stays at the top I can't just call it here, because it
         // ends up getting reset somewhere later
         SwingUtilities.invokeLater(() -> scrollView.getVerticalScrollBar().setValue(0));
@@ -288,9 +289,7 @@ public class NewRecruitDialog extends JDialog {
     }
 
     private void choosePortrait() {
-        final PortraitChooserDialog portraitDialog = new PortraitChooserDialog(hqView.getFrame(), person.getPortrait());
-        portraitDialog.setPersonAge(BuiltPortraitGenerator.getAgeToShow(getCampaign().getCampaignOptions(),
-              person.getAge(getCampaign().getLocalDate())));
+        final PortraitChooserDialog portraitDialog = new PersonPortraitDialog(hqView.getFrame(), getCampaign(), person);
         if (portraitDialog.showDialog().isConfirmed()) {
             person.setPortrait(portraitDialog.getSelectedItem());
             isPortraitChosen = true;

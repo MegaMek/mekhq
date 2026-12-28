@@ -68,6 +68,7 @@ import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.enums.RandomProcreationMethod;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
 import mekhq.campaign.personnel.familyTree.Genealogy;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.lifeEvents.BirthAnnouncement;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.universe.Faction;
@@ -1193,8 +1194,9 @@ public class AbstractProcreationTest {
 
         final LocalDate dateOfBirth = LocalDate.of(3020, 3, 14);
         final Person child = new DisabledRandomProcreation(mockCampaignOptions).createChild(mockCampaign,
-              dateOfBirth, null, father, null, null);
+              dateOfBirth, null, father, null, null, true);
 
+        assertFalse(child.getExtraData().get(BuiltPortraitGenerator.ADOPTED, false));
         assertEquals("Kerensky", child.getSurname());
         assertEquals(dateOfBirth, child.getDateOfBirth());
         assertEquals(EducationLevel.EARLY_CHILDHOOD, child.getEduHighestEducation());
@@ -1213,7 +1215,7 @@ public class AbstractProcreationTest {
         final AbstractProcreation procreation = new DisabledRandomProcreation(mockCampaignOptions);
 
         assertThrows(IllegalArgumentException.class,
-              () -> procreation.createChild(mockCampaign, LocalDate.of(3020, 3, 14), null, null, null, null));
+              () -> procreation.createChild(mockCampaign, LocalDate.of(3020, 3, 14), null, null, null, null, true));
     }
 
     /**

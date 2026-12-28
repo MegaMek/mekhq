@@ -1415,11 +1415,8 @@ public class ForceHumanResources {
     public void assignRandomPortraitFor(Campaign campaign, final Person person) {
         final CampaignOptions campaignOptions = campaign.getCampaignOptions();
         if (campaignOptions.get(CampaignOption.RANDOM_PORTRAIT_SOURCE).isBuiltFaces()) {
-            final String nameFaction = campaignOptions.get(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES) ?
-                                             person.getOriginFaction().getShortName() :
-                                             RandomNameGenerator.getInstance().getChosenFaction();
-            final Portrait builtPortrait = BuiltPortraitGenerator.generate(person, campaign.getLocalDate(),
-                  nameFaction);
+            final Portrait builtPortrait = BuiltPortraitGenerator.generate(person, campaignOptions, campaign.getLocalDate(),
+                  getNameFactionFor(campaignOptions, person));
             if (builtPortrait != null) {
                 person.setPortrait(builtPortrait);
                 return;
@@ -1428,6 +1425,18 @@ public class ForceHumanResources {
                   person.getFullName());
         }
         assignRandomInstalledPortraitFor(campaignOptions, person);
+    }
+
+    /**
+     * @param campaignOptions the campaign options
+     * @param person          the person
+     *
+     * @return the code of the faction whose names people like this get
+     */
+    public static String getNameFactionFor(CampaignOptions campaignOptions, final Person person) {
+        return campaignOptions.get(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES) ?
+                     person.getOriginFaction().getShortName() :
+                     RandomNameGenerator.getInstance().getChosenFaction();
     }
 
     /**
@@ -1441,6 +1450,28 @@ public class ForceHumanResources {
         if (BuiltPortraits.isBuilt(person.getPortrait())) {
             person.setPortrait(new Portrait());
             assignRandomPortraitFor(campaign, person);
+        }
+    }
+
+    /**
+     * Rolls a new face for a child who was just created with a built one. It suits their real age, and takes after the
+     * parents they were born to.
+     *
+     * @param campaign the campaign
+     * @param child    the child, who does not have to be linked to their parents yet
+     * @param parents  the parents they were born to, empty for a child who is adopted; unknown ones can be {@code null}
+     */
+    public void replaceOutdatedBuiltPortrait(Campaign campaign, final Person child, final Collection<Person> parents) {
+        if (!BuiltPortraits.isBuilt(child.getPortrait())) {
+            return;
+        }
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        final Portrait builtPortrait = BuiltPortraitGenerator.generate(child, campaignOptions, campaign.getLocalDate(),
+              getNameFactionFor(campaignOptions, child), parents);
+        if (builtPortrait == null) {
+            replaceOutdatedBuiltPortrait(campaign, child);
+        } else {
+            child.setPortrait(builtPortrait);
         }
     }
 

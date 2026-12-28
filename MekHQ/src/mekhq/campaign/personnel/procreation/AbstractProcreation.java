@@ -45,6 +45,7 @@ import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashSet;
@@ -79,6 +80,7 @@ import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.enums.RandomProcreationMethod;
 import mekhq.campaign.personnel.enums.education.EducationLevel;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.lifeEvents.BirthAnnouncement;
 import mekhq.campaign.personnel.medical.advancedMedical.InjuryTypes;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.AdvancedMedicalAlternate;
@@ -482,7 +484,8 @@ public abstract class AbstractProcreation {
                   mother,
                   father,
                   mother.getOriginFaction(),
-                  LocationUtils.findCurrentLocation(mother, campaign).getPlanet());
+                  LocationUtils.findCurrentLocation(mother, campaign).getPlanet(),
+                  true);
             baby.setOptions(new PersonnelOptions()); // Stop babies being born with SPAs
 
             inheritBloodGroup(baby, mother, father);
@@ -572,6 +575,7 @@ public abstract class AbstractProcreation {
      * @param father        the child's father, or {@code null} if unknown
      * @param originFaction the child's origin faction, or {@code null} to pick one at random
      * @param originPlanet  the child's origin planet, or {@code null} to pick one at random
+     * @param isBiological  {@code false} for an adopted child, who does not look like their parents
      *
      * @return the new child, who has not yet been added to the campaign
      *
@@ -580,7 +584,8 @@ public abstract class AbstractProcreation {
      * @since 0.51.01
      */
     protected Person createChild(final Campaign campaign, final LocalDate dateOfBirth, final @Nullable Person mother,
-          final @Nullable Person father, final @Nullable Faction originFaction, final @Nullable Planet originPlanet) {
+          final @Nullable Person father, final @Nullable Faction originFaction, final @Nullable Planet originPlanet,
+          final boolean isBiological) {
         if (mother == null && father == null) {
             throw new IllegalArgumentException("A child must have at least one known parent");
         }
@@ -604,13 +609,17 @@ public abstract class AbstractProcreation {
         child.setPreNominal(""); // Stop babies being born with doctorates
         child.setPostNominal(""); // Stop babies being born with post-nominal titles
         child.setEduHighestEducation(EducationLevel.EARLY_CHILDHOOD);
+        if (!isBiological) {
+            child.getExtraData().set(BuiltPortraitGenerator.ADOPTED, true);
+        }
 
         if (campaign.getCampaignOptions().get(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN) &&
                   child.isChild(campaign.getLocalDate(), false)) {
             child.setPortrait(new Portrait());
         } else {
             // The portrait was made before the child was given their real age
-            campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, child);
+            campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, child,
+                  isBiological ? Arrays.asList(mother, father) : List.of());
         }
 
         return child;
@@ -885,7 +894,8 @@ public abstract class AbstractProcreation {
               surnameMother,
               surnameFather,
               parent.getOriginFaction(),
-              originPlanet);
+              originPlanet,
+              arrivalType.isBiological());
 
         // Bring the child's education, special abilities, and loyalty in line with their real age
         ForceHumanResources.prepareNonInfantChild(campaign, child);
@@ -1210,7 +1220,8 @@ public abstract class AbstractProcreation {
                 originPlanet = father.getOriginPlanet();
             }
 
-            final Person baby = createChild(campaign, mother.getDueDate(), mother, father, originFaction, originPlanet);
+            final Person baby = createChild(campaign, mother.getDueDate(), mother, father, originFaction, originPlanet,
+                  true);
 
             // re-roll SPAs to include in any age and skill adjustments
             Enumeration<IOption> options = new PersonnelOptions().getOptions(PersonnelOptions.LVL3_ADVANTAGES);

@@ -69,6 +69,7 @@ import megamek.codeUtilities.MathUtility;
 import megamek.common.TechConstants;
 import megamek.common.enums.Gender;
 import megamek.common.equipment.EquipmentType;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.IOption;
 import megamek.common.options.IOptionGroup;
 import megamek.common.options.Option;
@@ -80,6 +81,7 @@ import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.personnel.Bloodname;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
@@ -2053,7 +2055,11 @@ public class CustomizePersonDialog extends JDialog implements DialogOptionListen
         }
 
         setSkills();
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions);
         setOptions();
+        BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+              BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions));
 
         // Advanced Alternate Medical works some implants out each day from the prosthetics a person carries, so one
         // granted here needs its prosthetics recorded, or the next day's check takes it away again.
