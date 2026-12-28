@@ -1581,7 +1581,8 @@ public final class BriefingTab extends CampaignGuiTab {
             UUID unitCommanderId = unitCommander.getId();
 
             if (Objects.equals(forceCommanderId, unitCommanderId)
-                      && unitCommander.outRanksUsingSkillTiebreaker(campaign, overallCommander)) {
+                      && unitCommander.outRanksUsingSkillTiebreaker(campaign.getCampaignOptions(),
+                            campaign.getPlayerForce().isClanForce(), campaign.getLocalDate(), overallCommander)) {
                 overallCommander = unitCommander;
                 commandUnit = unit;
             }
