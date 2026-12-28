@@ -49,6 +49,7 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility;
+import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityType;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilitySupply;
 import mekhq.campaign.mission.contract.AbstractContract;
@@ -270,6 +271,30 @@ class StratConMissingSupplySourceTest {
         assertTrue(track.getEnemySupplyNetwork().isRouted(MAINLAND));
         assertTrue(track.getCutOffFacilities().isEmpty());
         assertTrue(track.isSupplySourcesChecked());
+    }
+
+    @Test
+    void aNewSourceInheritsScoutingButExistingFacilitiesKeepTheirIntel() {
+        underWay();
+        StratConFacility base = place(ISLAND, ForceAlignment.Opposing, FacilityType.MekBase);
+        track.getRevealedCoords().add(ISLAND);
+        track.getRevealedCoords().add(ISLAND_NEIGHBOR);
+
+        StratConContractInitializer.addMissingSupplySourcesOnLoad(campaign);
+
+        assertEquals(FacilityIntel.SCOUTED, track.getFacility(ISLAND_NEIGHBOR).getIntel());
+        assertEquals(FacilityIntel.UNKNOWN, base.getIntel());
+    }
+
+    @Test
+    void aGmRevealDoesNotScoutANewSource() {
+        underWay();
+        place(ISLAND, ForceAlignment.Opposing, FacilityType.MekBase);
+        track.setGmRevealed(true);
+
+        StratConContractInitializer.addMissingSupplySourcesOnLoad(campaign);
+
+        assertEquals(FacilityIntel.UNKNOWN, track.getFacility(ISLAND_NEIGHBOR).getIntel());
     }
 
     @Test
