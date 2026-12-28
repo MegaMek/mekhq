@@ -34,8 +34,12 @@ package mekhq.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -43,9 +47,16 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.LocalDate;
 import java.util.Locale;
@@ -166,6 +177,124 @@ class AutosaveServiceTest {
         assertEquals("existing", Files.readString(existing));
         assertEquals("manual", Files.readString(manual));
         assertEquals("Fox/A", readSave("Autosave-2-Fox_A-30500307.cpnx.gz"));
+    }
+
+    @Test
+    void removesOnlyOldMekHQTemporaryFilesBeforeWriting() throws IOException {
+        Path stale = Files.createTempFile(directory, "mekhq-autosave-", ".tmp");
+        Path recent = Files.createTempFile(directory, "mekhq-autosave-", ".tmp");
+        Path manual = Files.writeString(directory.resolve("mekhq-autosave-backup.tmp"), "player");
+        Path generic = Files.writeString(directory.resolve("autosave-123456789.tmp"), "other");
+        Path finished = Files.writeString(directory.resolve("Autosave-1-Fox-30500306.cpnx.gz"), "finished");
+        Path folder = Files.createDirectory(directory.resolve("mekhq-autosave-123.tmp"));
+        for (Path path : new Path[] { stale, manual, generic, finished, folder }) {
+            Files.setLastModifiedTime(path, FileTime.fromMillis(1000));
+        }
+        doAnswer(invocation -> {
+            assertFalse(Files.exists(stale));
+            PrintWriter writer = invocation.getArgument(0);
+            writer.print("Fox");
+            return null;
+        }).when(campaign).writeToXML(any(), eq(false));
+
+        autosave("Fox", 2);
+
+        assertTrue(Files.exists(recent));
+        assertTrue(Files.isDirectory(folder));
+        assertEquals("player", Files.readString(manual));
+        assertEquals("other", Files.readString(generic));
+        assertEquals("finished", Files.readString(finished));
+        assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
+    }
+
+    @Test
+    void locksTheTemporaryFileWhileSerializingTheCampaign() throws IOException {
+        doAnswer(invocation -> {
+            try (var entries = Files.list(directory)) {
+                Path temporary = entries.findFirst().orElseThrow();
+                assertTrue(temporary.getFileName().toString().matches("mekhq-autosave-\\d+\\.tmp"));
+                try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
+                    assertThrows(OverlappingFileLockException.class, channel::tryLock);
+                }
+            }
+            PrintWriter writer = invocation.getArgument(0);
+            writer.print("Fox");
+            return null;
+        }).when(campaign).writeToXML(any(), eq(false));
+
+        autosave("Fox", 1);
+
+        assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
+    }
+
+    @Test
+    void stillSavesWhenTheFileSystemDoesNotSupportLocks() throws IOException {
+        FileChannel channel = mock(FileChannel.class);
+        when(channel.tryLock()).thenThrow(new IOException("Locks unavailable"));
+        try (MockedStatic<FileChannel> channels = mockStatic(FileChannel.class)) {
+            channels.when(() -> FileChannel.open(any(Path.class), eq(StandardOpenOption.WRITE),
+                                eq(LinkOption.NOFOLLOW_LINKS)))
+                  .thenReturn(channel);
+            autosave("Fox", 1);
+        }
+
+        assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
+        try (var entries = Files.list(directory)) {
+            assertEquals(1, entries.count());
+        }
+    }
+
+    @Test
+    void skipsOldTemporaryFilesUntilTheWriterReleasesItsLock() throws IOException {
+        Path active = Files.createTempFile(directory, "mekhq-autosave-", ".tmp");
+        Files.setLastModifiedTime(active, FileTime.fromMillis(1000));
+        try (FileChannel channel = FileChannel.open(active, StandardOpenOption.WRITE);
+              FileLock lock = channel.lock()) {
+            autosave("Fox", 2);
+
+            assertTrue(lock.isValid());
+            assertTrue(Files.exists(active));
+            assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
+        }
+
+        autosave("Fox", 2);
+        assertFalse(Files.exists(active));
+        assertEquals("Fox", readSave("Autosave-2-Fox-30500307.cpnx.gz"));
+    }
+
+    @Test
+    void leavesSymbolicLinksAndTheirTargetsAlone() throws IOException {
+        Path playerFile = Files.writeString(directory.resolve("player.cpnx.gz"), "player");
+        Files.setLastModifiedTime(playerFile, FileTime.fromMillis(1000));
+        Path temporary = directory.resolve("mekhq-autosave-123.tmp");
+        Path finished = directory.resolve("Autosave-1-Fox-30500306.cpnx.gz");
+        try {
+            Files.createSymbolicLink(temporary, playerFile);
+            Files.createSymbolicLink(finished, playerFile);
+        } catch (UnsupportedOperationException | IOException ex) {
+            assumeTrue(false, "Symbolic links are not supported here");
+        }
+
+        autosave("Fox", 1);
+
+        assertTrue(Files.isSymbolicLink(temporary));
+        assertTrue(Files.isSymbolicLink(finished));
+        assertEquals("player", Files.readString(playerFile));
+        assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
+    }
+
+    @Test
+    void cleanupFailureDoesNotPreventTheNextAutosave() throws IOException {
+        Path denied = Files.createTempFile(directory, "mekhq-autosave-", ".tmp");
+        Files.setLastModifiedTime(denied, FileTime.fromMillis(1000));
+        try (MockedStatic<Files> files = mockStatic(Files.class, CALLS_REAL_METHODS)) {
+            files.when(() -> Files.readAttributes(denied, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS))
+                  .thenThrow(new AccessDeniedException(denied.toString()));
+            autosave("Fox", 1);
+        }
+
+        assertTrue(Files.exists(denied));
+        assertEquals("Fox", readSave("Autosave-1-Fox-30500307.cpnx.gz"));
     }
 
     @Test
