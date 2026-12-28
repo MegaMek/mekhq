@@ -38,12 +38,22 @@ import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CoderResult;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.DayOfWeek;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
@@ -70,6 +80,9 @@ public class AutosaveService implements IAutosaveService {
     private static final int MAX_FILENAME_BYTES = 255;
     private static final Pattern AUTOSAVE_NAME = Pattern.compile("Autosave-\\p{Nd}+-.*-\\d{8}\\.cpnx\\.gz",
           Pattern.DOTALL);
+    private static final String TEMP_PREFIX = "mekhq-autosave-";
+    private static final Pattern TEMP_NAME = Pattern.compile(TEMP_PREFIX + "\\d{1,20}\\.tmp");
+    private static final Duration STALE_TEMP_AGE = Duration.ofDays(1);
 
     // region Constructors
     public AutosaveService() {
@@ -130,30 +143,96 @@ public class AutosaveService implements IAutosaveService {
                 return;
             }
 
+            cleanStaleAutosaves(files);
             Path target = directory.resolve(getAutosaveFilename(campaign, files));
-            Path temporary = Files.createTempFile(directory, "autosave-", ".tmp");
-            try {
-                writeAutosave(campaign, temporary);
-                Files.move(temporary, target);
-            } finally {
-                Files.deleteIfExists(temporary);
-            }
+            writeAutosave(campaign, target);
             rotateAutosaves(files);
         } catch (IOException | RuntimeException ex) {
             LOGGER.error(ex, "Unable to autosave the campaign");
         }
     }
 
-    private void writeAutosave(Campaign campaign, Path temporary) throws IOException {
-        try (OutputStream output = Files.newOutputStream(temporary)) {
-            PrintWriter writer = new PrintWriter(new GZIPOutputStream(output), false, StandardCharsets.UTF_8);
-            try (writer) {
-                campaign.writeToXML(writer, false);
+    private void cleanStaleAutosaves(File[] files) {
+        Instant cutoff = Instant.now().minus(STALE_TEMP_AGE);
+        for (File file : files) {
+            if (!TEMP_NAME.matcher(file.getName()).matches()) {
+                continue;
             }
-            // PrintWriter suppresses I/O errors, including failures while finishing the gzip stream.
-            if (writer.checkError()) {
-                throw new IOException("Failed to write the compressed campaign to " + temporary);
+            Path path = file.toPath();
+            try {
+                if (!isStaleTemporaryFile(path, cutoff)) {
+                    continue;
+                }
+                try (FileChannel channel = FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+                      FileLock lock = channel.tryLock()) {
+                    if ((lock != null) && isStaleTemporaryFile(path, cutoff)) {
+                        Files.deleteIfExists(path);
+                    }
+                }
+            } catch (NoSuchFileException | OverlappingFileLockException ignored) {
+                // Another autosave has moved the file or is still writing it in this JVM.
+            } catch (IOException | SecurityException | UnsupportedOperationException ex) {
+                LOGGER.warn(ex, "Unable to clean up stale temporary autosave {}", path);
             }
+        }
+    }
+
+    private boolean isStaleTemporaryFile(Path path, Instant cutoff) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
+              LinkOption.NOFOLLOW_LINKS);
+        return attributes.isRegularFile() && attributes.lastModifiedTime().toInstant().isBefore(cutoff);
+    }
+
+    private void writeAutosave(Campaign campaign, Path target) throws IOException {
+        Path temporary = Files.createTempFile(target.getParent(), TEMP_PREFIX, ".tmp");
+        try {
+            if (!writeLockedAutosave(campaign, temporary)) {
+                // On file systems without locks, keep the write out of the cleanup namespace.
+                removeTemporaryFile(temporary);
+                temporary = Files.createTempFile(target.getParent(), "autosave-", ".tmp");
+                try (OutputStream output = Files.newOutputStream(temporary, LinkOption.NOFOLLOW_LINKS)) {
+                    writeCampaign(campaign, output);
+                }
+            }
+            Files.move(temporary, target);
+        } catch (IOException | RuntimeException ex) {
+            removeTemporaryFile(temporary);
+            throw ex;
+        }
+    }
+
+    private void removeTemporaryFile(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException | SecurityException | UnsupportedOperationException ex) {
+            LOGGER.warn(ex, "Unable to remove temporary autosave {}", path);
+        }
+    }
+
+    private boolean writeLockedAutosave(Campaign campaign, Path temporary) throws IOException {
+        try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            // Closing the channel releases the lock, including on a failed write.
+            try {
+                if (channel.tryLock() == null) {
+                    return false;
+                }
+            } catch (IOException | UnsupportedOperationException ex) {
+                LOGGER.warn(ex, "Cannot lock temporary autosave {}; using an untracked temporary file", temporary);
+                return false;
+            }
+            writeCampaign(campaign, Channels.newOutputStream(channel));
+            return true;
+        }
+    }
+
+    private void writeCampaign(Campaign campaign, OutputStream output) throws IOException {
+        PrintWriter writer = new PrintWriter(new GZIPOutputStream(output), false, StandardCharsets.UTF_8);
+        try (writer) {
+            campaign.writeToXML(writer, false);
+        }
+        // PrintWriter suppresses I/O errors, including failures while finishing the gzip stream.
+        if (writer.checkError()) {
+            throw new IOException("Failed to write the compressed campaign");
         }
     }
 
@@ -219,7 +298,8 @@ public class AutosaveService implements IAutosaveService {
 
     private void rotateAutosaves(File[] previousFiles) {
         List<File> autosaves = Arrays.stream(previousFiles)
-                                     .filter(file -> AUTOSAVE_NAME.matcher(file.getName()).matches() && file.isFile())
+                                     .filter(file -> AUTOSAVE_NAME.matcher(file.getName()).matches())
+                                     .filter(file -> Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS))
                                      .sorted(Comparator.comparing(File::lastModified))
                                      .toList();
         int remaining = autosaves.size() + 1;
