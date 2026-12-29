@@ -61,6 +61,7 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -2814,38 +2815,30 @@ public class StratConPanel extends JPanel implements ActionListener {
         infoBuilder.append("<br/>");
         infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.environment.terrain",
               currentTrack.getTerrainTile(coords)));
-        infoBuilder.append("<br/>");
 
         if (currentTrack.isCity(coords)) {
-            infoBuilder.append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.city"));
+            infoBuilder.append("<br/>").append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.city"));
         }
 
         boolean coordsRevealed = currentTrack.hasActiveTrackReveal() ||
                                        currentTrack.getRevealedCoords().contains(coords);
         boolean showHexDetails = coordsRevealed || currentTrack.isGmRevealed();
         if (coordsRevealed) {
+            infoBuilder.append("<br/>");
             infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.reconComplete",
                   spanOpeningWithCustomColor(getPositiveColor()), CLOSING_SPAN_TAG));
         } else if (!showHexDetails) {
+            infoBuilder.append("<br/>");
             infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.reconIncomplete",
                   spanOpeningWithCustomColor(getWarningColor()), CLOSING_SPAN_TAG));
         }
 
-        if (currentTrack.getAssignedCoordForces().containsKey(coords)) {
-            for (int forceID : currentTrack.getAssignedCoordForces().get(coords)) {
-                Formation formation = this.campaign.getPlayerForce().getFormation(forceID);
-                infoBuilder.append(getFormattedTextAt(RESOURCE_BUNDLE,
-                      "stratConTab.hexInfo.assignment",
-                      formation.getName()));
-
-                if (currentTrack.getStickyForces().contains(forceID)) {
-                    infoBuilder.append(" ").append(getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.sticky"));
-                }
-
-                infoBuilder.append("<br/>")
-                      .append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.return",
-                            currentTrack.getAssignedForceReturnDates().get(forceID)));
-            }
+        for (int forceID : currentTrack.getAssignedCoordForces().getOrDefault(coords, Set.of())) {
+            String name = StratConFacilityAdvisor.getFormationName(campaign, forceID);
+            infoBuilder.append("<br/>")
+                  .append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.assignment", name))
+                  .append("<br/>")
+                  .append(getDeploymentStatus(forceID));
         }
 
         // A facility can be located before its hex is scouted, or added after it was scouted.
@@ -2910,6 +2903,22 @@ public class StratConPanel extends JPanel implements ActionListener {
         infoBuilder.append("</body></html>");
 
         return infoBuilder.toString();
+    }
+
+    private String getDeploymentStatus(int forceID) {
+        if (currentTrack.getFacilityOrder(forceID) != null) {
+            return getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.facilityOrder");
+        }
+
+        boolean remainDeployed = currentTrack.getStickyForces().contains(forceID);
+        if (remainDeployed && !StratConRulesManager.isContinuingPatrol(forceID, currentTrack, campaign)) {
+            return getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.untilRecalled");
+        }
+
+        LocalDate date = currentTrack.getAssignedForceReturnDates().get(forceID);
+        String key = remainDeployed ? "stratConTab.hexInfo.scoutingCheck" : "stratConTab.hexInfo.return";
+        return getFormattedTextAt(RESOURCE_BUNDLE, key,
+              date == null ? getTextAt(RESOURCE_BUNDLE, "stratConTab.hexInfo.dateUnknown") : date);
     }
 
     /**
@@ -3089,7 +3098,7 @@ public class StratConPanel extends JPanel implements ActionListener {
                 } else {
                     currentTrack.removeStickyForce(forceID);
                 }
-
+                infoArea.setText(buildSelectedHexInfo(campaign));
                 break;
             case RIGHT_CLICK_COMMAND_RECALL_FORCE:
                 int recalledForceID = (int) ((JMenuItem) evt.getSource())
@@ -3205,6 +3214,7 @@ public class StratConPanel extends JPanel implements ActionListener {
                 Runnable order = (Runnable) ((JMenuItem) evt.getSource())
                       .getClientProperty(RIGHT_CLICK_COMMAND_FACILITY_ORDER);
                 order.run();
+                infoArea.setText(buildSelectedHexInfo(campaign));
                 isContractViewStale = true;
                 break;
             case RIGHT_CLICK_COMMAND_REMOVE_SCENARIO:

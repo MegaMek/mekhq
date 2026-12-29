@@ -36,25 +36,40 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.util.Hashtable;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JLabel;
 import javax.swing.SwingUtilities;
 
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.digitalGM.stratCon.StratConCoords;
 import mekhq.campaign.digitalGM.stratCon.StratConTestData;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
+import mekhq.campaign.digitalGM.stratCon.facility.FacilityOperation;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityIntel;
 import mekhq.campaign.digitalGM.stratCon.facility.StratConFacility.FacilityType;
+import mekhq.campaign.digitalGM.stratCon.facility.StratConFacilityOrder;
+import mekhq.campaign.force.CombatTeam;
+import mekhq.campaign.force.Formation;
+import mekhq.campaign.force.PlayerForce;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
+import mekhq.campaign.mission.utilities.CombatRole;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class StratConPanelTest {
     private static final StratConCoords HEX = new StratConCoords(4, 2);
+    private static final LocalDate DATE = LocalDate.of(3037, 1, 2);
+    private final Campaign campaign = mock(Campaign.class);
+    private final PlayerForce playerForce = mock(PlayerForce.class);
     private final StratConTrackState track = new StratConTrackState();
     private final StratConFacility port = StratConTestData.facility(ForceAlignment.Opposing, FacilityType.SpacePort);
 
@@ -64,7 +79,7 @@ class StratConPanelTest {
     }
 
     private StratConPanel createPanel(JLabel info, boolean gm) {
-        Campaign campaign = mock(Campaign.class);
+        when(campaign.getPlayerForce()).thenReturn(playerForce);
         when(campaign.getCampaignOptions()).thenReturn(new CampaignOptions());
         when(campaign.isGM()).thenReturn(gm);
         CampaignGUI gui = mock(CampaignGUI.class);
@@ -75,6 +90,86 @@ class StratConPanelTest {
         StratConPanel panel = new StratConPanel(gui, info);
         panel.setCurrentTrack(track);
         return panel;
+    }
+
+    private void assign(int id, String name, boolean remainDeployed) {
+        Formation formation = mock(Formation.class);
+        when(formation.getName()).thenReturn(name);
+        when(playerForce.getFormation(id)).thenReturn(formation);
+        track.assignForce(id, HEX, DATE, remainDeployed);
+    }
+
+    @Test
+    void separatesReconAndEachFormationWithItsOwnDeploymentStatus() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel info = new JLabel();
+            StratConPanel panel = createPanel(info, false);
+            track.getRevealedCoords().add(HEX);
+            assign(1, "Alfa", true);
+            assign(2, "Bravo", false);
+            track.setReturnDate(1, DATE.plusDays(5));
+            panel.focusOnHex(HEX);
+
+            String text = info.getText();
+            assertTrue(text.contains("Recon Complete</span><br/>"));
+            assertTrue(text.contains("<br/><b>Alfa</b> assigned<br/>Until recalled"));
+            assertTrue(text.contains("<br/><b>Bravo</b> assigned<br/>Returns On: " + DATE));
+            assertFalse(text.contains(DATE.plusDays(5).toString()));
+            assertEquals(DATE.plusDays(5), track.getAssignedForceReturnDates().get(1));
+        });
+    }
+
+    @Test
+    void patrolDateChangesMeaningOnlyWhenRemainingDeployedUnderAdvancedScouting() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel info = new JLabel();
+            StratConPanel panel = createPanel(info, false);
+            assign(1, "Patrol", false);
+            CombatTeam patrol = new CombatTeam();
+            patrol.setRole(CombatRole.PATROL);
+            Hashtable<Integer, CombatTeam> teams = new Hashtable<>();
+            teams.put(1, patrol);
+            when(playerForce.getCombatTeamsMap()).thenReturn(teams);
+            campaign.getCampaignOptions().set(CampaignOption.USE_ADVANCED_SCOUTING, true);
+            panel.focusOnHex(HEX);
+            assertTrue(info.getText().contains("Returns On: " + DATE));
+
+            JCheckBoxMenuItem remainDeployed = new JCheckBoxMenuItem();
+            remainDeployed.setActionCommand("StickyForce");
+            remainDeployed.putClientProperty("StickyForceID", 1);
+            remainDeployed.addActionListener(panel);
+            remainDeployed.doClick(0);
+            assertTrue(info.getText().contains("Next scouting check: " + DATE));
+            assertFalse(info.getText().contains("Returns On"));
+            verify(playerForce, never()).getCombatTeamsAsMap(campaign);
+
+            StratConFacilityOrder order = new StratConFacilityOrder(FacilityOperation.RECON, 1, HEX, DATE, null);
+            order.setWasAlreadySticky(true);
+            track.addFacilityOrder(order);
+            panel.focusOnHex(HEX);
+            assertTrue(info.getText().contains("Cannot recall until the facility order is completed or canceled."));
+            assertFalse(info.getText().contains(DATE.toString()));
+
+            track.removeFacilityOrder(order);
+            campaign.getCampaignOptions().set(CampaignOption.USE_ADVANCED_SCOUTING, false);
+            panel.focusOnHex(HEX);
+            assertTrue(info.getText().contains("Until recalled"));
+            assertFalse(info.getText().contains(DATE.toString()));
+            remainDeployed.doClick(0);
+            assertTrue(info.getText().contains("Returns On: " + DATE));
+        });
+    }
+
+    @Test
+    void missingReturnDateIsUnknown() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            JLabel info = new JLabel();
+            StratConPanel panel = createPanel(info, false);
+            assign(1, "Bravo", false);
+            track.getAssignedForceReturnDates().remove(1);
+            panel.focusOnHex(HEX);
+            assertTrue(info.getText().contains("Returns On: Unknown"));
+        });
     }
 
     @Test
