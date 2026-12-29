@@ -40,6 +40,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -395,7 +396,8 @@ public class AtBGameThread extends GameThread {
                         boolean loadFighters = false;
                         boolean loadGround = false;
                         Unit transportShip = campaign.getUnit(transportId);
-                        Set<Integer> toLoad = new HashSet<>();
+                        // Preserve the TO&E order used to reserve bays during walk-on checks.
+                        Set<Integer> toLoad = new LinkedHashSet<>();
                         // Let the player choose to load DropShips, Small Craft, fighters, and/or
                         // ground units on each transport
                         if (transportShip.getShipTransportedUnits()

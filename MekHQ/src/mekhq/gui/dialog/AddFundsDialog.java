@@ -32,6 +32,7 @@
  */
 package mekhq.gui.dialog;
 
+import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.BorderLayout;
@@ -89,6 +90,8 @@ public class AddFundsDialog extends JDialog implements FocusListener {
 
         setLocationRelativeTo(getParent());
         pack();
+        // A narrower saved window wraps the description below the single visible row.
+        setMinimumSize(getSize());
     }
 
     /**
@@ -105,7 +108,7 @@ public class AddFundsDialog extends JDialog implements FocusListener {
     }
 
     private JPanel buildFieldsPanel() {
-        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 2));
+        JPanel panel = new JPanel(new FlowLayout(FlowLayout.LEFT, scaleForGUI(2), scaleForGUI(2)));
 
         fundsQuantityField = new JMoneyTextField();
         fundsQuantityField.setText(getTextAt(RESOURCE_BUNDLE, "fundsQuantityField.text"));

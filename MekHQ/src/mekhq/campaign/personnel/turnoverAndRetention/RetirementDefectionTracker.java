@@ -417,6 +417,10 @@ public class RetirementDefectionTracker {
             refreshManagementSkillValues(campaign);
         }
 
+        // Both modifiers can scan the whole roster. They are shared by everyone in this turnover check.
+        int hrStrainModifier = campaignOptions.get(CampaignOption.USE_HR_STRAIN) ? getHRStrainModifier(campaign) : 0;
+        boolean useUnitRating = campaignOptions.get(CampaignOption.USE_UNIT_RATING_MODIFIERS);
+        int unitRatingModifier = useUnitRating ? getUnitRatingModifier(campaign) : 0;
         boolean includeCivilians = campaignOptions.get(CampaignOption.INCLUDE_CIVILIANS);
         for (Person person : campaign.getPlayerForce().getHumanResources().getActivePersonnel(false, false)) {
             if (!includeCivilians && person.isCivilian()) {
@@ -505,13 +509,8 @@ public class RetirementDefectionTracker {
             }
 
             // HR Strain Modifiers
-            if (campaignOptions.get(CampaignOption.USE_HR_STRAIN)) {
-                int hrStrainModifier = getHRStrainModifier(campaign);
-
-                if (hrStrainModifier > 0) {
-                    targetNumber.addModifier(hrStrainModifier,
-                          resources.getString("hrStrain.text"));
-                }
+            if (hrStrainModifier > 0) {
+                targetNumber.addModifier(hrStrainModifier, resources.getString("hrStrain.text"));
             }
 
             // Management Skill Modifier
@@ -530,8 +529,7 @@ public class RetirementDefectionTracker {
             }
 
             // Unit Rating modifier
-            if (campaignOptions.get(CampaignOption.USE_UNIT_RATING_MODIFIERS)) {
-                int unitRatingModifier = getUnitRatingModifier(campaign);
+            if (useUnitRating) {
                 targetNumber.addModifier(unitRatingModifier, resources.getString("unitRating.text"));
             }
 
@@ -689,16 +687,13 @@ public class RetirementDefectionTracker {
      * @return the unit rating modifier
      */
     private static int getUnitRatingModifier(Campaign campaign) {
-        int unitRating = 0;
-
-        if (campaign.getAtBUnitRatingMod() < 1) {
-            unitRating = 2;
-        } else if (campaign.getAtBUnitRatingMod() == 1) {
-            unitRating = 1;
-        } else if (campaign.getAtBUnitRatingMod() > 3) {
-            unitRating = -1;
+        int unitRating = campaign.getAtBUnitRatingMod();
+        if (unitRating < 1) {
+            return 2;
+        } else if (unitRating == 1) {
+            return 1;
         }
-        return unitRating;
+        return unitRating > 3 ? -1 : 0;
     }
 
     /**

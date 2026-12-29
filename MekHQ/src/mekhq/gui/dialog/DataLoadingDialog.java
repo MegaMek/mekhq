@@ -40,6 +40,7 @@ import static mekhq.gui.campaignOptions.CampaignOptionsDialog.CampaignOptionsDia
 import static mekhq.gui.campaignOptions.CampaignOptionsDialog.CampaignOptionsDialogMode.STARTUP_ABRIDGED;
 import static mekhq.utilities.EntityUtilities.isUnsupportedEntity;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+import static mekhq.utilities.MHQInternationalization.getText;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.BorderLayout;
@@ -343,6 +344,7 @@ public class DataLoadingDialog extends AbstractMHQDialogBasic implements Propert
      */
     public class Task extends SwingWorker<Campaign, Campaign> {
         JDialog dialog;
+        private boolean ignoredStoryArc;
 
         public Task(JDialog dialog) {
             this.dialog = dialog;
@@ -506,7 +508,13 @@ public class DataLoadingDialog extends AbstractMHQDialogBasic implements Propert
 
                 // And then load the campaign object from it.
                 try (FileInputStream fis = new FileInputStream(getCampaignFile())) {
-                    campaign = CampaignFactory.newInstance(getApplication()).createCampaign(fis);
+                    campaign = CampaignFactory.newInstance(getApplication()).createCampaign(fis, () -> {
+                        ignoredStoryArc = true;
+                        return true;
+                    });
+                    if (campaign == null) {
+                        return null;
+                    }
                     // Restores all transient attributes from serialized objects
                     campaign.restore();
                     campaign.cleanUp();
@@ -786,6 +794,11 @@ public class DataLoadingDialog extends AbstractMHQDialogBasic implements Propert
             dispose();
             try {
                 Campaign campaign = get();
+                if (campaign != null && ignoredStoryArc) {
+                    showStartupMessage(getText("DataLoadingDialog.storyArc.text"),
+                          getText("DataLoadingDialog.storyArc.title"),
+                          JOptionPane.WARNING_MESSAGE);
+                }
                 completionHandler.accept(campaign);
             } catch (InterruptedException | CancellationException ignored) {
                 completionHandler.accept(null);
