@@ -352,14 +352,13 @@ public class Finances {
         campaign.addReport(FINANCES, messageSurroundedBySpanWithColor(colorToUse, stringToColor));
     }
 
-    public void newDay(final Campaign campaign, final LocalDate yesterday, final LocalDate today) {
-        // Getting frequently used variables to simplify later statements
+    /**
+     * Closes the previous financial term before crediting contract pay and distributing shares. Run before rentals
+     * and unit maintenance so they can use the remaining proceeds.
+     */
+    public void startDay(final Campaign campaign, final LocalDate today) {
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean isNewYear = campaignOptions.get(CampaignOption.FINANCIAL_YEAR_DURATION).isEndOfFinancialYear(today);
-        boolean isNewMonth = (today.getDayOfMonth() == 1);
-        boolean isMonday = today.getDayOfWeek() == DayOfWeek.MONDAY;
-        Accountant accountant = campaign.getAccountant();
-        // check for a new fiscal year
         if (isNewYear) {
             // calculate profits
             Money profits = getProfits();
@@ -376,7 +375,7 @@ public class Finances {
         }
 
         // Handle contract payments
-        if (isNewMonth) {
+        if (today.getDayOfMonth() == 1) {
             for (AbstractContract contract : campaign.getActiveContracts()) {
                 // A breached contract pays nothing more, even if it is still running out its last day
                 if (contract.getMandatedCompletionStatus() == MissionStatus.BREACH) {
@@ -394,6 +393,16 @@ public class Finances {
                 payoutShares(campaign, contract, today);
             }
         }
+    }
+
+    /**
+     * Processes assets, recurring expenses, loans and net worth after unit upkeep and procurement.
+     */
+    public void finishDay(final Campaign campaign, final LocalDate yesterday, final LocalDate today) {
+        CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        boolean isNewMonth = today.getDayOfMonth() == 1;
+        boolean isMonday = today.getDayOfWeek() == DayOfWeek.MONDAY;
+        Accountant accountant = campaign.getAccountant();
 
         // Handle assets
         getAssets().forEach(asset -> asset.processNewDay(campaign, yesterday, today, this));

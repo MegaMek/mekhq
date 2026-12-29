@@ -192,7 +192,7 @@ public class FacilityRentals {
     /**
      * Debits the finances for all contract rentals (hospitals, kitchens, holding cells) for the current day.
      *
-     * <p>Reports errors for each type (if payment unsuccessful).</p>
+     * <p>Skips free rentals and reports each charge that could not be paid.</p>
      *
      * @param finances         the finances object to debit from
      * @param today            the date of transaction
@@ -209,24 +209,17 @@ public class FacilityRentals {
           Money kitchenCosts, Money holdingCellCosts) {
         List<String> reports = new ArrayList<>();
 
-        // Will return false if the payment was unsuccessful
-        if (!performRentalTransaction(finances, today, hospitalCosts, ContractRentalType.HOSPITAL_BEDS)) {
-            String report = getFailedTransactionReport(ContractRentalType.HOSPITAL_BEDS, hospitalCosts);
-            reports.add(report);
-        }
-
-        if (!performRentalTransaction(finances, today, kitchenCosts, ContractRentalType.KITCHENS)) {
-            String report = getFailedTransactionReport(ContractRentalType.KITCHENS, kitchenCosts);
-            reports.add(report);
-        }
-
-        if (!performRentalTransaction(finances, today, holdingCellCosts, ContractRentalType.HOLDING_CELLS)) {
-            String report = getFailedTransactionReport(ContractRentalType.HOLDING_CELLS, holdingCellCosts);
-            reports.add(report);
-
-        }
-
+        payContractRental(finances, today, hospitalCosts, ContractRentalType.HOSPITAL_BEDS, reports);
+        payContractRental(finances, today, kitchenCosts, ContractRentalType.KITCHENS, reports);
+        payContractRental(finances, today, holdingCellCosts, ContractRentalType.HOLDING_CELLS, reports);
         return reports;
+    }
+
+    private static void payContractRental(Finances finances, LocalDate today, Money cost, ContractRentalType type,
+          List<String> reports) {
+        if (!cost.isZero() && !performRentalTransaction(finances, today, cost, type)) {
+            reports.add(getFailedTransactionReport(type, cost));
+        }
     }
 
     /**

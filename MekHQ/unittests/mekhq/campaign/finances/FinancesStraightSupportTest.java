@@ -60,7 +60,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the straight-support refund of overhead and food and housing in {@link Finances#newDay}: paid back on the
+ * Tests the straight-support refund of overhead and food and housing in {@link Finances#finishDay}: paid back on the
  * first of the month only once the charge has been debited, withheld under {@code NO_IN_CONTRACT_SUPPORT}, never more
  * than the charge even under {@code DOUBLE_SUPPORT_PAYOUTS}, and not paid at all without an active contract.
  */
@@ -130,7 +130,8 @@ class FinancesStraightSupportTest {
     }
 
     private void newDay(LocalDate today) {
-        finances.newDay(campaign, today.minusDays(1), today);
+        finances.startDay(campaign, today);
+        finances.finishDay(campaign, today.minusDays(1), today);
     }
 
     @Test
