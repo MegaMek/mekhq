@@ -81,6 +81,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.function.Supplier;
 
 import jakarta.annotation.Nonnull;
 import jakarta.annotation.Nullable;
@@ -5595,6 +5596,21 @@ public class StratConRulesManager {
      * @since 0.51.01
      */
     static boolean isPatrolScoutingUntilDone(int forceID, StratConTrackState track, Campaign campaign) {
+        return isPatrolScoutingUntilDone(forceID, track, campaign,
+              () -> campaign.getPlayerForce().getCombatTeamsAsMap(campaign).get(forceID));
+    }
+
+    /**
+     * Checks the scouting rule for a formation told to remain deployed without recalculating combat team eligibility
+     * when the player inspects a hex.
+     */
+    public static boolean isContinuingPatrol(int forceID, StratConTrackState track, Campaign campaign) {
+        return isPatrolScoutingUntilDone(forceID, track, campaign,
+              () -> campaign.getPlayerForce().getCombatTeamsMap().get(forceID));
+    }
+
+    private static boolean isPatrolScoutingUntilDone(int forceID, StratConTrackState track, Campaign campaign,
+          Supplier<CombatTeam> teamLookup) {
         if (!campaign.getCampaignOptions().get(CampaignOption.USE_ADVANCED_SCOUTING)) {
             return false;
         }
@@ -5604,7 +5620,7 @@ public class StratConRulesManager {
         }
 
         // Matches the role scanNeighboringCoords uses to grant the patrol its extra scan range
-        CombatTeam combatTeam = campaign.getPlayerForce().getCombatTeamsAsMap(campaign).get(forceID);
+        CombatTeam combatTeam = teamLookup.get();
         return (combatTeam != null) && combatTeam.getRole().isPatrol();
     }
 
