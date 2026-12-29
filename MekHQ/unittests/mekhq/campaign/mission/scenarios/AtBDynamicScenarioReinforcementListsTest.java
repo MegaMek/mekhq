@@ -32,6 +32,9 @@
  */
 package mekhq.campaign.mission.scenarios;
 
+import static megamek.common.units.UnitType.AEROSPACE_FIGHTER;
+import static mekhq.MHQConstants.STRAT_CON_SCENARIO_TEMPLATE_PATH;
+import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_AERO_MIX;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -50,6 +53,8 @@ import megamek.Version;
 import megamek.common.board.Board;
 import mekhq.campaign.Campaign;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 
@@ -63,6 +68,50 @@ import org.xml.sax.InputSource;
  */
 class AtBDynamicScenarioReinforcementListsTest {
     private static final Version VERSION = new Version();
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Space - Intercept", "Space Reinforcements Intercepted" })
+    void legacySpaceDefaultIsRepairedWithoutChangingTheAssignedZone(String name) throws Exception {
+        AtBDynamicScenario scenario = spaceScenarioWithFighterReinforcements(name);
+        String xml = writeToXml(scenario);
+
+        AtBDynamicScenario loaded = load(xml, new Version("0.51.01.16"));
+        ScenarioForceTemplate slot = loaded.getTemplate().getAllPlayerReinforcementForces().getFirst();
+        assertEquals(SPECIAL_UNIT_TYPE_ATB_AERO_MIX, slot.getAllowedUnitType());
+        assertEquals(Board.START_E, slot.getActualDeploymentZone());
+        assertEquals(AEROSPACE_FIGHTER, load(xml, new Version("0.51.02.4")).getTemplate()
+              .getAllPlayerReinforcementForces().getFirst().getAllowedUnitType());
+    }
+
+    @Test
+    void legacySpaceRepairSkipsCustomSlotsAndFighterSweeps() throws Exception {
+        AtBDynamicScenario scenario = spaceScenarioWithFighterReinforcements("Space - Intercept");
+        ScenarioTemplate template = scenario.getTemplate();
+        template.name = "Custom intercept";
+        assertFighterOnlyAfterLoad(scenario);
+        template.name = "Space - Intercept";
+        template.getAllPlayerReinforcementForces().getFirst().setStartingAltitude(5);
+        assertFighterOnlyAfterLoad(scenario);
+        assertFighterOnlyAfterLoad(spaceScenarioWithFighterReinforcements("Space - Fighter Sweep"));
+    }
+
+    private static void assertFighterOnlyAfterLoad(AtBDynamicScenario scenario) throws Exception {
+        AtBDynamicScenario loaded = load(writeToXml(scenario), new Version("0.51.01.16"));
+        assertEquals(AEROSPACE_FIGHTER, loaded.getTemplate().getAllPlayerReinforcementForces().getFirst()
+              .getAllowedUnitType());
+    }
+
+    private static AtBDynamicScenario spaceScenarioWithFighterReinforcements(String name) {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        ScenarioTemplate template = ScenarioTemplate.Deserialize(STRAT_CON_SCENARIO_TEMPLATE_PATH + name + ".json");
+        assertNotNull(template);
+        ScenarioForceTemplate slot = ScenarioForceTemplate.getDefaultReinforcementsTemplate();
+        slot.setAllowedUnitType(AEROSPACE_FIGHTER);
+        slot.setActualDeploymentZone(Board.START_E);
+        template.getScenarioForces().put(slot.getForceName(), slot);
+        scenario.setTemplate(template);
+        return scenario;
+    }
 
     @Test
     void instantReinforcementsSurviveAnXmlRoundTrip() throws Exception {
@@ -139,10 +188,14 @@ class AtBDynamicScenarioReinforcementListsTest {
 
     /** Loads the XML through the same factory entry point a campaign save uses. */
     private static AtBDynamicScenario load(String xml) throws Exception {
+        return load(xml, VERSION);
+    }
+
+    private static AtBDynamicScenario load(String xml, Version version) throws Exception {
         DocumentBuilder documentBuilder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
         Element root = documentBuilder.parse(new InputSource(new StringReader(xml))).getDocumentElement();
 
-        Scenario loaded = Scenario.generateInstanceFromXML(root, mock(Campaign.class), VERSION);
+        Scenario loaded = Scenario.generateInstanceFromXML(root, mock(Campaign.class), version);
 
         return assertInstanceOf(AtBDynamicScenario.class, loaded);
     }

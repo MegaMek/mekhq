@@ -73,8 +73,6 @@ import java.util.stream.IntStream;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.generator.RandomCallsignGenerator;
-import megamek.client.generator.RandomGenderGenerator;
-import megamek.client.generator.RandomNameGenerator;
 import megamek.client.generator.RandomUnitGenerator;
 import megamek.client.generator.ReconfigurationParameters;
 import megamek.client.generator.TeamLoadOutGenerator;
@@ -83,12 +81,9 @@ import megamek.client.generator.skillGenerators.ModifiedConstantSkillGenerator;
 import megamek.client.ratgenerator.MissionRole;
 import megamek.codeUtilities.MathUtility;
 import megamek.codeUtilities.ObjectUtility;
-import megamek.codeUtilities.StringUtility;
 import megamek.common.OffBoardDirection;
 import megamek.common.board.Board;
-import megamek.common.compute.Compute;
 import megamek.common.containers.MunitionTree;
-import megamek.common.enums.Gender;
 import megamek.common.enums.SkillLevel;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.MiscType;
@@ -140,9 +135,7 @@ import mekhq.campaign.mission.scenarios.ScenarioObjective.TimeLimitType;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier.EventTiming;
 import mekhq.campaign.mission.utilities.CombatRole;
-import mekhq.campaign.personnel.Bloodname;
 import mekhq.campaign.personnel.SpecialAbility;
-import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.quartermaster.ArmorKitCatalog;
 import mekhq.campaign.personnel.skills.RandomSkillPreferences;
 import mekhq.campaign.personnel.skills.SkillType;
@@ -243,13 +236,13 @@ public class AtBDynamicScenarioFactory {
     private static ScenarioForceTemplate getScenarioForceTemplate(ScenarioTemplate template) {
         ScenarioForceTemplate defaultReinforcements = ScenarioForceTemplate.getDefaultReinforcementsTemplate();
 
-        // the default template should not allow the user to deploy ground units as
-        // reinforcements to aerospace battles
-        // space battles are even more restrictive
+        // Space scenarios can call for a mixed aerospace force or specifically for fighters. Don't add a
+        // broader default alongside a separately named reinforcement slot supplied by the scenario.
         if (template.mapParameters.getMapLocation() == MapLocation.LowAtmosphere) {
             defaultReinforcements.setAllowedUnitType(SPECIAL_UNIT_TYPE_ATB_AERO_MIX);
         } else if (template.mapParameters.getMapLocation() == MapLocation.Space) {
-            defaultReinforcements.setAllowedUnitType(AEROSPACE_FIGHTER);
+            boolean allowMix = template.usesMixedSpaceForces() && template.getAllPlayerReinforcementForces().isEmpty();
+            defaultReinforcements.setAllowedUnitType(allowMix ? SPECIAL_UNIT_TYPE_ATB_AERO_MIX : AEROSPACE_FIGHTER);
         }
         return defaultReinforcements;
     }
@@ -1630,30 +1623,31 @@ public class AtBDynamicScenarioFactory {
      */
     public static void applyPlayerOffBoardDeployment(@Nullable AtBDynamicScenario scenario, Unit unit, Entity entity,
           Campaign campaign) {
-        if ((scenario == null) || (unit == null) || (entity == null)) {
-            return;
+        if ((scenario != null) && (unit != null) && (entity != null)
+                  && isPlayerDeployingOffBoard(scenario, unit, entity, campaign)) {
+            deployArtilleryOffBoard(List.of(entity));
         }
+    }
+
+    /** Whether the unit will be placed off-board rather than entering through its deployment zone. */
+    public static boolean isPlayerDeployingOffBoard(AtBDynamicScenario scenario, Unit unit, Entity entity,
+          Campaign campaign) {
         if (scenario.getOffBoardForceIDs().isEmpty() && scenario.getOffBoardUnitIDs().isEmpty()) {
-            return;
+            return false;
         }
 
         if (scenario.isUnitDeployingOffBoard(unit.getId())) {
-            if (entityHasArtillery(entity)) {
-                deployArtilleryOffBoard(List.of(entity));
-            }
-            return;
+            return entityHasArtillery(entity);
         }
 
         Formation formation = campaign.getPlayerForce().getFormationFor(unit);
         while (formation != null) {
             if (scenario.isForceDeployingOffBoard(formation.getId())) {
-                if (entityHasArtillery(entity)) {
-                    deployArtilleryOffBoard(List.of(entity));
-                }
-                return;
+                return entityHasArtillery(entity);
             }
             formation = formation.getParentFormation();
         }
+        return false;
     }
 
     /**
@@ -3261,28 +3255,6 @@ public class AtBDynamicScenarioFactory {
         entity.setOwner(campaign.getPlayer());
         entity.setGame(campaign.getGame());
 
-        RandomNameGenerator nameGenerator = RandomNameGenerator.getInstance();
-
-        Gender gender;
-        int nonBinaryDiceSize = campaign.getCampaignOptions().get(CampaignOption.NON_BINARY_DICE_SIZE);
-
-        if ((nonBinaryDiceSize > 0) && (randomInt(nonBinaryDiceSize) == 0)) {
-            gender = RandomGenderGenerator.generateOther();
-        } else {
-            gender = RandomGenderGenerator.generate();
-        }
-
-        String[] crewNameArray = nameGenerator.generateGivenNameSurnameSplit(gender,
-              faction.isClan(),
-              faction.getNameGenerator());
-        String crewName = crewNameArray[0];
-        crewName += !StringUtility.isNullOrBlank(crewNameArray[1]) ? ' ' + crewNameArray[1] : "";
-
-        Map<Integer, Map<String, String>> extraData = new HashMap<>();
-        Map<String, String> innerMap = new HashMap<>();
-        innerMap.put(Crew.MAP_GIVEN_NAME, crewNameArray[0]);
-        innerMap.put(Crew.MAP_SURNAME, crewNameArray[1]);
-
         final AbstractSkillGenerator skillGenerator = new ModifiedConstantSkillGenerator();
 
         int skillValue = skill.ordinal();
@@ -3299,72 +3271,7 @@ public class AtBDynamicScenarioFactory {
         skillGenerator.setLevel(skill);
         int[] skills = skillGenerator.generateRandomSkills(entity);
 
-        if (faction.isClan() && (d6(2) > (6 - skill.ordinal() + skills[0] + skills[1]))) {
-            Phenotype phenotype = Phenotype.NONE;
-            switch (entity.getUnitType()) {
-                case MEK:
-                    phenotype = Phenotype.MEKWARRIOR;
-                    break;
-                case TANK:
-                case VTOL:
-                    // The Vehicle Phenotype is unique to Clan Hell's Horses
-                    if (faction.getShortName().equals("CHH")) {
-                        phenotype = Phenotype.VEHICLE;
-                    }
-                    break;
-                case BATTLE_ARMOR:
-                    phenotype = Phenotype.ELEMENTAL;
-                    break;
-                case AEROSPACE_FIGHTER:
-                case CONV_FIGHTER:
-                    phenotype = Phenotype.AEROSPACE;
-                    break;
-                case PROTOMEK:
-                    phenotype = Phenotype.PROTOMEK;
-                    break;
-                case SMALL_CRAFT:
-                case DROPSHIP:
-                case JUMPSHIP:
-                case WARSHIP:
-                    // The Naval Phenotype is unique to Clan Snow Raven and the Raven Alliance
-                    if (faction.getShortName().equals("CSR") || faction.getShortName().equals("RA")) {
-                        phenotype = Phenotype.NAVAL;
-                    }
-                    break;
-            }
-
-            if (!phenotype.isNone()) {
-                Bloodname bloodName = Bloodname.randomBloodname(faction.getShortName(),
-                      phenotype,
-                      campaign.getGameYear());
-                if (bloodName != null) {
-                    String bloodNameName = bloodName.getName();
-                    crewName += ' ' + bloodNameName;
-                    innerMap.put(Crew.MAP_BLOOD_NAME, bloodNameName);
-                    innerMap.put(Crew.MAP_PHENOTYPE, phenotype.name());
-                }
-            }
-        }
-
-        boolean hasNaturalAptitudeGunnery = Crew.rollNaturalAptitude(skill);
-        boolean hasNaturalAptitudePiloting = Crew.rollNaturalAptitude(skill);
-
-        boolean useArtillery = campaign.getCampaignOptions().get(CampaignOption.USE_ARTILLERY);
-        boolean hasNaturalAptitudeArtillery = useArtillery ? Crew.rollNaturalAptitude(skill) : hasNaturalAptitudeGunnery;
-
-        extraData.put(0, innerMap);
-
-        // Create the crew object
-        Crew entityCrew = new Crew(entity.getCrew().getCrewType(),
-              crewName, Compute.getFullCrewSize(entity),
-              skills[0],
-              hasNaturalAptitudeGunnery,
-              hasNaturalAptitudeArtillery,
-              skills[1],
-              hasNaturalAptitudePiloting,
-              gender,
-              faction.isClan(), extraData);
-
+        Crew entityCrew = ScenarioCrewGenerator.generate(entity, faction, campaign, skill, skills);
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
 
         // Optionally assign a callsign to the unit commander if enabled and skill at or above minimum level

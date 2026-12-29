@@ -32,6 +32,8 @@
  */
 package mekhq.gui.dialog;
 
+import static mekhq.utilities.MHQInternationalization.getText;
+
 import java.awt.Component;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
@@ -228,14 +230,8 @@ public class CampaignExportWizard extends JDialog {
                 JButton btnNewCampaign = new JButton(resourceMap.getString("btnNewCampaign.text"));
                 btnNewCampaign.addActionListener(e -> {
                     destinationCampaignFile = FileDialogs.saveCampaign(null, sourceCampaign);
-                    if (destinationCampaignFile.isPresent()) {
-                        if (exportToCampaign(destinationCampaignFile.get())) {
-                            setVisible(false);
-                        } else {
-                            // Keep the wizard open so the user can correct the input (e.g. an
-                            // invalid C-bill amount) instead of having to restart the export flow.
-                            LOGGER.error("Failed to export campaign to new campaign file");
-                        }
+                    if (destinationCampaignFile.isPresent() && exportToCampaign(destinationCampaignFile.get())) {
+                        setVisible(false);
                     }
                 });
                 getContentPane().add(btnNewCampaign, gbc);
@@ -244,14 +240,8 @@ public class CampaignExportWizard extends JDialog {
                 JButton btnExistingCampaign = new JButton(resourceMap.getString("btnExistingCampaign.text"));
                 btnExistingCampaign.addActionListener(e -> {
                     destinationCampaignFile = FileDialogs.openCampaign(null);
-                    if (destinationCampaignFile.isPresent()) {
-                        if (exportToCampaign(destinationCampaignFile.get())) {
-                            setVisible(false);
-                        } else {
-                            // Keep the wizard open so the user can correct the input (e.g. an
-                            // invalid C-bill amount) instead of having to restart the export flow.
-                            LOGGER.error("Failed to export campaign to existing campaign file");
-                        }
+                    if (destinationCampaignFile.isPresent() && exportToCampaign(destinationCampaignFile.get())) {
+                        setVisible(false);
                     }
                 });
                 getContentPane().add(btnExistingCampaign, gbc);
@@ -483,6 +473,14 @@ public class CampaignExportWizard extends JDialog {
         return parsed.doubleValue();
     }
 
+    static boolean confirmStoryArcOverwrite(Component parent) {
+        String cancel = getText("Cancel.text");
+        String overwrite = getText("CampaignExportWizard.storyArc.overwrite");
+        return JOptionPane.showOptionDialog(parent, getText("CampaignExportWizard.storyArc.text"),
+              getText("DataLoadingDialog.storyArc.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE,
+              null, new Object[] { cancel, overwrite }, cancel) == 1;
+    }
+
     /**
      * Carry out the campaign export.
      *
@@ -503,7 +501,11 @@ public class CampaignExportWizard extends JDialog {
             destinationCampaign.setGameOptions(sourceCampaign.getGameOptions());
         } else {
             try (FileInputStream fis = new FileInputStream(file)) {
-                destinationCampaign = CampaignFactory.newInstance(app).createCampaign(fis);
+                destinationCampaign = CampaignFactory.newInstance(app)
+                                            .createCampaign(fis, () -> confirmStoryArcOverwrite(this));
+                if (destinationCampaign == null) {
+                    return false;
+                }
                 // Restores all transient attributes from serialized objects
                 destinationCampaign.restore();
                 destinationCampaign.cleanUp();
@@ -513,7 +515,7 @@ public class CampaignExportWizard extends JDialog {
                       ex.getMessage());
                 return false;
             } catch (Exception ex) {
-                LOGGER.error("The campaign file could not be loaded.\nPlease check the log file for details.");
+                LOGGER.error("The campaign file could not be loaded.", ex);
                 return false;
             } catch (OutOfMemoryError e) {
                 LOGGER.error(

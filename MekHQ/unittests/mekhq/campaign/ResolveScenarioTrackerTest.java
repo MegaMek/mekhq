@@ -179,6 +179,20 @@ class ResolveScenarioTrackerTest {
         when(victoryEvent.getWreckedEntities()).thenReturn(Collections.emptyEnumeration());
     }
 
+    @Test
+    void unitExcludedFromWalkOnIsNotCountedAsMissingOrDeployed() {
+        UUID id = UUID.randomUUID();
+        Unit leftBehind = mock(Unit.class);
+        when(campaign.getUnit(id)).thenReturn(leftBehind);
+        when(scenario.getForces(campaign).getAllUnits(false)).thenReturn(new Vector<>(List.of(id)));
+
+        ResolveScenarioTracker tracker = new ResolveScenarioTracker(scenario, campaign, true,
+              Collections.singleton(mock(Unit.class)));
+
+        assertFalse(tracker.getUnits().contains(leftBehind));
+        assertFalse(tracker.getUnitsStatus().containsKey(id));
+    }
+
     /**
      * Creates a ResolveScenarioTracker with the test fixtures and sets the victory event and client.
      */

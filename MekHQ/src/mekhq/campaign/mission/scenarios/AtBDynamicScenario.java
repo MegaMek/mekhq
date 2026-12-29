@@ -32,10 +32,13 @@
  */
 package mekhq.campaign.mission.scenarios;
 
+import static megamek.common.units.UnitType.AEROSPACE_FIGHTER;
 import static mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory.getPlanetOwnerAlignment;
 import static mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory.getPlanetOwnerFaction;
 import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment.Allied;
 import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment.PlanetOwner;
+import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.REINFORCEMENT_TEMPLATE_ID;
+import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_AERO_MIX;
 
 import java.io.PrintWriter;
 import java.text.ParseException;
@@ -64,6 +67,7 @@ import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.unit.Unit;
 import mekhq.utilities.MHQXMLUtility;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.builder.EqualsBuilder;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -901,6 +905,33 @@ public class AtBDynamicScenario extends AtBScenario {
         super.afterLoadFromXml(version);
         if (version.isLowerThan(new Version("0.51.02"))) {
             restoreFixedTimeLimitsFromTemplate();
+        }
+        if (template != null && version.isLowerThan(new Version("0.51.02.4"))) {
+            restoreMixedSpaceReinforcements();
+        }
+    }
+
+    /**
+     * Old saves don't mark generated slots. Only repair the two stock mixed space scenarios and require the
+     * entire old default to match, apart from the zone rolled during deployment.
+     */
+    private void restoreMixedSpaceReinforcements() {
+        boolean stockScenario = "Space - Intercept".equals(template.name)
+                                      || "Space Reinforcements Intercepted".equals(template.name);
+        if (!stockScenario || !template.usesMixedSpaceForces()) {
+            return;
+        }
+
+        ScenarioForceTemplate saved = template.getScenarioForces().get(REINFORCEMENT_TEMPLATE_ID);
+        if (saved == null || template.getAllPlayerReinforcementForces().size() != 1) {
+            return;
+        }
+
+        ScenarioForceTemplate legacy = ScenarioForceTemplate.getDefaultReinforcementsTemplate();
+        legacy.setAllowedUnitType(AEROSPACE_FIGHTER);
+        legacy.setActualDeploymentZone(saved.getActualDeploymentZone());
+        if (EqualsBuilder.reflectionEquals(legacy, saved)) {
+            saved.setAllowedUnitType(SPECIAL_UNIT_TYPE_ATB_AERO_MIX);
         }
     }
 
