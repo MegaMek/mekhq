@@ -65,7 +65,7 @@ import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
 /**
- * Tests the monthly Hot Spots upkeep debit in {@link Finances#newDay}: charged on the first of the month as
+ * Tests the monthly Hot Spots upkeep debit in {@link Finances#finishDay}: charged on the first of the month as
  * maintenance, never alongside the costs it replaces, and reported as unpaid when the force can't afford it.
  */
 class FinancesHotSpotsUpkeepTest {
@@ -125,7 +125,8 @@ class FinancesHotSpotsUpkeepTest {
     }
 
     private void newDay(LocalDate today) {
-        finances.newDay(campaign, today.minusDays(1), today);
+        finances.startDay(campaign, today);
+        finances.finishDay(campaign, today.minusDays(1), today);
     }
 
     @Test

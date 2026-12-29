@@ -33,16 +33,31 @@
 package mekhq.campaign;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.util.List;
 import java.util.stream.Stream;
 
 import megamek.common.equipment.EquipmentType;
 import mekhq.MHQOptions;
 import mekhq.MekHQ;
-import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.finances.Finances;
+import mekhq.campaign.finances.Money;
+import mekhq.campaign.finances.Transaction;
+import mekhq.campaign.finances.enums.TransactionType;
+import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
+import mekhq.campaign.mission.rentals.FacilityRentals;
+import mekhq.campaign.parts.enums.PartQuality;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.unit.Unit;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -52,11 +67,11 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mockito;
 import testUtilities.MHQTestUtilities;
+import testUtilities.parts.FixedDieRolls;
+import testUtilities.parts.UnitFixture;
 
 /**
- * Tests for CampaignNewDayManager temp crew pool processing.
- * Tests various combinations of Campaign options and MekHQ options
- * to ensure daily temp crew pool filling/distribution works correctly.
+ * Tests for daily campaign operations and temporary crew pools.
  */
 public class CampaignNewDayManagerTest {
 
@@ -77,6 +92,65 @@ public class CampaignNewDayManagerTest {
         testCampaign.getPlayerForce().setHumanResources(humanResources);
         campaignOptions = testCampaign.getCampaignOptions();
         mhqOptions = MekHQ.getMHQOptions();
+    }
+
+    @Test
+    void mondayPaydayFundsMonthlyRentWeeklyBaysAndUnitMaintenance() {
+        LocalDate payday = LocalDate.of(3052, 3, 1);
+        testCampaign.setLocalDate(payday);
+        campaignOptions.set(CampaignOption.RENTED_FACILITIES_COST_KITCHENS, 500);
+        campaignOptions.set(CampaignOption.RENTED_FACILITIES_COST_REPAIR_BAYS, 200);
+        campaignOptions.set(CampaignOption.PAY_FOR_HOT_SPOTS_UPKEEP, false);
+        campaignOptions.set(CampaignOption.PAY_FOR_MAINTAIN, true);
+        campaignOptions.set(CampaignOption.CHECK_MAINTENANCE, true);
+        campaignOptions.set(CampaignOption.MAINTENANCE_CYCLE_DAYS, 1);
+        Unit unit = testCampaign.addNewUnit(UnitFixture.LOCUST_LCT_1V.loadEntity(), false, 0, PartQuality.QUALITY_D);
+        unit.setSite(Unit.SITE_FACILITY_MAINTENANCE);
+
+        AbstractContract contract = mock(AbstractContract.class);
+        when(contract.getMonthlyPayOut()).thenReturn(Money.of(250_000));
+        when(contract.getRentedKitchens()).thenReturn(1);
+        when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.OBJECTIVE_RAID);
+        doReturn(List.of(contract)).when(testCampaign).getActiveContracts();
+        Finances finances = testCampaign.getPlayerForce().getFinances();
+        finances.credit(TransactionType.STARTING_CAPITAL, payday.minusDays(1), Money.of(-17_394), "In debt");
+        assertTrue(finances.getBalance().isNegative());
+
+        CampaignNewDayManager manager = new CampaignNewDayManager(testCampaign);
+        try {
+            FixedDieRolls.everyDieShows(4);
+            manager.processDailyOperations(payday.minusDays(1));
+        } finally {
+            FixedDieRolls.restore();
+            MekHQ.unregisterHandler(manager);
+        }
+
+        List<Transaction> payments = finances.getTransactions().stream()
+                                           .filter(transaction -> transaction.getDate().equals(payday))
+                                           .filter(transaction -> switch (transaction.getType()) {
+                                               case CONTRACT_PAYMENT, RENT, MAINTENANCE -> true;
+                                               default -> false;
+                                           }).toList();
+        assertEquals(List.of(TransactionType.CONTRACT_PAYMENT, TransactionType.RENT, TransactionType.RENT,
+              TransactionType.MAINTENANCE), payments.stream().map(Transaction::getType).toList());
+        assertEquals(Money.of(-500), payments.get(1).getAmount());
+        assertEquals(Money.of(-200), payments.get(2).getAmount());
+        assertTrue(payments.getLast().getAmount().isNegative());
+        assertEquals(Unit.SITE_FACILITY_MAINTENANCE, unit.getSite());
+    }
+
+    @Test
+    void freeRentalsNeverCreateTransactionsOrEvictionReports() {
+        LocalDate today = testCampaign.getLocalDate();
+        Finances finances = new Finances();
+        Money free = Money.zero();
+        assertTrue(FacilityRentals.payForAllContractRentals(finances, today, free, free, free).isEmpty());
+        assertTrue(finances.getTransactions().isEmpty());
+
+        finances.credit(TransactionType.STARTING_CAPITAL, today, Money.of(-1), "In debt");
+        assertTrue(FacilityRentals.payForAllContractRentals(finances, today, free, free, free).isEmpty());
+        assertEquals(1, FacilityRentals.payForAllContractRentals(finances, today, free, Money.of(500), free).size());
+        assertEquals(1, finances.getTransactions().size());
     }
 
     /**

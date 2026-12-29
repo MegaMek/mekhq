@@ -56,7 +56,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests the monthly contract payment in {@link Finances#newDay}: credited on the first of the month to every active
+ * Tests the monthly contract payment in {@link Finances#startDay}: credited on the first of the month to every active
  * contract, except one already breached, which pays nothing more.
  */
 class FinancesContractPaymentTest {
@@ -117,7 +117,35 @@ class FinancesContractPaymentTest {
     }
 
     private void newDay(LocalDate today) {
-        finances.newDay(campaign, today.minusDays(1), today);
+        finances.startDay(campaign, today);
+        finances.finishDay(campaign, today.minusDays(1), today);
+    }
+
+    @Test
+    void noContractPaymentBetweenPaydays() {
+        newDay(FIRST_OF_MONTH.plusDays(1));
+
+        assertTrue(contractPayments().isEmpty());
+    }
+
+    @Test
+    void fiscalRolloverTaxesOnlyPriorProfitsBeforePayingTheContractAndShares() {
+        LocalDate payday = LocalDate.of(3053, 1, 1);
+        when(campaign.getLocalDate()).thenReturn(payday);
+        campaign.getCampaignOptions().set(CampaignOption.USE_TAXES, true);
+        campaign.getCampaignOptions().set(CampaignOption.TAXES_PERCENTAGE, 20);
+        campaign.getCampaignOptions().set(CampaignOption.USE_SHARE_SYSTEM, true);
+        when(contract.getSharesPercent()).thenReturn(10);
+        when(campaign.getPlayerForce().getHumanResources().getActivePersonnel(false, true)).thenReturn(List.of());
+        finances.credit(TransactionType.CONTRACT_PAYMENT, payday.minusDays(1), Money.of(1_000), "Prior profit");
+
+        newDay(payday);
+
+        assertEquals(List.of(TransactionType.FINANCIAL_TERM_END_CARRYOVER, TransactionType.TAXES,
+              TransactionType.CONTRACT_PAYMENT, TransactionType.SALARIES),
+              finances.getTransactions().stream().map(Transaction::getType).toList());
+        assertEquals(List.of(STARTING_FUNDS.plus(1_000), Money.of(-200), MONTHLY_PAY, Money.of(-25_000)),
+              finances.getTransactions().stream().map(Transaction::getAmount).toList());
     }
 
     @Test

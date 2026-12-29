@@ -502,32 +502,7 @@ public class CampaignNewDayManager {
             new PrisonerEventManager(campaign);
         }
 
-        if (isFirstOfMonth) {
-            payForRentedFacilities();
-        }
-
-        if (isMonday) {
-            // Bays are handled weekly, all other facilities are handled monthly
-            FacilityRentals.payForAllRentedBays(campaign);
-        }
-
-        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
-
-        // Formations whose StratCon deployment ends today come home before the hangar is processed. Salvage from their
-        // battle arrives today too, and New Day Mass Repair must see their damaged units alongside it.
-        StratConGMs.processForceReturns(campaign);
-
-        processNewDayUnits();
-
-        processNewDayFormations();
-
-        if (campaign.isProcessProcurement()) {
-            ForceShoppingList sl = campaign.goShopping(campaign.getPlayerForce().getShoppingList());
-            campaign.getPlayerForce().setShoppingList(sl);
-        }
-
-        // check for anything in finances
-        finances.newDay(campaign, yesterday, today);
+        processDailyOperations(yesterday);
 
         // process removal of old personnel data on the first day of each month
         if (campaignOptions.get(CampaignOption.USE_PERSONNEL_REMOVAL) && isFirstOfMonth) {
@@ -585,6 +560,35 @@ public class CampaignNewDayManager {
         }
 
         return startDayWithNoInterruptions;
+    }
+
+    void processDailyOperations(LocalDate yesterday) {
+        LocalDate date = campaign.getLocalDate();
+        finances.startDay(campaign, date);
+
+        if (date.getDayOfMonth() == 1) {
+            payForRentedFacilities(date);
+        }
+
+        if (date.getDayOfWeek() == DayOfWeek.MONDAY) {
+            FacilityRentals.payForAllRentedBays(campaign);
+        }
+
+        campaign.getPlayerForce().getHumanResources().resetAsTechMinutes();
+
+        // Formations whose StratCon deployment ends today come home before the hangar is processed. Salvage from their
+        // battle arrives today too, and New Day Mass Repair must see their damaged units alongside it.
+        StratConGMs.processForceReturns(campaign);
+
+        processNewDayUnits();
+        processNewDayFormations();
+
+        if (campaign.isProcessProcurement()) {
+            ForceShoppingList sl = campaign.goShopping(campaign.getPlayerForce().getShoppingList());
+            campaign.getPlayerForce().setShoppingList(sl);
+        }
+
+        finances.finishDay(campaign, yesterday, date);
     }
 
     private void fillTempPools() {
@@ -2238,7 +2242,7 @@ public class CampaignNewDayManager {
      * @author Illiani
      * @since 0.50.10
      */
-    private void payForRentedFacilities() {
+    private void payForRentedFacilities(LocalDate date) {
         List<AbstractContract> activeContracts = campaign.getActiveContracts();
         int hospitalRentalCost = campaignOptions.get(CampaignOption.RENTED_FACILITIES_COST_HOSPITAL_BEDS);
         Money hospitalRentalFee = FacilityRentals.calculateContractRentalCost(hospitalRentalCost, activeContracts,
@@ -2252,7 +2256,7 @@ public class CampaignNewDayManager {
         Money holdingCellRentalFee = FacilityRentals.calculateContractRentalCost(holdingCellRentalCost, activeContracts,
               ContractRentalType.HOLDING_CELLS);
 
-        List<String> reports = FacilityRentals.payForAllContractRentals(finances, today, hospitalRentalFee,
+        List<String> reports = FacilityRentals.payForAllContractRentals(finances, date, hospitalRentalFee,
               kitchenRentalFee, holdingCellRentalFee);
         for (String report : reports) { // No report is generated if the transaction is successful
             campaign.addReport(FINANCES, report);
