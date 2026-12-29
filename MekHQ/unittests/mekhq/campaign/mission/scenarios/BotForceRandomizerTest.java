@@ -63,8 +63,6 @@ public class BotForceRandomizerTest {
 
     private void initializeTest() {
         // Set up a test campaign with a unit generator that produces only Griffin Sparkys.
-        // There's definitely room for these tests to cover more, but this at least checks that it
-        // doesn't throw when used in the way that Story Arcs do.
         EquipmentType.initializeTypes();
 
         MekSummary mockGeneratedMekSummary = mock(MekSummary.class);

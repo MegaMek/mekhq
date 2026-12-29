@@ -322,8 +322,7 @@ public class PersonViewPanel extends JScrollablePanel {
         // can still carry ordinary family links.
         //
         // Also shown to anyone actually holding a Bloodname or a House even if they are not flagged as
-        // Clan personnel: that flag is user-toggleable and story arcs set Bloodnames without consulting
-        // it, so keying purely off it would hide descent the character demonstrably has.
+        // Clan personnel: that flag is user-toggleable, so relying on it alone could hide existing descent.
         if (person.isClanPersonnel() || holdsBloodname(person) || person.hasBloodhouse()) {
             JPanel pnlBloodname = new JPanel();
             pnlBloodname.setLayout(new GridBagLayout());
