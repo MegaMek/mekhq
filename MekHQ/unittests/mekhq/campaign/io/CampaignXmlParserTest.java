@@ -42,18 +42,25 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 
 import megamek.Version;
 import megamek.client.generator.RandomGenderGenerator;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.common.options.OptionsConstants;
+import mekhq.MHQConstants;
+import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.CampaignFactory;
 import mekhq.campaign.CampaignLocationManager;
 import mekhq.campaign.CurrentLocation;
 import mekhq.campaign.ForceHumanResources;
@@ -80,11 +87,60 @@ import org.w3c.dom.Node;
 import testUtilities.MHQTestUtilities;
 
 /**
- * Tests the save-load reputation migration in {@link CampaignXmlParser}: Chaos Reputation defaults on for new
- * campaigns, but existing campaigns (whose saves predate the option) must not be silently switched over.
+ * Tests save compatibility and migrations in {@link CampaignXmlParser}.
  */
 class CampaignXmlParserTest {
     private static final Version VERSION = new Version("0.50.10");
+
+    @Test
+    void cancelingStoryArcDestinationStopsBeforeApplyingCampaignData() throws Exception {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        LocalDate originalDate = campaign.getLocalDate();
+        CampaignFactory loader = CampaignFactory.newInstance(mock(MekHQ.class));
+        try (MockedStatic<CampaignFactory> factory = mockStatic(CampaignFactory.class)) {
+            factory.when(CampaignFactory::createCampaign).thenReturn(campaign);
+            assertNull(loader.createCampaign(campaignXml("<storyArc/>"), () -> false));
+            assertEquals(originalDate, campaign.getLocalDate());
+        }
+    }
+
+    @Test
+    void reportsStoryArcOnceAndIgnoresItsContents() throws Exception {
+        BooleanSupplier notice = mock(BooleanSupplier.class);
+        when(notice.getAsBoolean()).thenReturn(true);
+        Campaign campaign = parseWithNotice("""
+              <storyArc><info><calendar>3025-01-01</calendar></info></storyArc>
+              <storyArc/>
+              """, notice);
+        verify(notice).getAsBoolean();
+        assertEquals(LocalDate.of(3057, 9, 1), campaign.getLocalDate());
+    }
+
+    @Test
+    void nestedStoryArcDoesNotWarn() throws Exception {
+        BooleanSupplier notice = mock(BooleanSupplier.class);
+        Campaign campaign = parseWithNotice("<extension><storyArc/></extension>", notice);
+        verifyNoInteractions(notice);
+        assertEquals(LocalDate.of(3057, 9, 1), campaign.getLocalDate());
+    }
+
+    private static Campaign parseWithNotice(String extraXml, BooleanSupplier notice) throws Exception {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        try (MockedStatic<CampaignFactory> factory = mockStatic(CampaignFactory.class)) {
+            factory.when(CampaignFactory::createCampaign).thenReturn(campaign);
+            return new CampaignXmlParser(campaignXml(extraXml), mock(MekHQ.class)).parse(notice);
+        }
+    }
+
+    private static ByteArrayInputStream campaignXml(String extraXml) {
+        String xml = """
+              <campaign version="%s">
+                  <info><calendar>3057-09-01</calendar></info>
+                  %s
+              </campaign>
+              """.formatted(MHQConstants.VERSION, extraXml);
+        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
+    }
 
     /** Parses a {@code <campaignOptions>} element with the supplied inner tags, mirroring on-disk save content. */
     private static Node campaignOptionsNode(final String innerXml) {

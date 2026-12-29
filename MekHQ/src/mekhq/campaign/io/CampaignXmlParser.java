@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import jakarta.annotation.Nullable;
@@ -2222,6 +2223,16 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
      * @throws NullEntityException       Thrown when an entity is referenced but cannot be loaded or found
      */
     public Campaign parse() throws CampaignXmlParseException, NullEntityException {
+        return parse(() -> true);
+    }
+
+    /**
+     * Reports unsupported Story Arc data once, before applying settings or extracting custom units.
+     *
+     * @param onStoryArc returns {@code false} to cancel an impending overwrite
+     * @return the loaded campaign, or {@code null} if canceled
+     */
+    public @Nullable Campaign parse(BooleanSupplier onStoryArc) throws CampaignXmlParseException, NullEntityException {
         LOGGER.info("Starting load of campaign file from XML...");
         // Initialize variables.
         Campaign campaign = CampaignFactory.createCampaign();
@@ -2248,6 +2259,13 @@ public record CampaignXmlParser(InputStream is, MekHQ app) {
         // Get rid of empty text nodes and adjacent text nodes...
         // Stupid weird parsing of XML. At least this cleans it up.
         campaignEle.normalize();
+
+        if (hasChildElement(campaignEle, "storyArc")) {
+            LOGGER.warn("Ignoring unsupported Story Arc data. Saving this campaign will remove its Story Arc.");
+            if (!onStoryArc.getAsBoolean()) {
+                return null;
+            }
+        }
 
         final Version version = new Version(campaignEle.getAttribute("version"));
         if (version.is("0.0.0")) {
