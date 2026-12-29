@@ -61,6 +61,11 @@ three officer caps, a kepi and a side cap. They are worn level and just above th
 under them. A hat is only part of the picture. It stays on when the character changes role or grows older, and
 **Randomize** takes it off unless *Keep when randomizing* is ticked on that page.
 
+**Neurohelmets** are on the same page, for the people who pilot with one. MekWarriors can choose a Primitive, Regular,
+Star League or Clan helmet, Aerospace Pilots have their own, and LAM Pilots can choose any of the five. Each helmet is
+made to fit the head it is on. If a character changes to a role without a neurohelmet, the helmet comes off when their
+uniform changes.
+
 **Implants** show only on people who really have them. Nobody gets one at random. When surgery fits an implant that shows
 on the face, the built face changes with it, and it changes back if the implant is taken out. The same happens when you
 edit someone's implants or medical record. Implants that were given to someone without surgery show only while *Use
