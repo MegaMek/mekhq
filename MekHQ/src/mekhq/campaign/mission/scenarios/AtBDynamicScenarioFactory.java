@@ -236,13 +236,13 @@ public class AtBDynamicScenarioFactory {
     private static ScenarioForceTemplate getScenarioForceTemplate(ScenarioTemplate template) {
         ScenarioForceTemplate defaultReinforcements = ScenarioForceTemplate.getDefaultReinforcementsTemplate();
 
-        // the default template should not allow the user to deploy ground units as
-        // reinforcements to aerospace battles
-        // space battles are even more restrictive
+        // Space scenarios can call for a mixed aerospace force or specifically for fighters. Don't add a
+        // broader default alongside a separately named reinforcement slot supplied by the scenario.
         if (template.mapParameters.getMapLocation() == MapLocation.LowAtmosphere) {
             defaultReinforcements.setAllowedUnitType(SPECIAL_UNIT_TYPE_ATB_AERO_MIX);
         } else if (template.mapParameters.getMapLocation() == MapLocation.Space) {
-            defaultReinforcements.setAllowedUnitType(AEROSPACE_FIGHTER);
+            boolean allowMix = template.usesMixedSpaceForces() && template.getAllPlayerReinforcementForces().isEmpty();
+            defaultReinforcements.setAllowedUnitType(allowMix ? SPECIAL_UNIT_TYPE_ATB_AERO_MIX : AEROSPACE_FIGHTER);
         }
         return defaultReinforcements;
     }

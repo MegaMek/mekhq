@@ -32,10 +32,14 @@
  */
 package mekhq.campaign.digitalGM.stratCon;
 
+import static mekhq.MHQConstants.STRAT_CON_SCENARIO_TEMPLATE_PATH;
 import static mekhq.campaign.digitalGM.stratCon.StratConRulesManager.isFormationDeployableToAirOrSpace;
+import static mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory.initializeScenarioFromTemplate;
 import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_AERO_MIX;
 import static mekhq.campaign.mission.scenarios.ScenarioForceTemplate.SPECIAL_UNIT_TYPE_ATB_MIX;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -47,11 +51,21 @@ import java.util.UUID;
 import megamek.common.units.Entity;
 import megamek.common.units.UnitType;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.scenarios.ScenarioForceTemplate;
 import mekhq.campaign.mission.scenarios.ScenarioMapParameters.MapLocation;
+import mekhq.campaign.mission.scenarios.ScenarioTemplate;
+import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
 import mekhq.campaign.unit.ITransportAssignment;
 import mekhq.campaign.unit.TransportShipAssignment;
 import mekhq.campaign.unit.Unit;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Tests {@link StratConRulesManager#isFormationDeployableToAirOrSpace(List, int, Campaign, MapLocation)}: every unit
@@ -64,6 +78,65 @@ import org.junit.jupiter.api.Test;
 class StratConAirOrSpaceDeploymentTest {
     private static final Campaign CAMPAIGN = mock(Campaign.class);
 
+    @BeforeAll
+    static void loadScenarioModifiers() {
+        AtBScenarioModifier.initializeScenarioModifiers(true);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+          "Space - Intercept, true",
+          "Space Reinforcements Intercepted, true",
+          "Space - Fighter Sweep, false"
+    })
+    void spaceReinforcementsRespectThePlayerForce(String name, boolean allowsDropShips) {
+        ScenarioTemplate template = ScenarioTemplate.Deserialize(STRAT_CON_SCENARIO_TEMPLATE_PATH + name + ".json");
+        assertNotNull(template);
+        Campaign campaign = spaceCampaign();
+        initializeScenarioFromTemplate(template, mock(AbstractContract.class), campaign);
+        int type = template.getAllPlayerReinforcementForces().getFirst().getAllowedUnitType();
+        Unit dropShip = createUnit(UnitType.DROPSHIP, true, false, false);
+        Unit fighter = createUnit(UnitType.AEROSPACE_FIGHTER, true, false, false);
+
+        assertTrue(isFormationDeployableToAirOrSpace(List.of(fighter), type, campaign, MapLocation.Space));
+        assertEquals(allowsDropShips,
+              isFormationDeployableToAirOrSpace(List.of(dropShip), type, campaign, MapLocation.Space));
+        assertEquals(allowsDropShips,
+              isFormationDeployableToAirOrSpace(List.of(fighter, dropShip), type, campaign, MapLocation.Space));
+        Unit conventional = createUnit(UnitType.CONV_FIGHTER, true, false, true);
+        assertFalse(isFormationDeployableToAirOrSpace(List.of(fighter, conventional), type, campaign,
+              MapLocation.Space));
+
+        campaign.getCampaignOptions().set(CampaignOption.USE_DROP_SHIPS, false);
+        assertFalse(isFormationDeployableToAirOrSpace(List.of(fighter, dropShip), type, campaign, MapLocation.Space));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { ScenarioForceTemplate.REINFORCEMENT_TEMPLATE_ID, "Fighter reserves" })
+    void mixedSpaceScenarioKeepsAnExplicitFighterRestriction(String name) {
+        ScenarioTemplate template = ScenarioTemplate.Deserialize(
+              STRAT_CON_SCENARIO_TEMPLATE_PATH + "Space - Intercept.json");
+        assertNotNull(template);
+        ScenarioForceTemplate fighters = ScenarioForceTemplate.getDefaultReinforcementsTemplate();
+        fighters.setForceName(name);
+        fighters.setAllowedUnitType(UnitType.AEROSPACE_FIGHTER);
+        template.getScenarioForces().put(fighters.getForceName(), fighters);
+
+        initializeScenarioFromTemplate(template, mock(AbstractContract.class), spaceCampaign());
+
+        assertTrue(template.getAllPlayerReinforcementForces().contains(fighters));
+        for (ScenarioForceTemplate slot : template.getAllPlayerReinforcementForces()) {
+            assertEquals(UnitType.AEROSPACE_FIGHTER, slot.getAllowedUnitType());
+        }
+    }
+
+    private static Campaign spaceCampaign() {
+        Campaign campaign = mock(Campaign.class);
+        CampaignOptions options = new CampaignOptions();
+        options.set(CampaignOption.USE_DROP_SHIPS, true);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        return campaign;
+    }
 
     private static Unit createUnit(int unitType, boolean isAerospace, boolean doomedInAtmosphere,
           boolean doomedInSpace) {
