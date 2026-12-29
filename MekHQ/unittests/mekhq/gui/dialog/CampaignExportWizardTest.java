@@ -32,15 +32,21 @@
  */
 package mekhq.gui.dialog;
 
+import static mekhq.utilities.MHQInternationalization.getText;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.mockStatic;
 
 import java.util.Locale;
+import javax.swing.JOptionPane;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
 
 /**
- * Tests for {@link CampaignExportWizard#parseExportMoney(String, Locale)}.
+ * Tests for {@link CampaignExportWizard}.
  *
  * <p>This is a regression suite for issue #5939 ("Export Campaign Subset doesn't export C-bills"),
  * where the previous implementation called {@code Integer.parseInt} inside a {@code catch (Exception
@@ -50,6 +56,21 @@ import org.junit.jupiter.api.Test;
 class CampaignExportWizardTest {
 
     private static final double DELTA = 1e-6;
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, JOptionPane.CLOSED_OPTION, 1 })
+    void storyArcOverwriteDefaultsToCancelAndRequiresExplicitConfirmation(int choice) {
+        String cancel = getText("Cancel.text");
+        Object[] options = { cancel, getText("CampaignExportWizard.storyArc.overwrite") };
+        try (MockedStatic<JOptionPane> pane = mockStatic(JOptionPane.class)) {
+            MockedStatic.Verification prompt = () -> JOptionPane.showOptionDialog(null,
+                  getText("CampaignExportWizard.storyArc.text"), getText("DataLoadingDialog.storyArc.title"),
+                  JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, options, cancel);
+            pane.when(prompt).thenReturn(choice);
+            assertEquals(choice == 1, CampaignExportWizard.confirmStoryArcOverwrite(null));
+            pane.verify(prompt);
+        }
+    }
 
     // ---------- Empty / null input -----------------------------------------------------------
 

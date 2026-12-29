@@ -34,6 +34,7 @@ package mekhq.gui;
 
 import static megamek.client.ui.util.UIUtil.scaleForGUI;
 import static mekhq.campaign.enums.DailyReportType.*;
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
 import java.awt.BorderLayout;
@@ -574,8 +575,7 @@ public final class CommandCenterTab extends CampaignGuiTab {
     }
 
     /**
-     * Initialize the panel for showing any objectives that might exist. Objectives might come from different play
-     * modes.
+     * Initialize the financial summary and upcoming scenarios panel.
      */
     private void initObjectivesPanel() {
         panObjectives = new JPanel(new BorderLayout());
@@ -1032,51 +1032,28 @@ public final class CommandCenterTab extends CampaignGuiTab {
     }
 
     private void refreshObjectives() {
-        // Define the DefaultListModel
         DefaultListModel<String> model = new DefaultListModel<>();
+        model.addAll(getAbridgedFinancialReport());
 
-        // Add items to the model
-        if (getCampaign().getStoryArc() != null) {
-            for (String objective : getCampaign().getCurrentObjectives()) {
-                model.addElement(objective);
-            }
-        } else {
-            for (String report : getAbridgedFinancialReport()) {
-                model.addElement(String.format(report));
+        for (AbstractContract mission : getCampaign().getActiveContracts()) {
+            List<Scenario> scenarios = mission.getScenarios();
+            if (scenarios.isEmpty()) {
+                continue;
             }
 
-            for (AbstractContract mission : getCampaign().getActiveContracts()) {
-                List<Scenario> scenarios = mission.getScenarios();
-
-                scenarios.sort(Comparator.comparing(Scenario::getDate,
-                      Comparator.nullsFirst(Comparator.naturalOrder())));
-                Collections.reverse(scenarios);
-
-                if (!scenarios.isEmpty()) {
-                    model.addElement(String.format("<html><b>" + mission.getName() + "</b></html>"));
-
-                    for (Scenario scenario : scenarios) {
-                        if (scenario.getStatus().isCurrent()) {
-                            // StratCon facility contacts that haven't yet been discovered are stored as scenarios with null start dates
-                            if (scenario.getDate() != null) {
-                                model.addElement(String.format("<html><b>" +
-                                                                     scenario.getName() +
-                                                                     ":</b> " +
-                                                                     "<font color='" +
-                                                                     MekHQ.getMHQOptions()
-                                                                           .getFontColorWarningHexColor() +
-                                                                     "'>" +
-                                                                     ChronoUnit.DAYS.between(getCampaign().getLocalDate(),
-                                                                           scenario.getDate())) +
-                                                       " days</font></html>");
-                            }
-                        }
-                    }
+            scenarios.sort(Comparator.comparing(Scenario::getDate, Comparator.nullsFirst(Comparator.naturalOrder())));
+            Collections.reverse(scenarios);
+            model.addElement("<html><b>" + mission.getName() + "</b></html>");
+            for (Scenario scenario : scenarios) {
+                // Undiscovered StratCon facility contacts have no start date.
+                if (scenario.getStatus().isCurrent() && scenario.getDate() != null) {
+                    model.addElement(getFormattedTextAt(RESOURCE_BUNDLE, "panObjectives.scenario",
+                          scenario.getName(), MekHQ.getMHQOptions().getFontColorWarningHexColor(),
+                          ChronoUnit.DAYS.between(getCampaign().getLocalDate(), scenario.getDate())));
                 }
             }
         }
 
-        // Set the model to the list
         listObjectives.setModel(model);
     }
 

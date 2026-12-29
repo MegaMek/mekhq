@@ -404,10 +404,6 @@ public class MekHQMenuBar extends JMenuBar {
             MHQStaticDirectoryManager.refreshAwardIcons();
             getGui().refreshAllTabs();
         }));
-        menuRefresh.add(createMenuItem("miRefreshStoryIcons.text", event -> {
-            MHQStaticDirectoryManager.refreshStorySplash();
-            getGui().refreshAllTabs();
-        }));
         menuRefresh.add(createMenuItem("miRefreshRanks.text", event -> Ranks.reinitializeRankSystems(getCampaign())));
 
         JMenuItem miRefreshFinancialInstitutions = createMenuItem("miRefreshFinancialInstitutions.text",
