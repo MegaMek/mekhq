@@ -32,6 +32,7 @@
  */
 package mekhq.gui;
 
+import static megamek.client.ui.WrapLayout.wordWrap;
 import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
 import static mekhq.utilities.MHQInternationalization.getTextAt;
 
@@ -63,6 +64,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
 import megamek.client.ui.util.UIUtil;
 import megamek.common.event.Subscribe;
 import megamek.common.ui.FastJScrollPane;
@@ -79,6 +81,8 @@ import mekhq.campaign.digitalGM.stratCon.StratConRulesManager;
 import mekhq.campaign.digitalGM.stratCon.StratConStrategicObjective;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterest;
+import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterestDefinition;
+import mekhq.campaign.digitalGM.stratCon.pointOfInterest.StratConPointOfInterestDefinitions;
 import mekhq.campaign.events.GMModeEvent;
 import mekhq.campaign.events.NewDayEvent;
 import mekhq.campaign.events.StratConDeploymentEvent;
@@ -86,6 +90,7 @@ import mekhq.campaign.events.missions.MissionChangedEvent;
 import mekhq.campaign.events.missions.MissionCompletedEvent;
 import mekhq.campaign.events.missions.MissionRemovedEvent;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.contract.utilities.ContractScore;
 import mekhq.campaign.universe.PlanetarySystem;
 import mekhq.gui.baseComponents.roundedComponents.RoundedJButton;
@@ -95,6 +100,7 @@ import mekhq.gui.panels.TutorialHyperlinkPanel;
 import mekhq.gui.stratCon.StratConFacilityOverviewDialog;
 import mekhq.gui.view.ContractMeterBar;
 import mekhq.utilities.ReportingUtilities;
+import org.apache.commons.text.StringEscapeUtils;
 
 /**
  * This class contains code relevant to rendering the StratCon ("AtB Campaign State") tab.
@@ -175,8 +181,7 @@ public class StratConTab extends CampaignGuiTab {
                     return;
                 }
                 objectivesCollapsed = !objectivesCollapsed;
-                applyObjectiveText(getStrategicObjectiveText(currentContract.getStratConCampaignState(),
-                      currentSectorTrack));
+                applyObjectiveText(currentContract);
             }
         });
 
@@ -690,7 +695,7 @@ public class StratConTab extends CampaignGuiTab {
         // No active/started contract selected: nothing to chart.
         if (currentContract == null) {
             hideInfoBars();
-            applyObjectiveText("");
+            applyObjectiveText(null);
             return;
         }
 
@@ -698,7 +703,7 @@ public class StratConTab extends CampaignGuiTab {
         LocalDate startDate = currentContract.getStartDate();
         if (startDate != null && startDate.isAfter(currentDate)) {
             hideInfoBars();
-            applyObjectiveText("");
+            applyObjectiveText(null);
             return;
         }
 
@@ -711,11 +716,7 @@ public class StratConTab extends CampaignGuiTab {
         updateEscalationBar(campaignState);
         updateReconnaissanceBar(currentSectorTrack);
 
-        if (currentSectorTrack != null) {
-            applyObjectiveText(getStrategicObjectiveText(campaignState, currentSectorTrack));
-        } else {
-            applyObjectiveText("");
-        }
+        applyObjectiveText(currentContract);
 
         // keep the sector tab colors in sync as objectives are completed/failed over the course of the contract
         applySectorTabColors();
@@ -896,10 +897,10 @@ public class StratConTab extends CampaignGuiTab {
      * Sets the objective text and resizes the objectives panel so it is only as tall as the content needs, rather than
      * a fixed height. The scroll pane remains as a safety net for unusually long objective lists.
      *
-     * @param text the objective HTML to display
+     * @param contract the selected contract, or {@code null} to clear the list
      */
-    private void applyObjectiveText(String text) {
-        objectiveStatusText.setText(text);
+    private void applyObjectiveText(@Nullable AbstractContract contract) {
+        updateObjectiveLabel(objectiveStatusText, contract, currentSectorTrack, objectivesCollapsed);
         int width = UIUtil.scaleForGUI(550);
         int height = objectiveStatusText.getPreferredSize().height + UIUtil.scaleForGUI(12);
         expandedObjectivePanel.setPreferredSize(new Dimension(width, height));
@@ -907,29 +908,42 @@ public class StratConTab extends CampaignGuiTab {
     }
 
     /**
-     * Builds strategic objective text, appropriately appending details if the objectives are not "collapsed".
+     * Keeps the contract's scouting advice available even when the objective list is collapsed.
      */
-    private String getStrategicObjectiveText(StratConCampaignState campaignState, StratConTrackState track) {
+    static void updateObjectiveLabel(JLabel label, @Nullable AbstractContract contract,
+          @Nullable StratConTrackState track, boolean collapsed) {
+        if ((contract == null) || (track == null) || (contract.getStratConCampaignState() == null)) {
+            label.setText("");
+            label.setToolTipText(null);
+            return;
+        }
+
+        // Base the hint on the contract rules, not on whether a hidden target has spawned.
+        StratConCampaignState campaignState = contract.getStratConCampaignState();
+        boolean usesSabotageTargets = campaignState.isContractsUseSpecialMechanics()
+                                           && (contract.getObjectiveType() == ContractObjectiveType.SABOTAGE);
+        label.setToolTipText(usesSabotageTargets
+                                   ? wordWrap(getTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.sabotage.tooltip"), 50)
+                                   : null);
+
         StringBuilder sb = new StringBuilder();
         sb.append("<html>")
               .append(buildShortStrategicObjectiveText(track));
 
-        if (objectivesCollapsed) {
+        if (collapsed) {
             sb.append(" [+] ");
         } else {
             sb.append(" [-]<br/>")
                   .append(buildStrategicObjectiveText(campaignState, track));
         }
 
-        sb.append("</html>");
-
-        return sb.toString();
+        label.setText(sb.append("</html>").toString());
     }
 
     /**
      * Builds strategic objective one-liner summary for a single sector (track).
      */
-    private String buildShortStrategicObjectiveText(StratConTrackState track) {
+    private static String buildShortStrategicObjectiveText(StratConTrackState track) {
         int completedObjectives = 0, desiredObjectives = 0;
 
         for (StratConStrategicObjective objective : track.getStrategicObjectives()) {
@@ -968,7 +982,7 @@ public class StratConTab extends CampaignGuiTab {
      *
      * @return the phrase with its first letter cased appropriately
      */
-    private String objectivePhrase(String key, boolean capitalized) {
+    private static String objectivePhrase(String key, boolean capitalized) {
         String phrase = getTextAt(RESOURCE_BUNDLE, key);
         if (capitalized || phrase.isEmpty()) {
             return phrase;
@@ -980,7 +994,7 @@ public class StratConTab extends CampaignGuiTab {
      * Describes a point of interest objective for the objectives list. A point of interest the player cannot see yet
      * is not named; one they can see is described by its type's behavior, falling back to "Investigate [name]".
      *
-     * @param pointOfInterest the point of interest the objective is tied to, or {@code null} if it is gone
+     * @param pointOfInterest the point of interest the objective is tied to
      * @param track           the sector it sits in
      * @param visible         whether the player can see it (the phrase then starts the sentence)
      *
@@ -989,12 +1003,8 @@ public class StratConTab extends CampaignGuiTab {
      * @author Illiani
      * @since 0.51.01
      */
-    private String pointOfInterestObjectivePhrase(StratConPointOfInterest pointOfInterest, StratConTrackState track,
-          boolean visible) {
-        if (pointOfInterest == null) {
-            return getTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.pointOfInterest.gone");
-        }
-
+    private static String pointOfInterestObjectivePhrase(StratConPointOfInterest pointOfInterest,
+          StratConTrackState track, boolean visible) {
         if (!visible) {
             return objectivePhrase("stratConTab.objectives.pointOfInterest.unknown", false);
         }
@@ -1009,11 +1019,26 @@ public class StratConTab extends CampaignGuiTab {
               pointOfInterest.getDisplayableName());
     }
 
+    private static String removedPointOfInterestPhrase(@Nullable String typeId, boolean completed, boolean failed) {
+        if (!completed && !failed) {
+            return getTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.pointOfInterest.gone");
+        }
+
+        StratConPointOfInterestDefinition definition = StratConPointOfInterestDefinitions.getDefinition(typeId);
+        String name = (definition == null) ? null : definition.getDisplayableName();
+        if ((name == null) || name.isBlank()) {
+            name = getTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.pointOfInterest.generic");
+        }
+        String key = completed ? "stratConTab.objectives.pointOfInterest.completed" :
+                           "stratConTab.objectives.pointOfInterest.failed";
+        return getFormattedTextAt(RESOURCE_BUNDLE, key, StringEscapeUtils.escapeHtml4(name));
+    }
+
     /**
      * Builds the detailed strategic objective list for a single sector (track). Only objectives belonging to that
      * sector are shown; the contract-wide Turning Point / Victory Point reminder is intentionally not included here.
      */
-    private String buildStrategicObjectiveText(StratConCampaignState campaignState, StratConTrackState track) {
+    private static String buildStrategicObjectiveText(StratConCampaignState campaignState, StratConTrackState track) {
         StringBuilder sb = new StringBuilder();
 
         // for each objective in this sector, grab the coordinates
@@ -1095,7 +1120,12 @@ public class StratConTab extends CampaignGuiTab {
                           track.getDisplayableName()));
                     break;
                 case PointOfInterest:
-                    sb.append(pointOfInterestObjectivePhrase(pointOfInterest, track, coordsRevealed));
+                    if (pointOfInterest == null) {
+                        sb.append(removedPointOfInterestPhrase(objective.getPointOfInterestTypeId(),
+                              objectiveCompleted, objectiveFailed));
+                    } else {
+                        sb.append(pointOfInterestObjectivePhrase(pointOfInterest, track, coordsRevealed));
+                    }
                     break;
                 case Escalation:
                     sb.append(getFormattedTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.escalation",
@@ -1246,7 +1276,7 @@ public class StratConTab extends CampaignGuiTab {
      *       objectives, {@code ANY_FAILED} as soon as <em>any</em> objective has failed, {@code ALL_COMPLETE} when
      *       every objective is complete, and {@code IN_PROGRESS} whenever objectives remain outstanding.
      */
-    private SectorObjectiveState sectorObjectiveState(StratConTrackState track) {
+    private static SectorObjectiveState sectorObjectiveState(StratConTrackState track) {
         boolean hasObjectives = false;
         boolean allCompleted = true;
         boolean anyFailed = false;
