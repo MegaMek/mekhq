@@ -62,7 +62,7 @@ by hand but are never picked at random.
 Put your portraits in `<your MegaMek user directory>/data/images/portraits` so they survive upgrades.
 MekHQ includes only the `default.gif` placeholder in its own `data/images/portraits` folder.
 
-Story arcs can also supply their own `data/images/portraits` folder. All paths below are relative to a portraits folder.
+All paths below are relative to the portraits folder.
 
 Examples:
 

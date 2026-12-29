@@ -76,7 +76,7 @@ public record CampaignEventProcessor(Campaign campaign) {
     /**
      * Seats a newly arrived character in a support carrier when they belong in one.
      *
-     * <p>Covers hiring, GM additions and story-arc characters. Retraining and returns to duty arrive as
+     * <p>Covers hiring and GM additions. Retraining and returns to duty arrive as
      * {@link PersonChangedEvent} instead and are handled by {@link #handleSupportRoleChange}.</p>
      *
      * <p><b>Important:</b> This method is not directly evoked, so IDEA will tell you it has no uses. IDEA is

@@ -73,7 +73,7 @@ public class AssignForceToTacticalTransportMenu extends AssignForceToTransportMe
      *
      * @param units filter the Transporter list based on what these units could use
      *
-     * @return most Transporter types except cargo and hitches
+     * @return available transporter types shared by all selected units, including cargo bays for infantry
      */
     @Override
     protected Set<TransporterType> filterTransporterTypeMenus(final Set<Unit> units) {

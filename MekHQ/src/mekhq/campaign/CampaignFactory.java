@@ -41,6 +41,7 @@ import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.zip.GZIPInputStream;
 
 import jakarta.annotation.Nullable;
@@ -141,6 +142,16 @@ public class CampaignFactory {
      */
     public @Nullable Campaign createCampaign(InputStream is)
           throws CampaignXmlParseException, IOException, NullEntityException {
+        return createCampaign(is, () -> true);
+    }
+
+    /**
+     * @param is campaign XML, optionally compressed
+     * @param onStoryArc called once for a save containing a Story Arc; return {@code false} to cancel
+     * @return the campaign, or {@code null} if loading was canceled
+     */
+    public @Nullable Campaign createCampaign(InputStream is, BooleanSupplier onStoryArc)
+          throws CampaignXmlParseException, IOException, NullEntityException {
         if (!is.markSupported()) {
             is = new BufferedInputStream(is);
         }
@@ -154,9 +165,9 @@ public class CampaignFactory {
         // ...otherwise, assume we're an XML file.
 
         CampaignXmlParser parser = new CampaignXmlParser(is, this.app);
-        Campaign campaign = parser.parse();
+        Campaign campaign = parser.parse(onStoryArc);
 
-        return checkForLoadProblems(campaign);
+        return campaign == null ? null : checkForLoadProblems(campaign);
     }
 
     /**
