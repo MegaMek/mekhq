@@ -80,20 +80,21 @@ public class ScenarioObjectiveProcessor {
     }
 
     /**
-     * Given a ResolveScenarioTracker, evaluate the units contained therein in an effort to determine the units
-     * associated and units that meet each objective in the scenario played.
+     * Determine which units participated in each objective and which of those met it. The wizard and percentage
+     * calculations use the same participants, including units that failed the objective.
      *
      * @param tracker Tracker to process
      */
     public void evaluateScenarioObjectives(ResolveScenarioTracker tracker) {
+        Map<UUID, Entity> involvedUnits = tracker.getAllInvolvedUnits();
         for (ScenarioObjective objective : tracker.getScenario().getScenarioObjectives()) {
             Set<String> currentObjectiveUnitIDs = new HashSet<>(objective.getAssociatedUnitIDs());
             currentObjectiveUnitIDs.addAll(unrollObjectiveForces(objective, tracker));
-
+            currentObjectiveUnitIDs.removeIf(id -> !involvedUnits.containsKey(UUID.fromString(id)));
             potentialObjectiveUnits.put(objective, currentObjectiveUnitIDs);
 
             Set<String> qualifyingUnits = evaluateObjective(objective, currentObjectiveUnitIDs,
-                  tracker.getAllInvolvedUnits().values(), tracker);
+                  involvedUnits.values(), tracker);
             qualifyingObjectiveUnits.put(objective, qualifyingUnits);
         }
     }
@@ -583,13 +584,12 @@ public class ScenarioObjectiveProcessor {
             return qualifyingUnitCount >= objective.getFixedAmount();
         }
 
-        if (!getPotentialObjectiveUnits().containsKey(objective)) {
+        Set<String> participants = potentialObjectiveUnits.get(objective);
+        if (participants == null || participants.isEmpty()) {
             return false;
         }
 
-        double potentialObjectiveUnitCount = getPotentialObjectiveUnits().get(objective).size();
-
-        return qualifyingUnitCount / potentialObjectiveUnitCount >= (double) objective.getPercentage() / 100;
+        return (double) qualifyingUnitCount / participants.size() >= (double) objective.getPercentage() / 100;
     }
 
     public Map<ScenarioObjective, Set<String>> getQualifyingObjectiveUnits() {
