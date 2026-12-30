@@ -1349,11 +1349,19 @@ public class StratConDeploymentWizard extends JDialog {
      * first keeps the reinforcements out of that list; they only land in the delayed/instant arrival lists.</p>
      */
     private void commit() {
+        if (!isShowing()) {
+            return;
+        }
+
+        // Keep the staged wizard out of view between modal dialogs, even when the deploy nag is disabled.
+        setVisible(false);
+
         // The primary/auxiliary/utility pages share the deploy nag; reinforcements carry their own confirmation dialog.
         boolean hasNonReinforcement = !stagedPrimaryForces.isEmpty() ||
                                             !stagedAuxiliaryUnits.isEmpty() ||
                                             !stagedUtilityUnits.isEmpty();
         if (hasNonReinforcement && !confirmDeployment()) {
+            setVisible(true);
             return;
         }
 
@@ -1376,7 +1384,7 @@ public class StratConDeploymentWizard extends JDialog {
                   DeploymentEvaluator.minefieldsRemaining(defensivePoints, utilityUnits.size()));
         }
 
-        // Roll reinforcements only after the primary is committed.
+        // Canceling reinforcements must not reopen the batch: the primary may already be committed.
         List<Formation> committedReinforcements = new ArrayList<>();
         if (!stagedReinforcementForces.isEmpty()) {
             processReinforcementBatch(committedReinforcements);
@@ -1449,8 +1457,7 @@ public class StratConDeploymentWizard extends JDialog {
      * Reinforcement confirmation flow, ported from the legacy wizard. Applies the player's choice (spending support
      * points and committing forces) and collects the committed formations.
      *
-     * @return {@code true} if reinforcements were committed (or there were none to commit); {@code false} if the player
-     *       cancelled or backed out, which aborts the whole commit
+     * @return {@code true} if the reinforcement attempt was accepted, {@code false} if canceled or unavailable
      */
     private boolean processReinforcementBatch(List<Formation> committedOut) {
         if (scenario == null) {
