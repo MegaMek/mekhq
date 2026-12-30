@@ -61,6 +61,8 @@ import org.w3c.dom.NodeList;
  */
 public class MissingEnginePart extends MissingPart {
     private static final MMLogger LOGGER = MMLogger.create(MissingEnginePart.class);
+    // Preserve the size and vehicle distinctions previously made by the engine name, even at equal tonnage.
+    private static final int REFIT_FLAGS = Engine.LARGE_ENGINE | Engine.TANK_ENGINE | Engine.SUPPORT_VEE_ENGINE;
 
     protected Engine engine;
     protected boolean forHover;
@@ -174,18 +176,17 @@ public class MissingEnginePart extends MissingPart {
 
     @Override
     public boolean isAcceptableReplacement(Part part, boolean refit) {
-        int year = campaign.getGameYear();
-        if (part instanceof EnginePart) {
-            Engine eng = ((EnginePart) part).getEngine();
-            if (null != eng) {
-                return (getEngine().getEngineType() == eng.getEngineType())
-                             && (getEngine().getRating() == eng.getRating())
-                             && (getEngine().getTechLevel(year) == eng.getTechLevel(year))
-                             && (getUnitTonnage() == part.getUnitTonnage())
-                             && (getTonnage() == part.getTonnage());
-            }
+        if (!(part instanceof EnginePart enginePart) || enginePart.getEngine() == null) {
+            return false;
         }
-        return false;
+        Engine replacement = enginePart.getEngine();
+        int year = campaign.getGameYear();
+        return engine.getEngineType() == replacement.getEngineType()
+                     && engine.getRating() == replacement.getRating()
+                     && (!refit || (engine.getFlags() & REFIT_FLAGS) == (replacement.getFlags() & REFIT_FLAGS))
+                     && engine.getTechLevel(year) == replacement.getTechLevel(year)
+                     && getUnitTonnage() == part.getUnitTonnage()
+                     && getTonnage() == part.getTonnage();
     }
 
     public void fixTankFlag(boolean hover) {
