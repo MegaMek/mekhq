@@ -53,9 +53,10 @@ import mekhq.campaign.mission.scenarios.ScenarioStatus;
  * player override.</p>
  *
  * <p>The recommendation follows the game's own success rule: the canonical contract score
- * ({@link ContractScore#getContractScore(boolean, AbstractContract)}) must reach the required victory points, exactly
- * as {@code CampaignNewDayManager} tests before ending a contract early. Ending a contract before its end date is a
- * breach unless the employer would have released the unit - that is, unless StratCon allows the early end
+ * ({@link ContractScore#getContractScore(boolean, AbstractContract)}) must reach the required victory points. At term
+ * only, a garrison using StratCon victory points that was never raided needs a non-negative score instead.
+ * Ending a contract before its end date is a breach unless the employer would have released the unit - that is,
+ * unless StratCon allows the early end
  * ({@link StratConCampaignState#canEndContractEarly()}). A high score alone does not carry an early end.</p>
  *
  * <p>Nothing here mutates the contract; build one with {@link #from(AbstractContract, boolean, LocalDate)} and read
@@ -79,7 +80,7 @@ public class ContractDebriefStatistics {
 
     private final int contractScore;
     private final int requiredVictoryPoints;
-    private final boolean hasVictoryPointTarget;
+    private final boolean positiveTargetWaived;
     private final boolean endedEarly;
     private final boolean earlyEndSanctioned;
 
@@ -146,20 +147,26 @@ public class ContractDebriefStatistics {
 
         // The canonical contract score: StratCon victory points when tracked, otherwise the aggregate scenario score.
         this.contractScore = ContractScore.getContractScore(useMaplessMode, contract);
-        this.requiredVictoryPoints = contract.getRequiredVictoryPoints();
-        this.hasVictoryPointTarget = requiredVictoryPoints > 0;
 
-        // The player is ending the contract early if its end date is known and still in the future.
         LocalDate endDate = contract.getEndingDate();
-        this.endedEarly = (endDate != null) && (today != null) && today.isBefore(endDate);
+        boolean datesKnown = (endDate != null) && (today != null);
+        this.endedEarly = datesKnown && today.isBefore(endDate);
         this.earlyEndSanctioned = (stratConState != null) && stratConState.canEndContractEarly();
+
+        // A garrison can be peaceful again after a raid. Only a full term without a raid lowers the debrief target.
+        MissionStatus mandatedStatus = contract.getMandatedCompletionStatus();
+        int target = contract.getRequiredVictoryPoints();
+        boolean normalCompletion = datesKnown && !endedEarly && (mandatedStatus == null);
+        boolean usesStratConPoints = !useMaplessMode && (stratConState != null);
+        this.positiveTargetWaived = (target > 0) && normalCompletion && usesStratConPoints
+                                          && contract.getObjectiveType().isGarrisonType() && !contract.hasBeenRaided();
+        this.requiredVictoryPoints = positiveTargetWaived ? 0 : target;
 
         this.totalContractPay = contract.getTotalPay();
         this.salvageWonValue = contract.getSalvagedByUnitValue();
 
         // A contract whose outcome was decided by events (e.g. its employer losing the planet) is recommended that
         // outcome, whatever its performance.
-        MissionStatus mandatedStatus = contract.getMandatedCompletionStatus();
         this.recommendedStatus = (mandatedStatus != null) ? mandatedStatus : evaluateRecommendedStatus();
     }
 
@@ -180,8 +187,8 @@ public class ContractDebriefStatistics {
     /**
      * Recommends the {@link MissionStatus} the contract's performance implies.
      *
-     * <p>The win condition mirrors the game's own: the contract score must reach the required victory points (for a
-     * contract without a positive target, a non-negative score, or no fighting at all, stands in).</p>
+     * <p>The contract score must reach the debrief target, even when reduced to zero. For a contract that never had
+     * a positive target, a non-negative score or no fighting at all stands in.</p>
      *
      * <ul>
      *   <li>ending the contract <em>early</em> is a {@link MissionStatus#BREACH} unless StratCon allows the early end -
@@ -201,8 +208,8 @@ public class ContractDebriefStatistics {
      */
     private MissionStatus evaluateRecommendedStatus() {
         boolean meetsTarget;
-        if (hasVictoryPointTarget) {
-            meetsTarget = contractScore >= requiredVictoryPoints;
+        if (hasVictoryPointTarget() || positiveTargetWaived) {
+            meetsTarget = isVictoryPointTargetMet();
         } else if (resolvedScenarios == 0) {
             // No target and nothing fought: nothing was lost, so treat the contract as fulfilled.
             meetsTarget = true;
@@ -302,12 +309,17 @@ public class ContractDebriefStatistics {
         return contractScore;
     }
 
+    /** @return the target used for this debrief, without changing the contract's stored target */
     public int getRequiredVictoryPoints() {
         return requiredVictoryPoints;
     }
 
     public boolean hasVictoryPointTarget() {
-        return hasVictoryPointTarget;
+        return requiredVictoryPoints > 0;
+    }
+
+    public boolean isPositiveTargetWaived() {
+        return positiveTargetWaived;
     }
 
     /** @return {@code true} if the target was met, i.e. the score reached the required victory points */

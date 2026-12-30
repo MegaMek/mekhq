@@ -34,8 +34,12 @@ package mekhq.campaign.mission.utilities;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
@@ -47,6 +51,7 @@ import mekhq.campaign.digitalGM.stratCon.StratConStrategicObjective;
 import mekhq.campaign.digitalGM.stratCon.StratConTrackState;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.contract.contractData.ContractObjectiveType;
 import mekhq.campaign.mission.contract.contractData.MissionStatus;
 import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.mission.scenarios.ScenarioStatus;
@@ -84,6 +89,7 @@ class ContractDebriefStatisticsTest {
         when(contract.getScenarios()).thenReturn(scenarios);
         when(contract.getCompletedScenarios()).thenReturn(scenarios);
         when(contract.getStratConCampaignState()).thenReturn(null);
+        when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.UNDEFINED);
         when(contract.getRequiredVictoryPoints()).thenReturn(0);
         when(contract.getEndingDate()).thenReturn(PAST_END);
         when(contract.getTotalPay()).thenReturn(Money.zero());
@@ -105,6 +111,111 @@ class ContractDebriefStatisticsTest {
 
     private static ContractDebriefStatistics from(AbstractContract contract) {
         return ContractDebriefStatistics.from(contract, false, TODAY);
+    }
+
+    private static AbstractContract securityDuty(int score, StratConStrategicObjective... objectives) {
+        AbstractContract contract = baseContract(List.of());
+        StratConCampaignState state = stratConWith(score, List.of(objectives));
+        when(contract.getStratConCampaignState()).thenReturn(state);
+        when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.SECURITY_DUTY);
+        when(contract.getRequiredVictoryPoints()).thenReturn(1);
+        when(contract.isPeaceful()).thenReturn(true);
+        return contract;
+    }
+
+    @Test
+    void neverRaidedSecurityDutyCanEarnPerfectSuccessAtTermWithoutVictoryPoints() {
+        AbstractContract contract = securityDuty(0, objective(true, false));
+        when(contract.getEndingDate()).thenReturn(TODAY);
+
+        ContractDebriefStatistics statistics = from(contract);
+
+        assertEquals(MissionStatus.SUCCESS, statistics.getRecommendedStatus());
+        assertEquals(0, statistics.getContractScore());
+        assertEquals(0, statistics.getRequiredVictoryPoints());
+        assertTrue(statistics.isPositiveTargetWaived());
+        assertFalse(statistics.hasVictoryPointTarget());
+        assertTrue(statistics.isVictoryPointTargetMet());
+        verify(contract, never()).setRequiredVictoryPoints(anyInt());
+        verify(contract.getStratConCampaignState(), never()).setVictoryPoints(anyInt());
+    }
+
+    @Test
+    void neverRaidedRetainerCanEarnPerfectSuccessDespiteAnUnrelatedScenario() {
+        AbstractContract contract = securityDuty(0);
+        when(contract.getObjectiveType()).thenReturn(ContractObjectiveType.RETAINER);
+        List<Scenario> scenarios = List.of(scenarioWith(ScenarioStatus.DRAW));
+        when(contract.getScenarios()).thenReturn(scenarios);
+        when(contract.getCompletedScenarios()).thenReturn(scenarios);
+
+        assertEquals(MissionStatus.SUCCESS, from(contract).getRecommendedStatus());
+    }
+
+    @Test
+    void peacefulFinishDoesNotEraseAnEarlierRaid() {
+        AbstractContract contract = securityDuty(0, objective(true, false));
+        when(contract.hasBeenRaided()).thenReturn(true);
+
+        ContractDebriefStatistics statistics = from(contract);
+
+        assertEquals(1, statistics.getRequiredVictoryPoints());
+        assertFalse(statistics.isPositiveTargetWaived());
+        assertFalse(statistics.isVictoryPointTargetMet());
+        assertEquals(MissionStatus.PARTIAL, statistics.getRecommendedStatus());
+    }
+
+    @Test
+    void noRaidsDoNotExcuseFailedOrUnsecuredObjectives() {
+        AbstractContract failed = securityDuty(0, objective(true, false), objective(false, true));
+        AbstractContract unsecured = securityDuty(0, objective(false, false));
+
+        assertEquals(MissionStatus.PARTIAL, from(failed).getRecommendedStatus());
+        assertEquals(MissionStatus.PARTIAL, from(unsecured).getRecommendedStatus());
+    }
+
+    @Test
+    void negativeScoreStillFallsShortEvenWithNoRaidsOrResolvedScenarios() {
+        ContractDebriefStatistics statistics = from(securityDuty(-1));
+
+        assertFalse(statistics.isVictoryPointTargetMet());
+        assertEquals(MissionStatus.FAILED, statistics.getRecommendedStatus());
+        assertEquals(MissionStatus.PARTIAL, from(securityDuty(-1, objective(true, false))).getRecommendedStatus());
+    }
+
+    @Test
+    void noWaiverBeforeTermEvenWhenEarlyEndIsSanctioned() {
+        AbstractContract contract = securityDuty(0, objective(true, false));
+        when(contract.getEndingDate()).thenReturn(FUTURE_END);
+        assertEquals(MissionStatus.BREACH, from(contract).getRecommendedStatus());
+
+        when(contract.getStratConCampaignState().canEndContractEarly()).thenReturn(true);
+        assertEquals(MissionStatus.PARTIAL, from(contract).getRecommendedStatus());
+    }
+
+    @Test
+    void noWaiverForOpenEndedOrMandatedOutcomes() {
+        AbstractContract contract = securityDuty(0);
+        when(contract.getEndingDate()).thenReturn(null);
+        assertEquals(1, from(contract).getRequiredVictoryPoints());
+
+        when(contract.getEndingDate()).thenReturn(PAST_END);
+        when(contract.getMandatedCompletionStatus()).thenReturn(MissionStatus.PARTIAL);
+        assertEquals(1, from(contract).getRequiredVictoryPoints());
+        assertEquals(MissionStatus.PARTIAL, from(contract).getRecommendedStatus());
+    }
+
+    @Test
+    void onlyGarrisonsScoredOnStratConVictoryPointsQualify() {
+        AbstractContract contract = securityDuty(0);
+        ContractDebriefStatistics mapless = ContractDebriefStatistics.from(contract, true, TODAY);
+        assertEquals(MissionStatus.FAILED, mapless.getRecommendedStatus());
+
+        when(contract.getStratConCampaignState()).thenReturn(null);
+        assertEquals(MissionStatus.FAILED, from(contract).getRecommendedStatus());
+
+        AbstractContract assault = securityDuty(0);
+        when(assault.getObjectiveType()).thenReturn(ContractObjectiveType.PLANETARY_ASSAULT);
+        assertEquals(MissionStatus.FAILED, from(assault).getRecommendedStatus());
     }
 
     @Test
