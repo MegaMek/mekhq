@@ -539,6 +539,15 @@ public class Refit extends Part implements IAcquisitionWork {
         return time;
     }
 
+    private static boolean matchesForRefit(Part oldPart, Part newPart) {
+        // An installed engine must fit the same way as a replacement. Its warehouse name can differ (issue #11537).
+        if (oldPart instanceof EnginePart engine && newPart instanceof EnginePart) {
+            return engine.getMissingPart().isAcceptableReplacement(newPart, true);
+        }
+        return (oldPart instanceof MissingPart missingPart && missingPart.isAcceptableReplacement(newPart, true))
+                     || oldPart.isSamePartType(newPart);
+    }
+
     /**
      * Do all the grunt work to determine what parts are being added, removed, moved, and what other manipulations are
      * happening in this refit.
@@ -634,11 +643,9 @@ public class Refit extends Part implements IAcquisitionWork {
                     largeCraftBinsToChange.add(oldPart);
                 }
 
-                boolean acceptableReplacement = (oldPart instanceof MissingPart oldMissingPart) &&
-                                                      oldMissingPart.isAcceptableReplacement(newPart, true);
                 // The ship keeps its drive, fire control and life support when only their size or value changes
                 boolean isKeptSpacecraftSystem = RefitSpacecraftSystems.isSameSystem(oldPart, newPart);
-                if (acceptableReplacement || oldPart.isSamePartType(newPart) || isKeptSpacecraftSystem) {
+                if (matchesForRefit(oldPart, newPart) || isKeptSpacecraftSystem) {
 
                     // need a special check for location and armor amount for armor
                     if ((oldPart instanceof Armor oldArmorPart) &&
@@ -706,10 +713,8 @@ public class Refit extends Part implements IAcquisitionWork {
                     continue;
                 }
 
-                boolean acceptableReplacement = (oldPart instanceof MissingPart oldMissingPart) &&
-                                                      oldMissingPart.isAcceptableReplacement(newPart, true);
                 boolean isKeptSpacecraftSystem = RefitSpacecraftSystems.isSameSystem(oldPart, newPart);
-                if (acceptableReplacement || oldPart.isSamePartType(newPart) || isKeptSpacecraftSystem) {
+                if (matchesForRefit(oldPart, newPart) || isKeptSpacecraftSystem) {
 
                     // need a special check for location and armor amount for armor
                     if ((oldPart instanceof Armor oldArmorPart) &&
