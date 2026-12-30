@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -62,6 +63,9 @@ public final class BuiltPortraitGenerator {
     public static final BooleanKey ADOPTED = new BooleanKey("genealogy:adopted");
     /** There are no faces younger than this; see {@link Person#isChild(LocalDate)}. */
     private static final int YOUNGEST_FACE = 16;
+
+    /** How far the family reaches in which nobody should share a face: up to the brothers and sisters of a spouse. */
+    private static final int FAMILY_STEPS = 3;
 
     private BuiltPortraitGenerator() {}
 
@@ -103,8 +107,32 @@ public final class BuiltPortraitGenerator {
         if (person.isChild(today) || !BuiltPortraits.isAvailable()) {
             return null;
         }
-        PortraitSubject subject = describe(person, options, today, nameFaction).withParents(getRecipes(parents));
+        PortraitSubject subject = describe(person, options, today, nameFaction)
+              .withParents(getRecipes(parents))
+              .withHeadsInFamily(findHeadsInFamily(person, parents));
         return BuiltPortraits.createRandom(subject);
+    }
+
+    /**
+     * Works like {@link #generate(Person, CampaignOptions, LocalDate, String)}, for someone who is about to marry into
+     * a family. They do not get the face of anyone in it.
+     *
+     * @param person      the person
+     * @param options     the campaign options
+     * @param today       the date, to work out their age
+     * @param nameFaction the code of the faction whose names the person's name was picked from
+     * @param partner     the person they are about to marry
+     *
+     * @return the portrait, or {@code null} if one cannot be built because the person is a child or the portrait parts
+     *       are not installed
+     */
+    public static @Nullable Portrait generateSpouse(Person person, CampaignOptions options, LocalDate today,
+          String nameFaction, Person partner) {
+        if (person.isChild(today) || !BuiltPortraits.isAvailable()) {
+            return null;
+        }
+        return BuiltPortraits.createRandom(describe(person, options, today, nameFaction)
+              .withHeadsInFamily(findHeadsInFamily(person, List.of(partner))));
     }
 
     /**
@@ -125,7 +153,53 @@ public final class BuiltPortraitGenerator {
               getPortraitRole(person),
               CrewPortraitGenerator.findAncestry(name, nameFaction),
               getImplantsToShow(person, options),
-              findParents(person));
+              findParents(person),
+              findHeadsInFamily(person, List.of()));
+    }
+
+    /**
+     * Finds the faces that are taken in a family.
+     *
+     * @param person         the person who needs a face
+     * @param closeRelatives relatives who are not linked to the person yet; unknown ones can be {@code null}
+     *
+     * @return the names of the heads that close relatives and in-laws have in their built portraits
+     */
+    private static Set<String> findHeadsInFamily(Person person, Collection<Person> closeRelatives) {
+        Set<Person> family = new LinkedHashSet<>();
+        family.add(person);
+        List<Person> newest = getCloseRelatives(person);
+        for (Person relative : closeRelatives) {
+            if (relative != null) {
+                newest.add(relative);
+            }
+        }
+        for (int step = 1; step <= FAMILY_STEPS; step++) {
+            List<Person> next = new ArrayList<>();
+            for (Person relative : newest) {
+                if (family.add(relative) && (step < FAMILY_STEPS)) {
+                    next.addAll(getCloseRelatives(relative));
+                }
+            }
+            newest = next;
+        }
+        family.remove(person);
+
+        Set<String> heads = new HashSet<>();
+        for (PortraitRecipe recipe : getRecipes(family)) {
+            heads.add(recipe.head());
+        }
+        return heads;
+    }
+
+    private static List<Person> getCloseRelatives(Person person) {
+        List<Person> relatives = new ArrayList<>(person.getGenealogy().getParents());
+        relatives.addAll(person.getGenealogy().getChildren());
+        Person spouse = person.getGenealogy().getSpouse();
+        if (spouse != null) {
+            relatives.add(spouse);
+        }
+        return relatives;
     }
 
     /** Finds the built portraits of the parents a person was born to. */

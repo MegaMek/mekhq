@@ -358,4 +358,49 @@ class BuiltPortraitGeneratorTest {
         humanResources.replaceOutdatedBuiltPortrait(campaign, baby, List.of(mother));
         assertEquals(PICTURE, baby.getPortrait());
     }
+
+    private static Person relativeWithHead(String head) {
+        Person person = personAged(50);
+        person.setPortrait(new Portrait(BuiltPortraits.CATEGORY,
+              "1_" + head + "_crew_black_blue_none_none_lighter_pilot_hangar"));
+        return person;
+    }
+
+    private static void marry(Person one, Person other) {
+        one.getGenealogy().setSpouse(other);
+        other.getGenealogy().setSpouse(one);
+    }
+
+    private static void addChild(Person parent, Person child) {
+        parent.getGenealogy().addFamilyMember(FamilialRelationshipType.CHILD, child);
+        child.getGenealogy().addFamilyMember(FamilialRelationshipType.PARENT, parent);
+    }
+
+    @Test
+    void nobodySharesAFaceWithTheirInLaws() {
+        Person grandmother = relativeWithHead("f-grandmother");
+        Person husband = relativeWithHead("m-husband");
+        Person sisterInLaw = relativeWithHead("f-sister-in-law");
+        Person niece = relativeWithHead("f-niece");
+        addChild(grandmother, husband);
+        addChild(grandmother, sisterInLaw);
+        addChild(sisterInLaw, niece);
+        Person wife = personAged(30);
+        Set<String> family = Set.of("f-grandmother", "m-husband", "f-sister-in-law");
+
+        // just before the wedding, when she is not in the family tree yet
+        assertNotNull(BuiltPortraitGenerator.generateSpouse(wife, options, TODAY, "FS", husband));
+        ArgumentCaptor<PortraitSubject> subject = ArgumentCaptor.forClass(PortraitSubject.class);
+        builtPortraits.verify(() -> BuiltPortraits.createRandom(subject.capture()));
+        assertEquals(family, subject.getValue().headsInFamily());
+
+        // and after it; the niece is too far away to count
+        marry(wife, husband);
+        assertEquals(family, BuiltPortraitGenerator.describe(wife, options, TODAY, "FS").headsInFamily());
+    }
+
+    @Test
+    void someoneWithoutAFamilyCanGetAnyFace() {
+        assertEquals(Set.of(), BuiltPortraitGenerator.describe(personAged(30), options, TODAY, "FS").headsInFamily());
+    }
 }

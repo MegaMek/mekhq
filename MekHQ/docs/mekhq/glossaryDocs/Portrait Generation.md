@@ -93,6 +93,9 @@ their 16th birthday, and whenever a new face is rolled for someone with known pa
 - Only parents with a built face count. One is enough. A parent with an installed picture passes nothing on.
 - An adopted child does not take after the parents who adopted them.
 
+Relatives and in-laws almost never get the same face, so nobody should look like the twin of their sister-in-law. That covers a
+husband or wife a character finds through random marriage as well.
+
 Faces people already have do not change. To give a grown child a family face, use **Randomize Portrait**.
 
 **Changing it yourself.** Click the character's picture on the Personnel tab or in the recruit window, or right-click the
@@ -111,10 +114,12 @@ works whether or not *Reassign Portrait on Role Change* is on. Installed picture
 **Growing older.** While *Built Portraits Age With the Character* is on, a built face always shows the character's real
 age, and changes a little on every birthday:
 
+- At 16 the face is a teenager's: a smaller jaw, a rounder nose and softer cheeks. It grows into the adult face by 22.
 - The face starts to change at about 35 and reaches its oldest look at 70. A few faces were made for old people only;
   those do not change.
-- The hair, eyebrows and beard turn grey over about 20 years. When that starts differs from person to person, between
-  35 and 62.
+- The hair, eyebrows and beard turn grey strand by strand, so they are salt and pepper for a long time. The sides of the
+  head turn grey first. As in real life, most people find their first grey hair between 25 and 45, a few much sooner or
+  later, and it takes some people longer than others to turn all grey.
 - The person stays the same: same face, hairstyle, beard, glasses, hat, scars, tattoos and uniform.
 
 The age in the portrait window is fixed then, because it follows the character. If you change a character's date of

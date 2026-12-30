@@ -1454,6 +1454,28 @@ public class ForceHumanResources {
     }
 
     /**
+     * Rolls a new face for someone who was just created with a built one, to marry a person. It suits their real age,
+     * and nobody in the family they marry into has it.
+     *
+     * @param campaign the campaign
+     * @param spouse   the new spouse, who does not have to be linked to their partner yet
+     * @param partner  the person they are about to marry
+     */
+    public void replaceOutdatedBuiltPortraitOfSpouse(Campaign campaign, final Person spouse, final Person partner) {
+        if (!BuiltPortraits.isBuilt(spouse.getPortrait())) {
+            return;
+        }
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        final Portrait builtPortrait = BuiltPortraitGenerator.generateSpouse(spouse, campaignOptions,
+              campaign.getLocalDate(), getNameFactionFor(campaignOptions, spouse), partner);
+        if (builtPortrait == null) {
+            replaceOutdatedBuiltPortrait(campaign, spouse);
+        } else {
+            spouse.setPortrait(builtPortrait);
+        }
+    }
+
+    /**
      * Rolls a new face for a child who was just created with a built one. It suits their real age, and takes after the
      * parents they were born to.
      *
