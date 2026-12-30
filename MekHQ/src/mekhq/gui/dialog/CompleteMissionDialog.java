@@ -567,6 +567,16 @@ public class CompleteMissionDialog extends AbstractButtonDialog {
         String body;
         if (selectedStatus == MissionStatus.BREACH) {
             body = getText("completeMission.reason.breach");
+        } else if (statistics.isPositiveTargetWaived()) {
+            if (!statistics.isVictoryPointTargetMet()) {
+                body = getFormattedText("completeMission.reason.noRaids.belowZero", statistics.getContractScore());
+            } else if (statistics.hasStratConObjectives()) {
+                body = getFormattedText("completeMission.reason.noRaids.objectives",
+                      statistics.getObjectivesCompleted(), statistics.getObjectivesTotal(),
+                      statistics.getObjectivesFailed());
+            } else {
+                body = getText("completeMission.reason.noRaids");
+            }
         } else if ((selectedStatus == MissionStatus.PARTIAL) && statistics.hasVictoryPointTarget()
                          && statistics.isVictoryPointTargetMet() && (statistics.getObjectivesFailed() > 0)) {
             // The target was met, but a failed strategic objective cost the contract its Perfect Success.
@@ -649,7 +659,12 @@ public class CompleteMissionDialog extends AbstractButtonDialog {
                   getText("completeMission.stat.objectives.none"), TEXT_MUTED));
         }
 
-        if (statistics.hasVictoryPointTarget()) {
+        if (statistics.isPositiveTargetWaived()) {
+            grid.add(createStatTile(getText("completeMission.stat.victoryPoints"),
+                  Integer.toString(statistics.getContractScore()), null,
+                  getText("completeMission.stat.victoryPoints.noRaids"),
+                  statistics.isVictoryPointTargetMet() ? OUTCOME_SUCCESS : OUTCOME_FAILED));
+        } else if (statistics.hasVictoryPointTarget()) {
             boolean targetMet = statistics.isVictoryPointTargetMet();
             grid.add(createStatTile(getText("completeMission.stat.victoryPoints"),
                   Integer.toString(statistics.getContractScore()),
