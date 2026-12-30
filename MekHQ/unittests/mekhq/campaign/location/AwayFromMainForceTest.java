@@ -43,7 +43,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.Vector;
 
@@ -367,7 +367,8 @@ class AwayFromMainForceTest {
         ResolveScenarioTracker tracker = mock(ResolveScenarioTracker.class);
         when(tracker.getScenario()).thenReturn(battle);
         when(tracker.getCampaign()).thenReturn(campaign);
-        when(tracker.getAllInvolvedUnits()).thenReturn(new HashMap<>());
+        when(tracker.getAllInvolvedUnits()).thenReturn(Map.of(withTheForce.getId(), withTheForce.getEntity(),
+              atTheBase.getId(), atTheBase.getEntity()));
         ScenarioObjectiveProcessor processor = new ScenarioObjectiveProcessor();
 
         processor.evaluateScenarioObjectives(tracker);
