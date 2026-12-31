@@ -298,7 +298,7 @@ public class AtBGameThread extends GameThread {
                     }
                 }
                 logPlayerDeployment(entities);
-                client.sendAddEntity(entities);
+                sendPlayerEntities(entities);
 
                 // Run through the units again. This time add
                 // transported units to the correct linkage,
