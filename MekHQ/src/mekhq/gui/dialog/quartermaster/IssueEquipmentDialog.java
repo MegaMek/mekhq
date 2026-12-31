@@ -57,6 +57,7 @@ import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.LocalWarehouse;
 import mekhq.campaign.enums.DailyReportType;
 import mekhq.campaign.events.persons.PersonChangedEvent;
 import mekhq.campaign.finances.Money;
@@ -115,8 +116,8 @@ public class IssueEquipmentDialog extends JDialog {
     private final transient Map<Category, List<KitCard>> cardsByCategory = new EnumMap<>(Category.class);
     /** Per-kit unit price and acquisition-difficulty text, computed once and shared with the equipment-kit tabs. */
     private final transient KitPricing pricing;
-    /** Each group's kit stock, tallied once when its tab is built, so a click's footer tally does not rescan stores. */
-    private final transient Map<Category, Map<EquipmentType, Integer>> stockByCategory = new EnumMap<>(Category.class);
+    /** Pilot groups can draw the same kit from the same stores. Count each warehouse only once. */
+    private final transient Map<LocalWarehouse, Map<EquipmentType, Integer>> stockByWarehouse = new HashMap<>();
 
     private transient RosterModel rosterModel;
     private transient HudTabStrip sectionStrip;
@@ -314,9 +315,9 @@ public class IssueEquipmentDialog extends JDialog {
     // endregion Command bar
 
     // region Sections
-    /** Tab order by unit type: MekWarrior, Vehicle, Aircraft, Space Crew, Soldiers. */
+    /** Keep dual-qualified pilots separate so their extra choices never apply to other pilots in a bulk issue. */
     private static final List<Category> TAB_ORDER = List.of(Category.MEKWARRIOR, Category.INFANTRY,
-          Category.AIRCRAFT, Category.SPACE_CREW, Category.SOLDIER);
+          Category.AIRCRAFT, Category.LAM, Category.SPACE_CREW, Category.SOLDIER);
 
     /**
      * The armor family's group pages under a compact tab strip. Every unit-type page is offered, even with nobody of
@@ -375,7 +376,7 @@ public class IssueEquipmentDialog extends JDialog {
         kits.sort(Comparator.comparing(this::price));
 
         // Tally this group's warehouse stock once, rather than rescanning per kit inside each card.
-        Map<EquipmentType, Integer> stock = stockFor(category);
+        Map<EquipmentType, Integer> stock = stockFor(people);
 
         List<KitCard> cards = new ArrayList<>();
         for (EquipmentType kit : kits) {
@@ -558,21 +559,11 @@ public class IssueEquipmentDialog extends JDialog {
         int toProcure = 0;
         Money total = Money.zero();
 
-        for (Map.Entry<Category, List<Person>> entry : byCategory.entrySet()) {
-            Category category = entry.getKey();
-            if (stripped.contains(category)) {
-                continue;
-            }
-            EquipmentType kit = chosenKit.get(category);
-            if (kit == null) {
-                continue;
-            }
-            int quantity = countLacking(category, entry.getValue(), kit);
-            if (quantity == 0) {
-                continue;
-            }
-            int stock = stockFor(category).getOrDefault(kit, 0);
-            int drawn = Math.min(stock, quantity);
+        for (var entry : armorDemand(personnel, chosenKit, campaign).entrySet()) {
+            EquipmentType kit = entry.getKey().kit();
+            int quantity = entry.getValue();
+            int stock = stockByWarehouse.getOrDefault(entry.getKey().warehouse(), Map.of()).getOrDefault(kit, 0);
+            int drawn = Math.min(quantity, stock);
             int ordered = quantity - drawn;
             fromStores += drawn;
             toProcure += ordered;
@@ -688,6 +679,9 @@ public class IssueEquipmentDialog extends JDialog {
           KitIssueSection.CommitTotals totals) {
         int shortfall = 0;
         for (Person person : people) {
+            if (ArmorKitCatalog.categoryFor(person) != category) {
+                continue;
+            }
             if (wearsKit(person, category, kit)) {
                 // already wearing it — nothing to draw, order, or report
                 person.setIntendedArmorKitName(null);
@@ -709,20 +703,21 @@ public class IssueEquipmentDialog extends JDialog {
         }
     }
 
-    /**
-     * How many of a group do not already wear the given kit, and so would draw or order one.
-     *
-     * @author Illiani
-     * @since 0.51.01
-     */
-    static int countLacking(Category category, List<Person> people, EquipmentType kit) {
-        int count = 0;
+    record KitDraw(LocalWarehouse warehouse, EquipmentType kit) {
+    }
+
+    /** Combine groups before checking stock so a kit shared with the LAM tab cannot be counted twice. */
+    static Map<KitDraw, Integer> armorDemand(List<Person> people, Map<Category, EquipmentType> choices,
+          Campaign campaign) {
+        Map<KitDraw, Integer> demand = new HashMap<>();
         for (Person person : people) {
-            if (!wearsKit(person, category, kit)) {
-                count++;
+            Category category = ArmorKitCatalog.categoryFor(person);
+            EquipmentType kit = choices.get(category);
+            if ((kit != null) && !wearsKit(person, category, kit)) {
+                demand.merge(new KitDraw(ArmorKitIssuer.warehouseFor(person, campaign), kit), 1, Integer::sum);
             }
         }
-        return count;
+        return demand;
     }
 
     /**
@@ -745,9 +740,17 @@ public class IssueEquipmentDialog extends JDialog {
      * A group's kit stock across the distinct stores it draws from, tallied once (a single pass over each warehouse)
      * and reused for the tab's cards and every later footer tally.
      */
-    private Map<EquipmentType, Integer> stockFor(Category category) {
-        return stockByCategory.computeIfAbsent(category,
-              key -> ArmorKitIssuer.localStock(byCategory.getOrDefault(key, List.of()), campaign));
+    private Map<EquipmentType, Integer> stockFor(List<Person> people) {
+        Map<EquipmentType, Integer> stock = new HashMap<>();
+        Set<LocalWarehouse> counted = new HashSet<>();
+        for (Person person : people) {
+            LocalWarehouse warehouse = ArmorKitIssuer.warehouseFor(person, campaign);
+            if ((warehouse != null) && counted.add(warehouse)) {
+                stockByWarehouse.computeIfAbsent(warehouse, key -> ArmorKitIssuer.localStock(List.of(person), campaign))
+                      .forEach((kit, quantity) -> stock.merge(kit, quantity, Integer::sum));
+            }
+        }
+        return stock;
     }
     // endregion Actions & totals
 
@@ -878,7 +881,7 @@ public class IssueEquipmentDialog extends JDialog {
     private static Color accentFor(Category category) {
         return switch (category) {
             case MEKWARRIOR -> AMBER;
-            case AIRCRAFT -> ACCENT;
+            case AIRCRAFT, LAM -> ACCENT;
             case INFANTRY -> READY;
             case SPACE_CREW -> ACCENT_BRIGHT;
             case SOLDIER -> TEXT_MUTED;

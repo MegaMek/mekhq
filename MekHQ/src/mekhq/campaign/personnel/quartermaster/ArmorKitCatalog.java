@@ -125,9 +125,9 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
           KIT_SPACESUIT,
           KIT_SPACESUIT_COMBAT);
 
-    /** The group a kit belongs to, deciding which crews may be issued it. */
+    /** Crew groups for issuing armor. LAM pilots can choose from both pilot kit lists. */
     public enum Category {
-        MEKWARRIOR, AIRCRAFT, INFANTRY, SPACE_CREW, SOLDIER
+        MEKWARRIOR, AIRCRAFT, LAM, INFANTRY, SPACE_CREW, SOLDIER
     }
 
     /**
@@ -205,7 +205,7 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
     private static Set<String> kitsFor(Category category) {
         return switch (category) {
             case MEKWARRIOR -> MEKWARRIOR_KITS;
-            case AIRCRAFT -> AEROSPACE_KITS;
+            case AIRCRAFT, LAM -> AEROSPACE_KITS;
             case INFANTRY -> VEHICLE_KITS;
             case SPACE_CREW -> SPACE_CREW_KITS;
             case SOLDIER -> Set.of();
@@ -221,6 +221,7 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
         return switch (category) {
             case MEKWARRIOR -> MEKWARRIOR_KITS.contains(kitInternalName);
             case AIRCRAFT -> AEROSPACE_KITS.contains(kitInternalName);
+            case LAM -> isMekWarriorKit(kitInternalName) || isAerospacePilotKit(kitInternalName);
             case INFANTRY -> VEHICLE_KITS.contains(kitInternalName);
             case SPACE_CREW -> SPACE_CREW_KITS.contains(kitInternalName);
             case SOLDIER -> !MEKWARRIOR_KITS.contains(kitInternalName)
@@ -313,11 +314,9 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
     }
 
     /**
-     * The kit group this person draws from: MekWarriors wear MekWarrior kits, aerospace, LAM, and conventional fighter
-     * pilots wear aerospace kits, large-craft crews (vessel pilots, gunners, crew, and navigators) are space crew, and
-     * everyone else — vehicle crews — wears infantry kits. A LAM pilot always wears the aerospace kit, even when
-     * their other role is MekWarrior. Someone who is both a vehicle crew member and a large-craft crew member is
-     * grouped by their primary role.
+     * The kit group this person draws from. LAM pilots have their own issue group even when their other role is
+     * MekWarrior: they can choose a MekWarrior or aerospace kit, but still use the aircraft default. Someone who is
+     * both a vehicle crew member and a large-craft crew member is grouped by their primary role.
      *
      * @param person the person whose kit group is wanted
      *
@@ -331,7 +330,7 @@ public final class ArmorKitCatalog extends AbstractKitCatalog {
         PersonnelRole secondary = person.getSecondaryRole();
 
         if (primary.isLAMPilot() || secondary.isLAMPilot()) {
-            return Category.AIRCRAFT;
+            return Category.LAM;
         }
         if (primary.isMekWarrior() || secondary.isMekWarrior()) {
             return Category.MEKWARRIOR;

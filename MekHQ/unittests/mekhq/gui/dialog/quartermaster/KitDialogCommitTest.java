@@ -34,11 +34,14 @@
 package mekhq.gui.dialog.quartermaster;
 
 import static mekhq.campaign.personnel.enums.PersonnelRole.ADMINISTRATOR;
+import static mekhq.campaign.personnel.enums.PersonnelRole.AEROSPACE_PILOT;
+import static mekhq.campaign.personnel.enums.PersonnelRole.LAM_PILOT;
 import static mekhq.campaign.personnel.enums.PersonnelRole.MEKWARRIOR;
 import static mekhq.campaign.personnel.enums.PersonnelRole.MEK_TECH;
 import static mekhq.campaign.personnel.enums.PersonnelRole.NONE;
 import static mekhq.campaign.personnel.enums.PersonnelRole.SOLDIER;
 import static mekhq.campaign.personnel.quartermaster.ArmorKitCatalog.DEFAULT_ARMOR_KIT_NAME;
+import static mekhq.campaign.personnel.quartermaster.ArmorKitCatalog.KIT_AEROSPACE_PILOT;
 import static mekhq.campaign.personnel.quartermaster.ArmorKitCatalog.KIT_MEKWARRIOR_ADVANCED;
 import static mekhq.campaign.personnel.quartermaster.ArmorKitCatalog.KIT_MEKWARRIOR_BASIC;
 import static mekhq.campaign.personnel.quartermaster.EquipmentKitCatalog.KIT_BASIC_TOOLKIT;
@@ -62,6 +65,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 
 import megamek.common.equipment.EquipmentType;
 import mekhq.campaign.Campaign;
@@ -119,17 +123,52 @@ class KitDialogCommitTest {
     }
 
     @Test
-    void countLackingSkipsPeopleAlreadyWearingTheKit() {
+    void sharedPilotKitDemandCountsOnlyThoseLackingTheKitAtEachWarehouse() {
         Person wearing = person(MEKWARRIOR, NONE);
         wireArmorKit(wearing, KIT_MEKWARRIOR_BASIC);
         Person lacking = person(MEKWARRIOR, NONE);
+        Person pilot = person(LAM_PILOT, NONE);
+        Person away = person(MEKWARRIOR, LAM_PILOT);
+        LocalWarehouse home = warehouseWith(mekWarriorBasic);
+        LocalWarehouse remote = warehouseWith();
+        when(lacking.getWarehouse()).thenReturn(home);
+        when(pilot.getWarehouse()).thenReturn(home);
+        when(away.getWarehouse()).thenReturn(remote);
 
-        assertEquals(1, IssueEquipmentDialog.countLacking(Category.MEKWARRIOR, List.of(wearing, lacking),
-              mekWarriorBasic));
+        var demand = IssueEquipmentDialog.armorDemand(List.of(wearing, lacking, pilot, away),
+              Map.of(Category.MEKWARRIOR, mekWarriorBasic, Category.LAM, mekWarriorBasic), campaign);
+
+        assertEquals(Map.of(new IssueEquipmentDialog.KitDraw(home, mekWarriorBasic), 2,
+              new IssueEquipmentDialog.KitDraw(remote, mekWarriorBasic), 1), demand);
     }
     // endregion armor tally
 
     // region armor commit
+    @Test
+    void bulkLamChoicesNeverIssueOrOrderForOtherPilotGroups() {
+        Person warrior = person(MEKWARRIOR, NONE);
+        Person aircraft = person(AEROSPACE_PILOT, NONE);
+        Person pilot = person(MEKWARRIOR, LAM_PILOT);
+        List<Person> people = List.of(warrior, aircraft, pilot);
+        LocalWarehouse warehouse = warehouseWith(mekWarriorBasic);
+        for (Person person : people) {
+            when(person.getWarehouse()).thenReturn(warehouse);
+        }
+
+        KitIssueSection.CommitTotals totals = new KitIssueSection.CommitTotals();
+        IssueEquipmentDialog.commitCrewKit(people, Category.LAM, mekWarriorBasic, campaign, totals);
+        IssueEquipmentDialog.commitCrewKit(people, Category.LAM, kit(KIT_AEROSPACE_PILOT), campaign, totals);
+
+        assertEquals(1, totals.issued);
+        assertEquals(1, totals.ordered);
+        assertEquals(KIT_MEKWARRIOR_BASIC, pilot.getArmorKitName());
+        assertEquals(KIT_AEROSPACE_PILOT, pilot.getIntendedArmorKitName());
+        for (Person other : List.of(warrior, aircraft)) {
+            assertEquals(DEFAULT_ARMOR_KIT_NAME, other.getArmorKitName());
+            assertNull(other.getIntendedArmorKitName());
+        }
+    }
+
     @Test
     void commitCrewKitIssuesFromStockOrdersTheShortfallAndSkipsTheAlreadyKitted() {
         LocalWarehouse warehouse = warehouseWith(mekWarriorBasic);

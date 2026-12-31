@@ -128,6 +128,17 @@ class ArmorKitCatalogTest {
     }
 
     @Test
+    void onlyLamPilotsCanChooseFromBothPilotKitLists() {
+        assertEquals(Category.LAM, categoryFor(personWithRole(LAM_PILOT)));
+        assertEquals(Category.LAM, categoryFor(personWithRoles(MEKWARRIOR, LAM_PILOT)));
+        assertEquals(Set.of(KIT_AEROSPACE_PILOT, KIT_MEKWARRIOR_BASIC, KIT_MEKWARRIOR_ADVANCED, KIT_MEKWARRIOR_CLAN),
+              availableNames(Category.LAM));
+        assertEquals(Set.of(KIT_AEROSPACE_PILOT), availableNames(Category.AIRCRAFT));
+        assertEquals(Category.AIRCRAFT, categoryFor(personWithRole(CONVENTIONAL_AIRCRAFT_PILOT)));
+        assertEquals(Category.MEKWARRIOR, categoryFor(personWithRoles(MEKWARRIOR, AEROSPACE_PILOT)));
+    }
+
+    @Test
     void vehicleGroupIsTheVehicleKits() {
         Set<String> names = availableNames(Category.INFANTRY);
         assertTrue(names.contains(KIT_SNOWSUIT));
