@@ -35,6 +35,7 @@ package mekhq.campaign.universe.factionStanding;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_1;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_2;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_3;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -43,24 +44,32 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.stream.Stream;
+
 import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.enums.DailyReportType;
 import mekhq.campaign.force.PlayerForce;
+import mekhq.campaign.personnel.Person;
 import mekhq.campaign.universe.Faction;
+import mekhq.gui.dialog.factionStanding.factionJudgment.FactionJudgmentDialog;
+import mekhq.gui.dialog.factionStanding.factionJudgment.FactionJudgmentNewsArticle;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
- * Unit tests for the faction-standing adjustments performed by {@link GoingRogue}.
- *
- * <p>These tests exercise the pure standing helpers used when a force goes rogue or resolves a Faction Standing
- * ultimatum. The wider {@code processGoingRogue} flow builds immersive dialogs in its constructors, so it is not
- * suitable for headless unit testing; the standing math, however, is fully deterministic and is covered here.</p>
+ * Unit tests for faction changes, standings and loyalty checks in {@link GoingRogue}.
  *
  * @author Illiani
  * @since 0.51.01
@@ -86,6 +95,47 @@ class GoingRogueTest {
         when(playerForce.getFactionStandings()).thenReturn(factionStandings);
 
         return campaign;
+    }
+
+    private static Faction aggregateFaction(String code) {
+        Faction faction = mock(Faction.class);
+        when(faction.getShortName()).thenReturn(code);
+        when(faction.isAggregate()).thenReturn(true);
+        return faction;
+    }
+
+    private static Stream<Arguments> factionChanges() {
+        Faction mercenaries = aggregateFaction(Faction.MERCENARY_FACTION_CODE);
+        Faction pirates = aggregateFaction(Faction.PIRATE_FACTION_CODE);
+        Faction comStar = new Faction(Faction.COMSTAR_FACTION_CODE, "ComStar");
+        Faction federatedSuns = new Faction(OTHER_FACTION_CODE, "Federated Suns");
+
+        return Stream.of(
+              Arguments.argumentSet("Mercenary Adoption", mercenaries, comStar, false, 0, 1),
+              Arguments.argumentSet("Turning pirate", federatedSuns, pirates, false, 0, 1),
+              Arguments.argumentSet("Defection", federatedSuns, comStar, false, 1, 1),
+              Arguments.argumentSet("Ultimatum", federatedSuns, comStar, true, 0, 1),
+              Arguments.argumentSet("Unchanged allegiance", comStar, comStar, false, 0, 0));
+    }
+
+    @ParameterizedTest(name = "{argumentSetName}")
+    @MethodSource("factionChanges")
+    void testDefectionNewsAndWelcome(Faction currentFaction, Faction chosenFaction,
+          boolean isUltimatum, int expectedArticles, int expectedWelcomes) {
+        Campaign campaign = buildCampaign(currentFaction, mock(FactionStandings.class));
+        CampaignOptions options = mock(CampaignOptions.class);
+        when(options.get(CampaignOption.USE_LOYALTY_MODIFIERS)).thenReturn(false);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getPlayerForce().getHumanResources()).thenReturn(mock(ForceHumanResources.class));
+
+        try (var articles = mockConstruction(FactionJudgmentNewsArticle.class);
+              var welcomes = mockConstruction(FactionJudgmentDialog.class)) {
+            GoingRogue.processGoingRogue(campaign, chosenFaction, mock(Person.class), null, false, isUltimatum);
+
+            assertEquals(expectedArticles, articles.constructed().size());
+            assertEquals(expectedWelcomes, welcomes.constructed().size());
+            verify(campaign.getPlayerForce()).setFaction(chosenFaction);
+        }
     }
 
     @Test
