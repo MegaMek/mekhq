@@ -50,6 +50,7 @@ import mekhq.campaign.force.Formation;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.unit.enums.CrewSeat;
 import mekhq.utilities.MHQXMLUtility;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -67,6 +68,7 @@ public class MothballInfo {
     private UUID techId;
     private int forceId;
     private final List<UUID> driverIds = new ArrayList<>();
+    private boolean consoleOperatorOnly;
     private final List<UUID> gunnerIds = new ArrayList<>();
     private final List<UUID> vesselCrewIds = new ArrayList<>();
     private UUID techOfficerId;
@@ -115,6 +117,7 @@ public class MothballInfo {
 
         forceId = unit.getFormationId();
 
+        consoleOperatorOnly = (unit.getConsoleOperator() != null) && (unit.getCommandConsolePilot() == null);
         List<Person> drivers = new ArrayList<>(unit.getDrivers());
         for (Person driver : drivers) {
             if (driver != null) {
@@ -154,23 +157,28 @@ public class MothballInfo {
         }
     }
 
-    /**
-     * Restore a unit's pilot, assigned tech and force, to the best of our ability
-     *
-     * @param unit     The unit to restore
-     * @param campaign The campaign in which this is happening
-     */
-    public void restorePreMothballInfo(Unit unit, Campaign campaign) {
-        Person tech = campaign.getPlayerForce().getHumanResources().getPerson(techId);
-        if (tech != null && tech.getStatus().isActive()) {
-            unit.setTech(tech);
+    private void restoreDriversAndGunners(Unit unit, Campaign campaign) {
+        boolean commandConsole = unit.hasMekCommandConsole();
+        for (int index = 0; index < driverIds.size(); index++) {
+            Person driver = campaign.getPlayerForce().getHumanResources().getPerson(driverIds.get(index));
+            if ((driver == null) || !driver.getStatus().isActive() || (driver.getUnit() != null)) {
+                continue;
+            }
+            if (!commandConsole) {
+                unit.addDriver(driver);
+                continue;
+            }
+
+            // Use the saved position, not the number restored: the pilot may no longer be available.
+            CrewSeat seat = ((index == 0) && !consoleOperatorOnly) ? CrewSeat.CONSOLE_PILOT : CrewSeat.CONSOLE_OPERATOR;
+            if (unit.hasOpenCrewSeat(seat)) {
+                unit.addToCrewSeat(driver, seat);
+            }
         }
 
-        for (UUID driverId : driverIds) {
-            Person driver = campaign.getPlayerForce().getHumanResources().getPerson(driverId);
-            if (driver != null && driver.getStatus().isActive() && (driver.getUnit() == null)) {
-                unit.addDriver(driver);
-            }
+        if (commandConsole) {
+            // Both console seats already include gunner duties.
+            return;
         }
 
         for (UUID gunnerId : gunnerIds) {
@@ -184,6 +192,21 @@ public class MothballInfo {
                 unit.addGunner(gunner);
             }
         }
+    }
+
+    /**
+     * Restore a unit's pilot, assigned tech and force, to the best of our ability
+     *
+     * @param unit     The unit to restore
+     * @param campaign The campaign in which this is happening
+     */
+    public void restorePreMothballInfo(Unit unit, Campaign campaign) {
+        Person tech = campaign.getPlayerForce().getHumanResources().getPerson(techId);
+        if (tech != null && tech.getStatus().isActive()) {
+            unit.setTech(tech);
+        }
+
+        restoreDriversAndGunners(unit, campaign);
 
         for (UUID crewId : vesselCrewIds) {
             Person crew = campaign.getPlayerForce().getHumanResources().getPerson(crewId);
@@ -264,6 +287,9 @@ public class MothballInfo {
         for (UUID driver : driverIds) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "driverId", driver);
         }
+        if (consoleOperatorOnly) {
+            MHQXMLUtility.writeSimpleXMLTag(pw, indent, "consoleOperatorOnly", true);
+        }
 
         for (UUID gunner : gunnerIds) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "gunnerId", gunner);
@@ -317,6 +343,8 @@ public class MothballInfo {
                     retVal.forceId = Integer.parseInt(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("driverID")) {
                     retVal.driverIds.add(UUID.fromString(wn2.getTextContent()));
+                } else if (wn2.getNodeName().equalsIgnoreCase("consoleOperatorOnly")) {
+                    retVal.consoleOperatorOnly = Boolean.parseBoolean(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("gunnerID")) {
                     retVal.gunnerIds.add(UUID.fromString(wn2.getTextContent()));
                 } else if (wn2.getNodeName().equalsIgnoreCase("vesselCrewID")) {

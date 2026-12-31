@@ -37,7 +37,12 @@ import static mekhq.campaign.unit.crewAssignment.SeatType.PILOT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.when;
 
 import java.io.PrintWriter;
 import java.io.StringReader;
@@ -47,6 +52,8 @@ import java.util.List;
 import megamek.Version;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.Crew;
+import mekhq.MHQOptions;
+import mekhq.MekHQ;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.parts.enums.PartQuality;
@@ -161,6 +168,72 @@ class CommandConsoleAssignmentTest {
         orion.addPilotOrSoldier(veteran);
         assertSlot(crew, 0, veteran);
         assertTrue(crew.isMissing(1));
+    }
+
+    @Test
+    void loneOperatorKeepsThePilotSeatVacantAfterMothballAndReload() throws Exception {
+        orion.addConsoleOperator(rookie, null, false);
+        mothballAndReload();
+        orion.completeActivation();
+
+        assertOperatorOnly();
+    }
+
+    @Test
+    void missingPilotDoesNotPromoteTheSavedOperatorOnActivation() throws Exception {
+        orion.addPilotOrSoldier(veteran);
+        orion.addPilotOrSoldier(rookie);
+        mothballAndReload();
+        campaign.getPlayerForce().getHumanResources().removePerson(campaign, veteran, false);
+        orion.completeActivation();
+
+        assertOperatorOnly();
+    }
+
+    @Test
+    void singleDriverWithoutAVacancyMarkerRestoresAsPilot() throws Exception {
+        orion.addPilotOrSoldier(veteran);
+        mothballAndReload();
+        orion.completeActivation();
+
+        assertEquals(veteran, orion.getCommandConsolePilot());
+        assertNull(orion.getConsoleOperator());
+        Crew crew = orion.getEntity().getCrew();
+        assertSlot(crew, 0, veteran);
+        assertTrue(crew.isMissing(1));
+    }
+
+    @Test
+    void mothballRestoresBothSeatsInSavedDriverOrder() throws Exception {
+        orion.addPilotOrSoldier(rookie);
+        orion.addPilotOrSoldier(veteran);
+        mothballAndReload();
+        orion.completeActivation();
+
+        assertCrew(rookie, veteran);
+    }
+
+    private void mothballAndReload() throws Exception {
+        MHQOptions options = mock(MHQOptions.class);
+        when(options.getSaveMothballState()).thenReturn(true);
+        try (var mekHQ = mockStatic(MekHQ.class, CALLS_REAL_METHODS)) {
+            mekHQ.when(MekHQ::getMHQOptions).thenReturn(options);
+            orion.startMothballing(null, true);
+        }
+        reload();
+        assertTrue(orion.isMothballed());
+        assertTrue(orion.hasPendingMothballRestore());
+        assertTrue(orion.getCrew().isEmpty());
+    }
+
+    private void assertOperatorOnly() {
+        assertNull(orion.getCommandConsolePilot());
+        assertEquals(rookie, orion.getConsoleOperator());
+        assertEquals(List.of(rookie), orion.getDrivers());
+        assertTrue(orion.getGunners().contains(rookie));
+        Crew crew = orion.getEntity().getCrew();
+        assertTrue(crew.isMissing(0));
+        assertSlot(crew, 1, rookie);
     }
 
     @Test
