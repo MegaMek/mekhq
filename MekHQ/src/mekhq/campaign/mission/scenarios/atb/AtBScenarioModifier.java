@@ -378,11 +378,14 @@ public class AtBScenarioModifier implements Cloneable {
     }
 
     /**
-     * @return the team targeted by {@link AtBScenarioModifierApplicator#adjustSkill}, or {@code null} for other
-     *       effects. Player and allied forces share a team.
+     * Only post-generation adjustments claim precedence: {@link AtBScenarioModifierApplicator#adjustSkill} changes
+     * existing crews, and no bot crews exist before force generation.
+     *
+     * @return the team whose skills this modifier can adjust, or {@code null} if none. Player and allied forces
+     *       share a team.
      */
     public @Nullable Integer getSkillAdjustmentTeam() {
-        if ((skillAdjustment == null) || (eventRecipient == null) || (eventTiming == null)) {
+        if ((skillAdjustment == null) || (eventRecipient == null) || (eventTiming != EventTiming.PostForceGeneration)) {
             return null;
         }
         return ScenarioForceTemplate.TEAM_IDS.get(eventRecipient.ordinal());

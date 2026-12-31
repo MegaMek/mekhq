@@ -766,6 +766,32 @@ class AtBDynamicScenarioFactoryTest {
         assertEquals(2, scenario.getHostileReinforcementDelayReduction());
     }
 
+    @Test
+    void preGenerationSkillAdjustmentDoesNotBlockTheFirstPostGenerationAdjustment() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        AtBScenarioModifier early = new AtBScenarioModifier();
+        early.setEventTiming(EventTiming.PreForceGeneration);
+        early.setEventRecipient(ForceAlignment.Opposing);
+        early.setSkillAdjustment(-1);
+        early.setReinforcementDelayReduction(2);
+        scenario.addScenarioModifier(early);
+        scenario.addScenarioModifier(loadModifier("Veterans.json"));
+        scenario.addScenarioModifier(loadModifier("Rookies.json"));
+
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PreForceGeneration);
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+
+        Entity enemy = getShadowHawk();
+        enemy.getCrew().setGunnery(4, 0);
+        enemy.getCrew().setPiloting(5, 0);
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+
+        assertEquals(3, enemy.getCrew().getGunnery());
+        assertEquals(4, enemy.getCrew().getPiloting());
+    }
+
     @ParameterizedTest
     @CsvSource({ "Desert, 3", "Forest, 5" })
     void firstApplicableSkillModifierUsesFinalTerrain(String terrain, int expectedGunnery) {
