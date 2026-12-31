@@ -1774,6 +1774,12 @@ public class Unit implements ITechnology, ILocatable {
         if (isUnmanned() && !isNotCrewedEntityType()) {
             return "unit has no pilot";
         }
+        if (entity instanceof LandAirMek) {
+            Person pilot = getCommander();
+            if ((pilot != null) && !pilot.isRole(PersonnelRole.LAM_PILOT)) {
+                return getFormattedTextAt(RESOURCE_BUNDLE, "Unit.needsLAMPilot", pilot.getFullName(), getName());
+            }
+        }
         if (isRefitting()) {
             return "unit is being refit";
         }
@@ -7918,6 +7924,11 @@ public class Unit implements ITechnology, ILocatable {
     public void addPilotOrSoldier(final Person person, final @Nullable Unit oldUnit, final boolean useTransfers) {
         Objects.requireNonNull(person);
 
+        if ((entity instanceof LandAirMek) && !person.isRole(PersonnelRole.LAM_PILOT)) {
+            getCampaign().addReport(TECHNICAL,
+                  getFormattedTextAt(RESOURCE_BUNDLE, "Unit.needsLAMPilot", person.getFullName(), getName()));
+            return;
+        }
         if (!LocationUtils.areSameEffectiveLocation(this, person)) {
             reportAssignmentBlockedByLocation(person, "pilot/soldier");
             return;
