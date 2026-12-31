@@ -245,8 +245,8 @@ public class GoingRogue {
                 processRegardBump(campaign);
             } else {
                 processFactionStandingChangeForOldFaction(campaign);
+                processFactionStandingChangeForNewFaction(campaign, chosenFaction);
             }
-            processFactionStandingChangeForNewFaction(campaign, chosenFaction);
         }
 
         processMassLoyaltyChange(campaign, true, true);
@@ -454,7 +454,7 @@ public class GoingRogue {
         String factionCode = oldFaction.getShortName();
         FactionStandings factionStandings = campaign.getPlayerForce().getFactionStandings();
 
-        double targetRegard = FactionStandingLevel.STANDING_LEVEL_1.getMinimumRegard();
+        double targetRegard = FactionStandingLevel.STANDING_LEVEL_1.getMinimumQualifyingRegard();
         double currentRegard = factionStandings.getRegardForFaction(factionCode, false);
         if (currentRegard <= targetRegard) {
             return;
@@ -472,17 +472,7 @@ public class GoingRogue {
      * Increases the standing (regard) of the campaign's active faction by a single level if possible, as part of
      * resolving a Faction Standing ultimatum event.
      *
-     * <p>This method:</p>
-     * <ul>
-     *   <li>Checks that the faction is not aggregate (i.e., not a combined or abstract group).</li>
-     *   <li>Calculates the next standing level for the faction, if above the current level and within the maximum
-     *   allowed.</li>
-     *   <li>If the faction's current regard is below the minimum threshold for the next standing level, updates it
-     *   to exactly that threshold.</li>
-     *   <li>Generates and adds an appropriate standing report to the campaign.</li>
-     *   <li>If the faction is already at or above the new target level, or at the maximum standing, no changes are
-     *   made.</li>
-     * </ul>
+     * <p>Uses base Regard, without Climate Regard. Aggregate factions and the highest standing are unchanged.</p>
      *
      * @param campaign the {@link Campaign} instance whose faction standing should be bumped up in response to an
      *                 ultimatum
@@ -503,25 +493,9 @@ public class GoingRogue {
             return;
         }
 
-        FactionStandingLevel newStanding = FactionStandingLevel.fromString(String.valueOf(nextLevel));
-        if (newStanding == null) {
-            // Defensive: Can't find the next standing
-            return;
-        }
-
-        double targetRegard = newStanding.getMinimumRegard();
-        if (currentRegard >= targetRegard) {
-            // No bump needed
-            return;
-        }
-
-        String report = factionStandings.setRegardForFaction(
-              campaign.getPlayerForce().getFaction().getShortName(),
-              factionCode,
-              targetRegard,
-              campaign.getGameYear(),
-              true
-        );
+        double targetRegard = FactionStandingLevel.values()[nextLevel].getMinimumQualifyingRegard();
+        String report = factionStandings.setRegardForFaction(factionCode, factionCode, targetRegard,
+              campaign.getGameYear(), true);
         campaign.addReport(POLITICS, report);
     }
 
@@ -543,7 +517,7 @@ public class GoingRogue {
         String factionCode = newFaction.getShortName();
         FactionStandings factionStandings = campaign.getPlayerForce().getFactionStandings();
 
-        double targetRegard = FactionStandingLevel.STANDING_LEVEL_5.getMinimumRegard();
+        double targetRegard = FactionStandingLevel.STANDING_LEVEL_5.getMinimumQualifyingRegard();
         double currentRegard = factionStandings.getRegardForFaction(factionCode, false);
         if (currentRegard >= targetRegard) {
             return;

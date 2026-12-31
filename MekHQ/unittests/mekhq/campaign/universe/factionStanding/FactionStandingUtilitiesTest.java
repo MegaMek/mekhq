@@ -58,28 +58,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 class FactionStandingUtilitiesTest {
     static Stream<Arguments> standingLevelProvider() {
         return Stream.of(
-              // In-range for all standing levels
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_1.getMinimumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_0),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_1.getMaximumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_1),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_2.getMinimumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_1),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_2.getMaximumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_2),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_3.getMinimumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_2),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_3.getMaximumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_3),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_4.getMinimumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_3),
-              Arguments.of(FactionStandingLevel.STANDING_LEVEL_4.getMaximumRegard(),
-                    FactionStandingLevel.STANDING_LEVEL_4),
               // Typical mid-range values
               Arguments.of((FactionStandingLevel.STANDING_LEVEL_2.getMinimumRegard() +
                                   FactionStandingLevel.STANDING_LEVEL_2.getMaximumRegard()) / 2,
@@ -92,6 +76,18 @@ class FactionStandingUtilitiesTest {
               Arguments.of(FactionStandingLevel.STANDING_LEVEL_8.getMaximumRegard() + 100.0,
                     FactionStandingLevel.STANDING_LEVEL_8)
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+          "-60, 0, 0", "-50, 0, 1", "-40, 1, 2", "-25, 2, 3", "-10, 3, 4",
+          "10, 4, 5", "25, 5, 6", "40, 6, 7", "50, 7, 8", "60, 8, 8"
+    })
+    void standingAtAndAroundBoundary(double boundary, int lower, int upper) {
+        FactionStandingLevel[] levels = FactionStandingLevel.values();
+        assertEquals(levels[lower], FactionStandingUtilities.calculateFactionStandingLevel(Math.nextDown(boundary)));
+        assertEquals(levels[lower], FactionStandingUtilities.calculateFactionStandingLevel(boundary));
+        assertEquals(levels[upper], FactionStandingUtilities.calculateFactionStandingLevel(Math.nextUp(boundary)));
     }
 
     @ParameterizedTest

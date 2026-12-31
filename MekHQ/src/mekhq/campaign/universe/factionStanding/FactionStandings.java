@@ -1063,6 +1063,11 @@ public class FactionStandings {
         if (!factionName.contains(getTextAt(RESOURCE_BUNDLE, "factionStandings.change.report.clan.check"))) {
             factionName = getTextAt(RESOURCE_BUNDLE, "factionStandings.change.report.clan.prefix") + ' ' + factionName;
         }
+        // Crossing a shared boundary can change standing by a whole star with no visible two-decimal delta.
+        if (Math.abs(delta) < 0.005) {
+            return getFormattedTextAt(RESOURCE_BUNDLE, "factionStandings.change.report.standingOnly",
+                  factionName, milestoneChangeReport);
+        }
         String deltaRounded = String.format("%.2f", delta);
 
         return getFormattedTextAt(RESOURCE_BUNDLE,
