@@ -7792,7 +7792,10 @@ public class Person implements ILocatable {
     }
 
     public int getChassisFamiliarityCombatBonus(Familiarity mode, boolean isGunnery) {
-        Entity entity = getEntityFromUnit();
+        return getChassisFamiliarityCombatBonus(mode, getEntityFromUnit(), isGunnery);
+    }
+
+    public int getChassisFamiliarityCombatBonus(Familiarity mode, @Nullable Entity entity, boolean isGunnery) {
         if (!mode.isEnabled() ||
                   entity == null ||
                   !entity.isChassisFamiliarityEligible()) {

@@ -96,6 +96,10 @@ public class AssignmentPlan {
         public boolean isRemoval() {
             return toUnit == null;
         }
+
+        boolean changesConsoleSeat() {
+            return (toUnit != null) && toUnit.equals(fromUnit) && toUnit.hasMekCommandConsole();
+        }
     }
 
     /**
@@ -814,6 +818,35 @@ public class AssignmentPlan {
         }
         final List<Runnable> reverts = new ArrayList<>();
         put(person, unit, type, reverts);
+        record(reverts);
+        return true;
+    }
+
+    /** Whether the planned pilot and operator can trade places, including occupants not yet committed. */
+    public boolean canSwapConsoleSeats(Unit unit) {
+        if (!unit.hasMekCommandConsole() || !unit.isAvailable() || (plannedRealCrew(unit) != 2)) {
+            return false;
+        }
+        for (Person person : plannedCrewOf(unit)) {
+            if (!SeatEligibility.canTake(person, unit, SeatType.PILOT, useAltAdvancedMedical, useImplants)
+                      || !LocationUtils.areSameEffectiveLocation(unit, person)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Stages both seat changes as one undoable action without moving anyone to a different unit. */
+    public boolean swapConsoleSeats(Unit unit) {
+        if (!canSwapConsoleSeats(unit)) {
+            return false;
+        }
+        List<Runnable> reverts = new ArrayList<>();
+        for (Person person : plannedCrewOf(unit)) {
+            SeatType destination = (plannedSeatOf(person) == SeatType.PILOT) ?
+                                         SeatType.CONSOLE_OPERATOR : SeatType.PILOT;
+            put(person, unit, destination, reverts);
+        }
         record(reverts);
         return true;
     }
