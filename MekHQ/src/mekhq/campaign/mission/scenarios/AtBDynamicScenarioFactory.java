@@ -2370,9 +2370,7 @@ public class AtBDynamicScenarioFactory {
                     continue;
                 }
 
-                scenario.addScenarioModifier(scenarioMod);
-
-                if (scenarioMod.getBlockFurtherEvents()) {
+                if (scenario.addScenarioModifier(scenarioMod) && scenarioMod.getBlockFurtherEvents()) {
                     break;
                 }
             }
@@ -2387,7 +2385,13 @@ public class AtBDynamicScenarioFactory {
      * @param when     Before or after force generation
      */
     public static void applyScenarioModifiers(AtBDynamicScenario scenario, Campaign campaign, EventTiming when) {
+        // Terrain-specific modifiers could not claim a team until the terrain was assigned.
+        Set<Integer> skillTeams = new HashSet<>();
         for (AtBScenarioModifier scenarioMod : scenario.getScenarioModifiers()) {
+            Integer team = scenarioMod.getSkillAdjustmentTeam();
+            if ((team != null) && scenarioMod.appliesToScenarioTerrain(scenario) && !skillTeams.add(team)) {
+                continue;
+            }
             scenarioMod.processModifier(scenario, campaign, when);
         }
     }

@@ -606,17 +606,30 @@ public class AtBDynamicScenario extends AtBScenario {
 
     /**
      * Adds a scenario modifier and any linked modifiers to this scenario, provided that the modifier exists and can be
-     * applied to the scenario (e.g. ground units on air map)
+     * applied to the scenario. The first applicable skill adjustment for each team takes precedence.
+     *
+     * @return whether the modifier was added
      */
-    public void addScenarioModifier(@Nullable AtBScenarioModifier modifier) {
+    public boolean addScenarioModifier(@Nullable AtBScenarioModifier modifier) {
         if (modifier == null) {
-            return;
+            return false;
         }
 
         // the default is that this modifier is allowed to apply to any map
         if ((modifier.getAllowedMapLocations() != null) && !modifier.getAllowedMapLocations().isEmpty() &&
                   !modifier.getAllowedMapLocations().contains(getTemplate().mapParameters.getMapLocation())) {
-            return;
+            return false;
+        }
+
+        // Reject conflicts before adding linked events. Terrain-dependent conflicts have to wait until StratCon
+        // has assigned the final terrain.
+        Integer team = modifier.getSkillAdjustmentTeam();
+        if (team != null) {
+            for (AtBScenarioModifier existing : scenarioModifiers) {
+                if (team.equals(existing.getSkillAdjustmentTeam()) && !existing.hasTerrainRestriction()) {
+                    return false;
+                }
+            }
         }
 
         scenarioModifiers.add(modifier);
@@ -631,6 +644,7 @@ public class AtBDynamicScenario extends AtBScenario {
                 addScenarioModifier(subMod);
             }
         }
+        return true;
     }
 
     /**

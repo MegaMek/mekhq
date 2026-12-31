@@ -378,6 +378,22 @@ public class AtBScenarioModifier implements Cloneable {
     }
 
     /**
+     * @return the team targeted by {@link AtBScenarioModifierApplicator#adjustSkill}, or {@code null} for other
+     *       effects. Player and allied forces share a team.
+     */
+    public @Nullable Integer getSkillAdjustmentTeam() {
+        if ((skillAdjustment == null) || (eventRecipient == null) || (eventTiming == null)) {
+            return null;
+        }
+        return ScenarioForceTemplate.TEAM_IDS.get(eventRecipient.ordinal());
+    }
+
+    public boolean hasTerrainRestriction() {
+        return (allowedMapLocations != null) && allowedMapLocations.contains(MapLocation.SpecificGroundTerrain)
+                     && (allowedTerrainTypes != null) && !allowedTerrainTypes.isEmpty();
+    }
+
+    /**
      * @return {@code true} if this modifier may apply to the scenario's assigned terrain. Terrain targeting is only
      *       honored when the modifier is scoped to {@link MapLocation#SpecificGroundTerrain}; otherwise, or when no
      *       terrain restriction is set ({@link #allowedTerrainTypes} null or empty), the modifier always applies. When
@@ -385,12 +401,8 @@ public class AtBScenarioModifier implements Cloneable {
      *       terrain-restricted modifier is skipped on a non-matching or terrain-less scenario, such as a space
      *       battle).
      */
-    boolean appliesToScenarioTerrain(AtBDynamicScenario scenario) {
-        // terrain targeting only applies to modifiers scoped to SpecificGroundTerrain
-        if ((allowedMapLocations == null) || !allowedMapLocations.contains(MapLocation.SpecificGroundTerrain)) {
-            return true;
-        }
-        if ((allowedTerrainTypes == null) || allowedTerrainTypes.isEmpty()) {
+    public boolean appliesToScenarioTerrain(AtBDynamicScenario scenario) {
+        if (!hasTerrainRestriction()) {
             return true;
         }
         String terrainType = scenario.getTerrainType();
