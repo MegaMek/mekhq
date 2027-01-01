@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2011-2026 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2011-2027 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MekHQ.
  *
@@ -51,6 +51,7 @@ import javax.swing.JOptionPane;
 import io.sentry.Sentry;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
+import megamek.client.bot.AIType;
 import megamek.client.bot.BotClient;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.Princess;
@@ -125,6 +126,15 @@ public class AtBGameThread extends GameThread {
         super(name, password, client, app, units, scenario, started, autoResolveBehaviorSettings);
         this.scenario = Objects.requireNonNull(scenario);
         this.minimalGUI = minimalGUI;
+    }
+
+    /**
+     * @return CASPAR when the Commander window plays the game, so the player can order their units with the mouse;
+     *       CASPAR is the bot that follows unit orders. Princess otherwise, as before.
+     */
+    @Override
+    protected AIType autoResolveBotType() {
+        return minimalGUI ? AIType.CASPAR : super.autoResolveBotType();
     }
 
     @Override
