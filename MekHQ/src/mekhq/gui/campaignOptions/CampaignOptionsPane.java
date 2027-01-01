@@ -851,6 +851,7 @@ public class CampaignOptionsPane extends JPanel {
 
         CampaignOptionsFreebieTracker oldCampaignOptions = new CampaignOptionsFreebieTracker(
               campaign.getCampaignOptions());
+        boolean hasUsedImplants = campaign.getCampaignOptions().get(CampaignOption.USE_IMPLANTS);
         Map<CampaignOption<String>, String> oldDefaultKits = DefaultKitChanges.snapshot(campaign.getCampaignOptions());
 
         // Options get applied in the order they are defined in the UI
@@ -908,6 +909,7 @@ public class CampaignOptionsPane extends JPanel {
         MekHQ.triggerEvent(new OptionsChangedEvent(campaign));
 
         campaign.resetRandomDeath();
+        campaign.getPlayerForce().getHumanResources().updatePortraitsOnImplantOption(campaign, hasUsedImplants);
 
         // Conventional infantry may have switched between maintaining themselves and being maintained by Techs
         for (Unit unit : campaign.getPlayerForce().allUnits()) {

@@ -41,11 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
@@ -238,6 +241,25 @@ class BuiltPortraitGeneratorTest {
     }
 
     @Test
+    void anAgeEditThatMakesSomeoneAChildReplacesTheirAdultFace() {
+        Person person = personAged(15);
+        person.setPortrait(BUILT);
+        humanResources.updatePortraitOnAgeEdit(campaign, person, false);
+        assertEquals(PICTURE, person.getPortrait());
+
+        // someone who already was a child has a face only because the player picked it
+        Person child = personAged(15);
+        child.setPortrait(BUILT);
+        humanResources.updatePortraitOnAgeEdit(campaign, child, true);
+        assertEquals(BUILT, child.getPortrait());
+
+        Person adult = personAged(47);
+        adult.setPortrait(BUILT);
+        humanResources.updatePortraitOnAgeEdit(campaign, adult, false);
+        assertEquals(BUILT.getFilename() + "_none_47", adult.getPortrait().getFilename());
+    }
+
+    @Test
     void officersOnlyGetTheirFaceOnceTheyHaveTheirRank() {
         options.set(CampaignOption.RANDOM_PORTRAITS_FOR_OFFICERS_ONLY, true);
         options.setUsePortraitForRole(PersonnelRole.DOCTOR.ordinal(), true);
@@ -309,6 +331,40 @@ class BuiltPortraitGeneratorTest {
         person.removeInjury(lens, TODAY);
         assertEquals(DRESSED, person.getPortrait());
         assertEquals(Set.of(), BuiltPortraitGenerator.getImplantsToShow(person, options));
+    }
+
+    @Test
+    void switchingImplantsOffOrOnUpdatesThePortraitsOfThoseWhoWereGivenOne() {
+        Set<PortraitImplantKind> sockets = Set.of(PortraitImplantKind.SOCKETS);
+        expectImplantChange(DRESSED, sockets, Set.of());
+        builtPortraits.when(() -> BuiltPortraits.changeImplants(DRESSED, Set.of(), sockets)).thenReturn(BUILT);
+        Person withSockets = personAged(30);
+        withSockets.getOptions().getOption(OptionsConstants.MD_VDNI).setValue(true);
+        withSockets.setPortrait(BUILT);
+        Person withPicture = personAged(30);
+        withPicture.getOptions().getOption(OptionsConstants.MD_VDNI).setValue(true);
+        withPicture.setPortrait(PICTURE);
+        Person withoutImplants = personAged(30);
+        withoutImplants.setPortrait(BUILT);
+        ForceHumanResources staff = spy(humanResources);
+        doReturn(List.of(withSockets, withPicture, withoutImplants)).when(staff).getPersonnel();
+        doNothing().when(staff).personUpdated(any(), any());
+
+        options.set(CampaignOption.USE_IMPLANTS, false);
+        staff.updatePortraitsOnImplantOption(campaign, false);
+        assertEquals(BUILT, withSockets.getPortrait());
+
+        staff.updatePortraitsOnImplantOption(campaign, true);
+        assertEquals(DRESSED, withSockets.getPortrait());
+        assertEquals(PICTURE, withPicture.getPortrait());
+        assertEquals(BUILT, withoutImplants.getPortrait());
+
+        options.set(CampaignOption.USE_IMPLANTS, true);
+        staff.updatePortraitsOnImplantOption(campaign, false);
+        assertEquals(BUILT, withSockets.getPortrait());
+        verify(staff, times(2)).personUpdated(campaign, withSockets);
+        verify(staff, never()).personUpdated(campaign, withPicture);
+        verify(staff, never()).personUpdated(campaign, withoutImplants);
     }
 
     @Test

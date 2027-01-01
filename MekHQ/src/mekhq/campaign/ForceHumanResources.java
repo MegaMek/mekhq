@@ -1454,6 +1454,45 @@ public class ForceHumanResources {
     }
 
     /**
+     * Updates the built portrait of someone whose date of birth was edited. They stay the same person at their new
+     * age. If the edit made them a child they get another portrait, because there are no children's faces. Someone who
+     * already was a child keeps theirs: the player picked it.
+     *
+     * @param campaign the campaign
+     * @param person   the person, with their new date of birth
+     * @param wasChild {@code true} if they were a child before the edit
+     */
+    public void updatePortraitOnAgeEdit(Campaign campaign, final Person person, boolean wasChild) {
+        if (!wasChild && person.isChild(campaign.getLocalDate())) {
+            replaceOutdatedBuiltPortrait(campaign, person);
+        } else {
+            BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(), campaign.getLocalDate());
+        }
+    }
+
+    /**
+     * Updates everyone's built portrait after the campaign may have started or stopped using implants.
+     *
+     * @param campaign        the campaign, with its new options
+     * @param hasUsedImplants {@code true} if it used implants before
+     */
+    public void updatePortraitsOnImplantOption(Campaign campaign, boolean hasUsedImplants) {
+        final boolean usesImplants = campaign.getCampaignOptions().get(CampaignOption.USE_IMPLANTS);
+        if (usesImplants == hasUsedImplants) {
+            return;
+        }
+        int changedPortraits = 0;
+        for (Person person : getPersonnel()) {
+            if (BuiltPortraitGenerator.changeGrantedImplants(person, hasUsedImplants, usesImplants)) {
+                personUpdated(campaign, person);
+                changedPortraits++;
+            }
+        }
+        LOGGER.info("[PortraitBuilder] Use Implants is now {}: changed {} portraits", usesImplants ? "on" : "off",
+              changedPortraits);
+    }
+
+    /**
      * Rolls a new face for someone who was just created with a built one, to marry a person. It suits their real age,
      * and nobody in the family they marry into has it.
      *

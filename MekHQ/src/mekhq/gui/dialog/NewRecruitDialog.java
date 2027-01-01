@@ -256,6 +256,7 @@ public class NewRecruitDialog extends JDialog {
         Campaign campaign = getCampaign();
         final PersonnelRole role = person.getPrimaryRole();
         person = campaign.getPlayerForce().getHumanResources().newPerson(campaign, role);
+        isPortraitChosen = false;
         refreshRanksCombo();
         person.setRank(((RankDisplay) Objects.requireNonNull(choiceRanks.getSelectedItem())).rankNumeric());
     }

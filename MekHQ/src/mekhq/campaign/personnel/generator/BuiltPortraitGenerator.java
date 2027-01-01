@@ -287,6 +287,23 @@ public final class BuiltPortraitGenerator {
     }
 
     /**
+     * Shows or hides the implants a person was given without surgery in their built portrait, after the campaign
+     * started or stopped using implants.
+     *
+     * @param person          the person
+     * @param hasUsedImplants {@code true} if the campaign used implants before
+     * @param usesImplants    {@code true} if it uses them now
+     *
+     * @return {@code true} if the portrait was changed
+     */
+    public static boolean changeGrantedImplants(Person person, boolean hasUsedImplants, boolean usesImplants) {
+        if ((hasUsedImplants == usesImplants) || !hasBuiltPortrait(person)) {
+            return false;
+        }
+        return changeImplants(person, findImplants(person, hasUsedImplants), findImplants(person, usesImplants));
+    }
+
+    /**
      * Takes implants a person does not have out of their built portrait, for when they get someone else's.
      *
      * @param person  the person
