@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2011-2026 The MegaMek Team. All Rights Reserved.
+ * Copyright (C) 2011-2027 The MegaMek Team. All Rights Reserved.
  *
  * This file is part of MekHQ.
  *
@@ -49,7 +49,9 @@ import jakarta.annotation.Nullable;
 import megamek.client.AbstractClient;
 import megamek.client.Client;
 import megamek.client.CloseClientListener;
+import megamek.client.bot.AIType;
 import megamek.client.bot.BotClient;
+import megamek.client.bot.BotFactory;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.Princess;
 import megamek.client.bot.princess.PrincessException;
@@ -469,8 +471,31 @@ class GameThread extends Thread implements CloseClientListener {
     }
 
     /**
-     * Adds a Princess bot to play the player's side for Auto Resolve, and hands all the player's units to it. The bot
-     * takes the player's name with "@AI" on the end, and the player's team, deployment zone, colour and camouflage.
+     * @return which bot plays the player's side under Auto Resolve. Princess here: the full game window has no way to
+     *       give a bot's units orders. A thread that opens the Commander window, where the player orders units with
+     *       the mouse, uses CASPAR, the bot that follows unit orders.
+     */
+    protected AIType autoResolveBotType() {
+        return AIType.PRINCESS;
+    }
+
+    /**
+     * @param botName the bot's name
+     *
+     * @return a new bot, of the type {@link #autoResolveBotType()} names, with the player's auto-resolve behavior, for
+     *       this game's server; its background thread started, not yet connected
+     */
+    protected BotClient createAutoResolveBot(String botName) throws PrincessException {
+        AIType botType = autoResolveBotType();
+        LOGGER.info("Auto Resolve: {} plays the player's side as {}", botName, botType);
+        return BotFactory.createBot(botType, botName, client.getHost(), client.getPort(),
+              autoResolveBehaviorSettings.getCopy());
+    }
+
+    /**
+     * Adds a bot to play the player's side for Auto Resolve, of the type {@link #autoResolveBotType()} names, with the
+     * player's auto-resolve behavior, and hands all the player's units to it. The bot takes the player's name with
+     * "@AI" on the end, and the player's team, deployment zone, colour and camouflage.
      *
      * @param player the player whose units the bot is to command
      *
@@ -480,11 +505,10 @@ class GameThread extends Thread implements CloseClientListener {
         var botName = player.getName() + "@AI";
 
         Thread.sleep(MekHQ.getMHQOptions().getStartGameBotClientDelay());
-        var botClient = new Princess(botName, client.getHost(), client.getPort());
-        botClient.setBehaviorSettings(autoResolveBehaviorSettings.getCopy());
+        var botClient = createAutoResolveBot(botName);
         try {
+            // BotFactory has already started the bot's background thread
             botClient.connect();
-            botClient.startPrecognition();
             Thread.sleep(MekHQ.getMHQOptions().getStartGameBotClientDelay());
         } catch (Exception e) {
             LOGGER.error(e, "Could not connect with Bot name {}", botName);
