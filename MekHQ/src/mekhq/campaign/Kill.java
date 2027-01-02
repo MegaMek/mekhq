@@ -39,6 +39,8 @@ import java.util.UUID;
 
 import jakarta.annotation.Nullable;
 import megamek.Version;
+import megamek.common.units.Entity;
+import megamek.common.units.KillCredit;
 import megamek.logging.MMLogger;
 import mekhq.utilities.MHQXMLUtility;
 import org.w3c.dom.Node;
@@ -53,6 +55,7 @@ public class Kill {
     private UUID pilotId;
     private LocalDate date;
     private String killed;
+    private int victimId = Entity.NONE;
     private String killer;
     private UUID missionId;
     private int scenarioId = 0;
@@ -74,6 +77,12 @@ public class Kill {
         this.scenarioId = scenarioId;
         this.forceId = forceId;
         this.unitType = unitType;
+    }
+
+    Kill(UUID pilotId, KillCredit credit, String killer, LocalDate date, @Nullable UUID missionId, int scenarioId,
+          int forceId, long unitType) {
+        this(pilotId, credit.victimName(), killer, date, missionId, scenarioId, forceId, unitType);
+        victimId = credit.victimId();
     }
 
     public UUID getPilotId() {
@@ -133,14 +142,15 @@ public class Kill {
     }
 
     /**
-     * Returns a unique identifier for the award based on the combination of various factors.
-     * <p>
-     * This is used by autoAwards to identify duplicate kills across multi-crewed units.
+     * A destroyed unit counts once for its formation, even when every crew member gets a kill entry. Game IDs are
+     * unique only within a battle. Manual entries and older saves without a victim ID retain the name-based key.
      *
-     * @return The string representation of the award identifier combining {@code killed}, {@code missionId},
-     *       {@code scenarioId}, {@code forceId}, and {@code unitType}
+     * @return the shared key for all crew credits for this victory
      */
     public String getAwardIdentifier() {
+        if (victimId != Entity.NONE) {
+            return missionId + ":" + scenarioId + ":" + victimId;
+        }
         return killed + missionId + scenarioId + forceId + unitType;
     }
 
@@ -180,6 +190,8 @@ public class Kill {
                     retVal.unitType = Long.parseLong(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("forceId")) {
                     retVal.forceId = Integer.parseInt(wn2.getTextContent());
+                } else if (wn2.getNodeName().equalsIgnoreCase("victimId")) {
+                    retVal.victimId = Integer.parseInt(wn2.getTextContent().trim());
                 }
             }
         } catch (Exception ex) {
@@ -227,12 +239,16 @@ public class Kill {
         MHQXMLUtility.writeSimpleXMLTag(pw, indent, "scenarioId", scenarioId);
         MHQXMLUtility.writeSimpleXMLTag(pw, indent, "forceId", forceId);
         MHQXMLUtility.writeSimpleXMLTag(pw, indent, "unitType", unitType);
+        if (victimId != Entity.NONE) {
+            MHQXMLUtility.writeSimpleXMLTag(pw, indent, "victimId", victimId);
+        }
         MHQXMLUtility.writeSimpleXMLCloseTag(pw, --indent, "kill");
     }
 
     @Override
     public Kill clone() {
-        return new Kill(getPilotId(), getWhatKilled(), getKilledByWhat(), getDate(), getMissionId(), getScenarioId(),
-              getForceId(), getUnitType());
+        Kill copy = new Kill(pilotId, killed, killer, date, missionId, scenarioId, forceId, unitType);
+        copy.victimId = victimId;
+        return copy;
     }
 }

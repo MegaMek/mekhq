@@ -139,7 +139,7 @@ public class ResolveScenarioTracker {
     List<Loot> actualLoot;
     Hashtable<UUID, PersonStatus> peopleStatus;
     Hashtable<UUID, OppositionPersonnelStatus> oppositionPersonnel;
-    Hashtable<String, String> killCredits;
+    List<KillCredit> killCredits;
     Hashtable<UUID, EjectedCrew> ejections;
     Hashtable<UUID, EjectedCrew> enemyEjections;
     private final WindResolution wind = new WindResolution(this);
@@ -197,7 +197,7 @@ public class ResolveScenarioTracker {
         actualLoot = new ArrayList<>();
         peopleStatus = new Hashtable<>();
         oppositionPersonnel = new Hashtable<>();
-        killCredits = new Hashtable<>();
+        killCredits = new ArrayList<>();
         ejections = new Hashtable<>();
         enemyEjections = new Hashtable<>();
         entities = new HashMap<>();
@@ -928,13 +928,7 @@ public class ResolveScenarioTracker {
             return;
         }
 
-        Entity killer = victoryEvent.getEntity(e.getKillerId());
-
-        if ((null != killer) && !"-1".equals(killer.getExternalIdAsString())) {
-            killCredits.put(e.getDisplayName(), killer.getExternalIdAsString());
-        } else {
-            killCredits.put(e.getDisplayName(), "None");
-        }
+        killCredits.add(KillCredit.of(e, victoryEvent.getEntity(e.getKillerId())));
     }
 
     private UnitStatus processAlliedUnit(Entity e) {
@@ -992,12 +986,8 @@ public class ResolveScenarioTracker {
 
     public void assignKills() {
         for (Unit unit : units) {
-            for (String killed : killCredits.keySet()) {
-                if (killCredits.get(killed).equalsIgnoreCase("None")) {
-                    continue;
-                }
-
-                if (unit.getId().toString().equals(killCredits.get(killed))) {
+            for (KillCredit kill : killCredits) {
+                if (unit.getId().toString().equals(kill.killerId())) {
                     int formationId = unit.getFormationId();
                     if (formationId == Formation.FORMATION_NONE) {
                         logger.error("Unit {} has no actual formation when trying to assign kills",
@@ -1010,7 +1000,7 @@ public class ResolveScenarioTracker {
                     Person commander = unit.getCommander();
                     UnitLogger.scoredKill(unit,
                           campaign.getLocalDate(),
-                          killed,
+                          kill.victimName(),
                           (commander == null) ? null : commander.getFullName());
 
                     for (Person person : unit.getActiveCrew()) {
@@ -1024,7 +1014,7 @@ public class ResolveScenarioTracker {
                         }
 
                         status.addKill(new Kill(person.getId(),
-                              killed,
+                              kill,
                               unit.getEntity().getShortNameRaw(),
                               campaign.getLocalDate(),
                               getMissionId(),
@@ -2003,7 +1993,7 @@ public class ResolveScenarioTracker {
             return;
         }
 
-        killCredits = parser.getKills();
+        killCredits = parser.getKillCredits();
 
         // MUL files are written from the same end-of-game data as the live path, so the same entity can be listed
         // more than once; see processGame()
@@ -2438,8 +2428,21 @@ public class ResolveScenarioTracker {
         return scenario.getId();
     }
 
-    public Hashtable<String, String> getKillCredits() {
+    public List<KillCredit> getKillCredits() {
         return killCredits;
+    }
+
+    /**
+     * Gives the credit for a destroyed unit to another of our units.
+     *
+     * @param kill   the kill to reassign
+     * @param killer the unit to credit, or {@code null} for nobody
+     */
+    public void setKiller(KillCredit kill, @Nullable Unit killer) {
+        String killerId = (killer == null) ? MULParser.VALUE_NONE : killer.getId().toString();
+        killCredits.replaceAll(credit -> credit.isSameVictimAs(kill) ?
+                                               new KillCredit(credit.victimId(), credit.victimName(), killerId) :
+                                               credit);
     }
 
     public List<Unit> getUnits() {
