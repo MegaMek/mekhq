@@ -33,9 +33,12 @@
 package mekhq.campaign.universe.factionStanding;
 
 import static megamek.common.universe.Factions2.FACTIONS2_TEST_DIRECTORY;
+import static mekhq.campaign.enums.DailyReportType.POLITICS;
+import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_1;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_3;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_4;
 import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_5;
+import static mekhq.campaign.universe.factionStanding.FactionStandingLevel.STANDING_LEVEL_6;
 import static mekhq.campaign.universe.factionStanding.FactionStandingUtilities.calculateFactionStandingLevel;
 import static mekhq.campaign.universe.factionStanding.FactionStandings.CLIMATE_REGARD_ALLIED_FACTION;
 import static mekhq.campaign.universe.factionStanding.FactionStandings.CLIMATE_REGARD_ENEMY_FACTION_AT_WAR;
@@ -47,25 +50,46 @@ import static mekhq.campaign.universe.factionStanding.FactionStandings.REGARD_DE
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static testUtilities.MHQTestUtilities.mockCampaign;
 
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import megamek.common.universe.Factions2;
 import mekhq.campaign.Campaign;
+import mekhq.campaign.ForceHumanResources;
+import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.universe.Faction;
 import mekhq.campaign.universe.Factions;
 import mekhq.campaign.universe.TestSystems;
 import mekhq.campaign.universe.factionHints.FactionHints;
+import mekhq.gui.dialog.factionStanding.factionJudgment.FactionJudgmentDialog;
+import mekhq.gui.dialog.factionStanding.factionJudgment.FactionJudgmentNewsArticle;
+import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.xml.sax.InputSource;
 
 class FactionStandingsTest {
     private static Factions factions;
@@ -83,6 +107,145 @@ class FactionStandingsTest {
 
         // Validate our Faction data, an error here will throw everything off
         assertFalse(factions.getFactions().isEmpty(), "Factions list is empty");
+    }
+
+    @Test
+    void minimumQualifyingRegardSurvivesSaveAndReload() throws Exception {
+        FactionStandings standings = new FactionStandings();
+        for (FactionStandingLevel level : FactionStandingLevel.values()) {
+            double regard = level.getMinimumQualifyingRegard();
+            if (level == FactionStandingLevel.STANDING_LEVEL_0) {
+                assertEquals(-60.0, regard);
+            } else {
+                assertEquals(level.getMinimumRegard(), Math.nextDown(regard));
+            }
+            standings.setRegardForFaction(null, level.name(), regard, 3025, false);
+        }
+
+        StringWriter xml = new StringWriter();
+        try (PrintWriter writer = new PrintWriter(xml)) {
+            writer.println("<standings>");
+            standings.writeFactionStandingsToXML(writer, 1);
+            writer.println("</standings>");
+        }
+        var document = MHQXMLUtility.newSafeDocumentBuilder().parse(new InputSource(new StringReader(xml.toString())));
+        FactionStandings loaded = FactionStandings.generateInstanceFromXML(document.getDocumentElement());
+        for (FactionStandingLevel level : FactionStandingLevel.values()) {
+            double regard = loaded.getRegardForFaction(level.name(), false);
+            assertEquals(level.getMinimumQualifyingRegard(), regard);
+            assertEquals(level, calculateFactionStandingLevel(regard));
+        }
+    }
+
+    @Test
+    void otherFactionCapStillAllowsSevenStarsButNotEight() {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("FS", "CS", 60, 3025, false);
+        double regard = standings.getRegardForFaction("CS", false);
+        assertEquals(40.0, regard);
+        assertEquals(STANDING_LEVEL_6, calculateFactionStandingLevel(regard));
+    }
+
+    private Campaign changeFaction(FactionStandings standings, String from, String to, boolean tracking,
+          boolean ultimatum) {
+        Campaign campaign = mockCampaign();
+        CampaignOptions options = mock(CampaignOptions.class);
+        when(options.get(CampaignOption.USE_LOYALTY_MODIFIERS)).thenReturn(false);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getGameYear()).thenReturn(3025);
+        when(campaign.getPlayerForce().getFaction()).thenReturn(factions.getFaction(from));
+        when(campaign.getPlayerForce().getFactionStandings()).thenReturn(standings);
+        when(campaign.getPlayerForce().getHumanResources()).thenReturn(mock(ForceHumanResources.class));
+
+        Faction chosenFaction = factions.getFaction(to);
+        try (var news = mockConstruction(FactionJudgmentNewsArticle.class);
+              var welcome = mockConstruction(FactionJudgmentDialog.class)) {
+            Person commander = mock(Person.class);
+            if (ultimatum) {
+                GoingRogue.processGoingRogue(campaign, chosenFaction, commander, null, false, true, tracking, 0, false);
+            } else {
+                GoingRogue.processGoingRogue(campaign, chosenFaction, commander, null, tracking, false);
+            }
+        }
+        verify(campaign.getPlayerForce()).setFaction(chosenFaction);
+        return campaign;
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = { 0, 10 })
+    void mercenaryAdoptionRaisesLowRegardToSixStars(double initial) {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("MERC", "CS", initial, 3025, false);
+        changeFaction(standings, "MERC", "CS", true, false);
+
+        double regard = standings.getRegardForFaction("CS", true);
+        assertEquals(Math.nextUp(10.0), regard);
+        assertEquals(STANDING_LEVEL_5, calculateFactionStandingLevel(regard));
+        assertEquals(Map.of("CS", regard), standings.getAllFactionStandings());
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = { 10.001, 32.75 })
+    void mercenaryAdoptionPreservesBetterRegard(double initial) {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("MERC", "CS", initial, 3025, false);
+        Campaign campaign = changeFaction(standings, "MERC", "CS", true, false);
+        assertEquals(initial, standings.getRegardForFaction("CS", false));
+        verify(campaign, never()).addReport(eq(POLITICS), anyString());
+    }
+
+    @Test
+    void switchingSidesChangesBaseRegardWithoutOverwritingClimate() {
+        FactionStandings standings = new FactionStandings();
+        standings.setClimateRegard(Map.of("FS", -1.0, "CS", -1.0));
+        changeFaction(standings, "FS", "CS", true, true);
+
+        assertEquals(Math.nextUp(-50.0), standings.getRegardForFaction("FS", false));
+        assertEquals(STANDING_LEVEL_1, calculateFactionStandingLevel(standings.getRegardForFaction("FS", false)));
+        assertEquals(STANDING_LEVEL_5, calculateFactionStandingLevel(standings.getRegardForFaction("CS", false)));
+        assertEquals(STANDING_LEVEL_4, calculateFactionStandingLevel(standings.getRegardForFaction("CS", true)));
+    }
+
+    @Test
+    void becomingMercenariesDoesNotImproveOneStarOrAwardAggregateRegard() {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("FS", "FS", -50, 3025, false);
+        Campaign campaign = changeFaction(standings, "FS", "MERC", true, false);
+        assertEquals(Map.of("FS", -50.0), standings.getAllFactionStandings());
+        verify(campaign, never()).addReport(eq(POLITICS), anyString());
+    }
+
+    @Test
+    void disabledTrackingSkipsBothStandingChanges() {
+        FactionStandings standings = new FactionStandings();
+        changeFaction(standings, "FS", "CS", false, false);
+        assertTrue(standings.getAllFactionStandings().isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "-60, 1", "-30, 3", "-25, 3", "10, 5", "40, 7", "50, 8" })
+    void stayingLoyalAdvancesExactlyOneStanding(double initial, int expectedLevel) {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("CS", "CS", initial, 3025, false);
+        Campaign campaign = changeFaction(standings, "CS", "CS", true, true);
+
+        FactionStandingLevel expected = FactionStandingLevel.values()[expectedLevel];
+        double regard = standings.getRegardForFaction("CS", false);
+        assertEquals(expected, calculateFactionStandingLevel(regard));
+        assertEquals(expected.getMinimumQualifyingRegard(), regard);
+        ArgumentCaptor<String> report = ArgumentCaptor.forClass(String.class);
+        verify(campaign).addReport(eq(POLITICS), report.capture());
+        assertTrue(report.getValue().contains(expected.getLabel(factions.getFaction("CS"))));
+        assertFalse(report.getValue().contains(String.format(" %.2f ", 0.0)));
+    }
+
+    @Test
+    void stayingLoyalAtNineStarsKeepsExistingRegard() {
+        FactionStandings standings = new FactionStandings();
+        standings.setRegardForFaction("CS", "CS", 55.25, 3025, false);
+        Campaign campaign = changeFaction(standings, "CS", "CS", true, true);
+        assertEquals(55.25, standings.getRegardForFaction("CS", false));
+        verify(campaign, never()).addReport(eq(POLITICS), anyString());
     }
 
     static Stream<Arguments> initializeDynamicRegardValuesProvider() {

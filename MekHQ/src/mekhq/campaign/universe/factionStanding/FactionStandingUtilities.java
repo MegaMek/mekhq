@@ -79,11 +79,8 @@ public class FactionStandingUtilities {
     /**
      * Determines the {@link FactionStandingLevel} corresponding to the given regard value.
      *
-     * <p>Iterates through all defined standing levels and returns the one whose regard range (inclusive of the minimum
-     * and maximum regard) contains the provided regard value.</p>
-     *
-     * <p>If the regard value does not fall within any defined standing level range, this method logs a warning and
-     * returns {@link FactionStandingLevel#STANDING_LEVEL_4} as a default.</p>
+     * <p>Shared boundaries belong to the lower standing. Values beyond the outer limits use the nearest
+     * standing.</p>
      *
      * @param regard the regard value to evaluate
      *

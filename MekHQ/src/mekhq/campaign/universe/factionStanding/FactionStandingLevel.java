@@ -42,8 +42,8 @@ import java.util.List;
 
 import megamek.codeUtilities.MathUtility;
 import megamek.logging.MMLogger;
-import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.universe.Faction;
 
 /**
@@ -106,8 +106,8 @@ public enum FactionStandingLevel {
      * Constructs a standing level with all modifiers and properties.
      *
      * @param standingLevel                     The level of the standing. Should be exclusive to this standing level.
-     * @param minimumRegard                     Minimum regard for this level (inclusive).
-     * @param maximumRegard                     Maximum regard for this level (exclusive).
+     * @param minimumRegard                     Lower boundary (exclusive except for the lowest level).
+     * @param maximumRegard                     Upper boundary (inclusive).
      * @param negotiationModifier               Modifier to contract negotiations.
      * @param resupplyWeightModifier            Modifier for resupply weight calculations.
      * @param hasCommandCircuitAccess           Whether Command Circuit access is granted at this level.
@@ -171,7 +171,8 @@ public enum FactionStandingLevel {
     }
 
     /**
-     * Retrieves the minimum regard value associated with this faction standing.
+     * Returns the lower boundary, which belongs to the preceding level if there is one.
+     * Use {@link #getMinimumQualifyingRegard()} when awarding this standing.
      *
      * @return the minimum regard as a double.
      *
@@ -180,6 +181,14 @@ public enum FactionStandingLevel {
      */
     public double getMinimumRegard() {
         return minimumRegard;
+    }
+
+    /**
+     * @return the lowest storable Regard that qualifies for this standing. Shared boundaries count for the
+     *       lower standing, so the next representable value is the first that qualifies.
+     */
+    public double getMinimumQualifyingRegard() {
+        return this == STANDING_LEVEL_0 ? minimumRegard : Math.nextUp(minimumRegard);
     }
 
     /**

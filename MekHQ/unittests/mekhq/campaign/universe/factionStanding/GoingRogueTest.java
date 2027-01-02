@@ -98,7 +98,8 @@ class GoingRogueTest {
         FactionStandings factionStandings = mock(FactionStandings.class);
         // -30.0 sits squarely inside STANDING_LEVEL_2, so the next level is STANDING_LEVEL_3.
         when(factionStandings.getRegardForFaction(PLAYER_FACTION_CODE, false)).thenReturn(-30.0);
-        when(factionStandings.setRegardForFaction(anyString(), anyString(), eq(STANDING_LEVEL_3.getMinimumRegard()),
+        double target = STANDING_LEVEL_3.getMinimumQualifyingRegard();
+        when(factionStandings.setRegardForFaction(anyString(), anyString(), eq(target),
               eq(GAME_YEAR), eq(true))).thenReturn("REPORT");
 
         Campaign campaign = buildCampaign(playerFaction, factionStandings);
@@ -106,20 +107,18 @@ class GoingRogueTest {
         GoingRogue.processRegardBump(campaign);
 
         verify(factionStandings).setRegardForFaction(eq(PLAYER_FACTION_CODE), eq(PLAYER_FACTION_CODE),
-              eq(STANDING_LEVEL_3.getMinimumRegard()), eq(GAME_YEAR), eq(true));
+              eq(target), eq(GAME_YEAR), eq(true));
         verify(campaign).addReport(eq(DailyReportType.POLITICS), anyString());
     }
 
     @Test
-    @DisplayName("processRegardBump does nothing when regard already meets the next level's minimum")
-    void testProcessRegardBumpNoOpWhenAlreadyAtThreshold() {
+    @DisplayName("processRegardBump promotes a faction exactly on a shared boundary")
+    void testProcessRegardBumpAtThreshold() {
         Faction playerFaction = mock(Faction.class);
         when(playerFaction.isAggregate()).thenReturn(false);
         when(playerFaction.getShortName()).thenReturn(PLAYER_FACTION_CODE);
 
         FactionStandings factionStandings = mock(FactionStandings.class);
-        // STANDING_LEVEL_2's upper bound (which matches STANDING_LEVEL_3's minimum) is classified as STANDING_LEVEL_2,
-        // whose next-level target equals the current regard, so no bump should occur.
         when(factionStandings.getRegardForFaction(PLAYER_FACTION_CODE, false))
               .thenReturn(STANDING_LEVEL_2.getMaximumRegard());
 
@@ -127,8 +126,8 @@ class GoingRogueTest {
 
         GoingRogue.processRegardBump(campaign);
 
-        verify(factionStandings, never()).setRegardForFaction(anyString(), anyString(), anyDouble(), anyInt(), anyBoolean());
-        verify(campaign, never()).addReport(eq(DailyReportType.POLITICS), anyString());
+        verify(factionStandings).setRegardForFaction(PLAYER_FACTION_CODE, PLAYER_FACTION_CODE,
+              Math.nextUp(-25.0), GAME_YEAR, true);
     }
 
     @Test
@@ -178,7 +177,8 @@ class GoingRogueTest {
         FactionStandings factionStandings = mock(FactionStandings.class);
         // -30.0 is above the STANDING_LEVEL_1 floor, so it should be reduced down to that floor.
         when(factionStandings.getRegardForFaction(OTHER_FACTION_CODE, false)).thenReturn(-30.0);
-        when(factionStandings.setRegardForFaction(anyString(), anyString(), eq(STANDING_LEVEL_1.getMinimumRegard()),
+        double target = STANDING_LEVEL_1.getMinimumQualifyingRegard();
+        when(factionStandings.setRegardForFaction(anyString(), anyString(), eq(target),
               eq(GAME_YEAR), eq(true))).thenReturn("REPORT");
 
         Campaign campaign = buildCampaign(playerFaction, factionStandings);
@@ -186,7 +186,7 @@ class GoingRogueTest {
         GoingRogue.processFactionStandingChangeForOldFaction(campaign, oldFaction);
 
         verify(factionStandings).setRegardForFaction(eq(PLAYER_FACTION_CODE), eq(OTHER_FACTION_CODE),
-              eq(STANDING_LEVEL_1.getMinimumRegard()), eq(GAME_YEAR), eq(true));
+              eq(target), eq(GAME_YEAR), eq(true));
         verify(campaign).addReport(eq(DailyReportType.POLITICS), anyString());
     }
 
