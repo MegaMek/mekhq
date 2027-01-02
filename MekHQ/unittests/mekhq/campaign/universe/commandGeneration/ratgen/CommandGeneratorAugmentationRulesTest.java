@@ -35,12 +35,22 @@ package mekhq.campaign.universe.commandGeneration.ratgen;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
+
+import java.util.Set;
 
 import megamek.common.enums.NeuralInterfaceMode;
+import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
+import megamek.common.icons.portrait.PortraitImplantKind;
+import megamek.common.options.OptionsConstants;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.personnel.Person;
 import mekhq.campaign.universe.commandGeneration.CommandGenerationOptions;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 import testUtilities.MHQTestUtilities;
 
 /**
@@ -94,6 +104,36 @@ class CommandGeneratorAugmentationRulesTest {
         assertFalse(campaign.getCampaignOptions().get(CampaignOption.USE_IMPLANTS));
         assertFalse(implantsAllowedIn(campaign), "a rule with nothing to act on is not left switched on");
         assertEquals(NeuralInterfaceMode.OFF, neuralInterfaceOf(campaign));
+    }
+
+    /** Someone who was in the campaign before shows or hides their implants at once, like everywhere else. */
+    @Test
+    void portraitsOfPeopleAlreadyInTheCampaignFollowTheChoice() {
+        Campaign campaign = MHQTestUtilities.getTestCampaign();
+        Portrait without = new Portrait(BuiltPortraits.CATEGORY,
+              "1_m-one_crew_black_blue_none_none_lighter_pilot_hangar");
+        Portrait with = new Portrait(BuiltPortraits.CATEGORY,
+              "1_m-one_crew_black_blue_none_none_lighter_doctor_clinic");
+        Person veteran = new Person("First", "Last", campaign, "MERC");
+        veteran.getOptions().getOption(OptionsConstants.MD_VDNI).setValue(true);
+        veteran.setPortrait(without);
+        campaign.getPlayerForce().getHumanResources().importPerson(veteran);
+        Set<PortraitImplantKind> sockets = Set.of(PortraitImplantKind.SOCKETS);
+        CommandGenerationOptions options = new CommandGenerationOptions();
+        options.setNeuralInterfaceMode(NeuralInterfaceMode.FULL_TRACKING);
+
+        try (MockedStatic<BuiltPortraits> portraits = mockStatic(BuiltPortraits.class, CALLS_REAL_METHODS)) {
+            portraits.when(() -> BuiltPortraits.changeImplants(without, Set.of(), sockets)).thenReturn(with);
+            portraits.when(() -> BuiltPortraits.changeImplants(with, sockets, Set.of())).thenReturn(without);
+
+            options.setUseImplants(true);
+            CommandGenerator.applyAugmentationRules(campaign, options);
+            assertEquals(with, veteran.getPortrait());
+
+            options.setUseImplants(false);
+            CommandGenerator.applyAugmentationRules(campaign, options);
+            assertEquals(without, veteran.getPortrait());
+        }
     }
 
     /** Turning the rules back off must take effect too, not only turning them on. */
