@@ -464,7 +464,7 @@ public final class ArmorKitIssuer extends AbstractKitIssuer {
         for (Person person : campaign.getPlayerForce().getPersonnel().values()) {
             if (!person.getStatus().isActive()
                       || !ArmorKitCatalog.canBeIssuedKit(person)
-                      || (ArmorKitCatalog.categoryFor(person) != category)
+                      || (defaultKitOption(ArmorKitCatalog.categoryFor(person)) != defaultKitOption(category))
                       || !oldKitName.equals(person.getArmorKitName())) {
                 continue;
             }
@@ -583,7 +583,7 @@ public final class ArmorKitIssuer extends AbstractKitIssuer {
     public static @Nullable CampaignOption<String> defaultKitOption(ArmorKitCatalog.Category category) {
         return switch (category) {
             case MEKWARRIOR -> CampaignOption.MEKWARRIOR_DEFAULT_KIT;
-            case AIRCRAFT -> CampaignOption.AIRCRAFT_DEFAULT_KIT;
+            case AIRCRAFT, LAM -> CampaignOption.AIRCRAFT_DEFAULT_KIT;
             case INFANTRY -> CampaignOption.VEHICLE_CREW_DEFAULT_KIT;
             case SPACE_CREW -> CampaignOption.SPACE_CREW_DEFAULT_KIT;
             case SOLDIER -> null;
