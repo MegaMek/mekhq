@@ -98,6 +98,7 @@ import mekhq.campaign.personnel.turnoverAndRetention.Fatigue;
 import mekhq.campaign.randomEvents.prisoners.CapturePrisoners;
 import mekhq.campaign.unit.AerospaceRefueling;
 import mekhq.campaign.unit.BombRearmer;
+import mekhq.campaign.unit.CrewEdge;
 import mekhq.campaign.unit.SlotMounts;
 import mekhq.campaign.unit.TestUnit;
 import mekhq.campaign.unit.Unit;
@@ -162,6 +163,7 @@ public class ResolveScenarioTracker {
     IClient client;
     Boolean control;
     private PostGameResolution victoryEvent;
+    private final Map<UUID, Integer> pendingEdgeSpending = new HashMap<>();
     private final CapturePrisoners capturePrisoners;
 
     private static final MMLogger logger = MMLogger.create(ResolveScenarioTracker.class);
@@ -424,6 +426,11 @@ public class ResolveScenarioTracker {
     }
 
     public void processGame() {
+        processGame(Map.of());
+    }
+
+    /** Only a live game to which MekHQ sent units has a known starting Edge pool. */
+    public void processGame(Map<UUID, CrewEdge> deployedEdge) {
         int playerId = client.getLocalPlayer().getId();
         int team = client.getLocalPlayer().getTeam();
 
@@ -705,9 +712,50 @@ public class ResolveScenarioTracker {
             }
         }
 
+        recordEdgeSpending(deployedEdge);
         recoverUnfoundDeployedUnits();
 
         checkStatusOfPersonnel();
+    }
+
+    private void recordEdgeSpending(Map<UUID, CrewEdge> deployedEdge) {
+        pendingEdgeSpending.clear();
+        if (deployedEdge.isEmpty() || isAutoResolve() || !campaign.getCampaignOptions().get(CampaignOption.USE_EDGE)
+                  || client.getGame() == null || !client.getGame().getOptions().booleanOption(OptionsConstants.EDGE)) {
+            return;
+        }
+
+        Map<String, EjectedCrew> escapees = new HashMap<>();
+        for (EjectedCrew crew : ejections.values()) {
+            escapees.put(crew.getOriginalRideExternalIdAsString(), crew);
+        }
+        for (Unit unit : units) {
+            UUID id = unit.getId();
+            CrewEdge pool = deployedEdge.get(id);
+            if (pool == null) {
+                continue;
+            }
+            // The escapee may have spent more after leaving the ride. Never charge both copies of the crew.
+            Entity result = escapees.get(id.toString());
+            if (!pool.matches(result)) {
+                result = entities.get(id);
+                if (!pool.matches(result) || result != unitsStatus.get(id).getEntity()) {
+                    continue;
+                }
+            }
+            pool.spending(result.getCrew()).forEach((personId, amount) ->
+                  pendingEdgeSpending.merge(personId, amount, Math::max));
+        }
+    }
+
+    void applyEdgeSpending() {
+        for (var entry : pendingEdgeSpending.entrySet()) {
+            Person person = campaign.getPlayerForce().getHumanResources().getPerson(entry.getKey());
+            if (person != null) {
+                person.setCurrentEdge(Math.max(0, person.getCurrentEdge() - entry.getValue()));
+            }
+        }
+        pendingEdgeSpending.clear();
     }
 
     public Collection<WindRemoval> getWindRemovals() {
@@ -2423,6 +2471,7 @@ public class ResolveScenarioTracker {
 
         // now lets update personnel
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        applyEdgeSpending();
         boolean isUseInjuryFatigue = InjurySPAUtility.isUseInjuryFatigue(campaignOptions);
         int fatigueRate = campaignOptions.get(CampaignOption.FATIGUE_RATE);
         for (UUID pid : peopleStatus.keySet()) {

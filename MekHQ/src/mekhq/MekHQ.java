@@ -744,7 +744,7 @@ public class MekHQ implements GameListener {
                   launchedUnits);
             tracker.setClient(gameThread.getClient());
             tracker.setEvent(gve);
-            tracker.processGame();
+            tracker.processGame(gameThread.getDeployedEdge());
 
             ResolveScenarioWizardDialog resolveDialog = new ResolveScenarioWizardDialog(campaignGUI.getCampaign(),
                   campaignGUI.getFrame(),

@@ -71,6 +71,7 @@ import mekhq.campaign.force.Formation;
 import mekhq.campaign.mission.scenarios.AtBDynamicScenarioFactory;
 import mekhq.campaign.mission.scenarios.BotForce;
 import mekhq.campaign.mission.scenarios.Scenario;
+import mekhq.campaign.unit.CrewEdge;
 import mekhq.campaign.unit.Unit;
 import mekhq.utilities.ScenarioUtils;
 
@@ -89,6 +90,7 @@ class GameThread extends Thread implements CloseClientListener {
     protected boolean started;
 
     protected List<Unit> units;
+    private volatile Map<UUID, CrewEdge> deployedEdge = Map.of();
 
     /** The behavior for the Princess bot that plays the player's side under Auto Resolve, or null to play normally. */
     protected final @Nullable BehaviorSettings autoResolveBehaviorSettings;
@@ -202,6 +204,15 @@ class GameThread extends Thread implements CloseClientListener {
         return client;
     }
 
+    protected void sendPlayerEntities(List<Entity> entities) {
+        deployedEdge = CrewEdge.capture(units, campaign.getCampaignOptions());
+        client.sendAddEntity(entities);
+    }
+
+    Map<UUID, CrewEdge> getDeployedEdge() {
+        return deployedEdge;
+    }
+
     protected Map<String, AbstractClient> getLocalBots() {
         if (localBots == null) {
             return Collections.emptyMap();
@@ -286,7 +297,7 @@ class GameThread extends Thread implements CloseClientListener {
                     entity.setForceString(formation.getFullMMName());
                     entities.add(entity);
                 }
-                client.sendAddEntity(entities);
+                sendPlayerEntities(entities);
                 client.sendPlayerInfo();
 
                 // Add bots

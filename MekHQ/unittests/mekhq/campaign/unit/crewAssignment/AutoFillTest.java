@@ -50,6 +50,7 @@ import megamek.common.battleArmor.BattleArmor;
 import megamek.common.enums.SkillLevel;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Infantry;
+import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
 import megamek.common.units.Tank;
 import mekhq.campaign.campaignOptions.CampaignOptions;
@@ -78,6 +79,21 @@ class AutoFillTest {
     private static Comparator<Person> ranking(Map<Person, Integer> combatSkill) {
         return AutoFill.byExperience(mock(CampaignOptions.class), false, LocalDate.of(3067, 4, 12),
               person -> combatSkill.getOrDefault(person, 8));
+    }
+
+    @Test
+    void autoFillSkipsHigherRankedMekWarriorsAndUnqualifiedLamPilots() {
+        Unit lam = fixture.soloPilotUnit(mock(LandAirMek.class), "LAM").unit;
+        Person warrior = person("MekWarrior", PersonnelRole.MEKWARRIOR, SkillLevel.ELITE);
+        Person trainee = person("Trainee", PersonnelRole.LAM_PILOT, SkillLevel.VETERAN);
+        Person pilot = person("Pilot", PersonnelRole.LAM_PILOT, SkillLevel.REGULAR);
+        when(pilot.isRole(PersonnelRole.LAM_PILOT)).thenReturn(true);
+
+        AutoFill.fill(plan, List.of(lam), SeatType.PILOT, List.of(warrior, trainee, pilot), ranking(Map.of()));
+
+        assertEquals(lam, plan.plannedUnitOf(pilot));
+        assertNull(plan.plannedUnitOf(warrior));
+        assertNull(plan.plannedUnitOf(trainee));
     }
 
     @Test

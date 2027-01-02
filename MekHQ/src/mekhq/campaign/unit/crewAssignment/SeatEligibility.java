@@ -36,6 +36,7 @@ import megamek.common.units.Aero;
 import megamek.common.units.ConvFighter;
 import megamek.common.units.Entity;
 import megamek.common.units.Jumpship;
+import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
 import megamek.common.units.ProtoMek;
 import megamek.common.units.SmallCraft;
@@ -98,6 +99,10 @@ public final class SeatEligibility {
         final Entity entity = unit.getEntity();
         if ((entity == null) || !isAssignable(person)) {
             return false;
+        }
+        if ((type == SeatType.PILOT) && (entity instanceof LandAirMek)) {
+            // Unlike a role match alone, isRole also checks all four Mek and aerospace skills.
+            return person.isRole(PersonnelRole.LAM_PILOT);
         }
         if (unit.hasMekCommandConsole() && ((type == SeatType.PILOT) || (type == SeatType.CONSOLE_OPERATOR))
                   && (!person.hasSkill(SkillType.S_PILOT_MEK) || !person.hasSkill(SkillType.S_GUN_MEK))) {
@@ -204,7 +209,9 @@ public final class SeatEligibility {
     }
 
     private static boolean pilotRoleFits(final PersonnelRole role, final Entity entity) {
-        if (entity instanceof Mek) {
+        if (entity instanceof LandAirMek) {
+            return role.isLAMPilot();
+        } else if (entity instanceof Mek) {
             return role.isMekWarriorGrouping();
         } else if (entity instanceof ProtoMek) {
             return role.isProtoMekPilot();

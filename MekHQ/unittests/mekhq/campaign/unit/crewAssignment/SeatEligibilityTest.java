@@ -39,18 +39,23 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.units.AeroSpaceFighter;
 import megamek.common.units.Dropship;
 import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Infantry;
 import megamek.common.units.Jumpship;
+import megamek.common.units.LandAirMek;
 import megamek.common.units.Mek;
 import megamek.common.units.Tank;
 import megamek.common.units.VTOL;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
+import mekhq.campaign.personnel.skills.Skill;
+import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.randomEvents.prisoners.PrisonerStatus;
 import mekhq.campaign.unit.Unit;
 import org.junit.jupiter.api.Test;
@@ -194,6 +199,34 @@ class SeatEligibilityTest {
 
         assertFalse(SeatEligibility.roleFits(PersonnelRole.MEKWARRIOR, mek, SeatType.TECH_OFFICER));
         assertTrue(SeatEligibility.qualifiesByPrimaryRole(anyone, mek, SeatType.TECH_OFFICER));
+    }
+
+    @Test
+    void lamNeedsTheRoleAndAllFourSkillsRegardlessOfWhichRoleIsPrimary() {
+        Unit lam = fixture.soloPilotUnit(mock(LandAirMek.class), "LAM").unit;
+        Person pilot = fixture.person("Pilot", PersonnelRole.MEKWARRIOR, PersonnelRole.AEROSPACE_PILOT);
+        when(pilot.isRole(PersonnelRole.LAM_PILOT)).thenCallRealMethod();
+        Skill trained = mock(Skill.class);
+        when(pilot.getSkill(any())).thenReturn(trained);
+        AssignmentPlan plan = new AssignmentPlan(false, false);
+        assertFalse(plan.stage(pilot, lam, SeatType.PILOT));
+
+        when(pilot.getSecondaryRole()).thenReturn(PersonnelRole.LAM_PILOT);
+        assertFalse(SeatEligibility.qualifiesByPrimaryRole(pilot, lam, SeatType.PILOT));
+        assertTrue(plan.stage(pilot, lam, SeatType.PILOT));
+        when(pilot.getSkill(SkillType.S_GUN_AERO)).thenReturn(null);
+        assertFalse(plan.validate().isEmpty());
+
+        when(pilot.getPrimaryRole()).thenReturn(PersonnelRole.LAM_PILOT);
+        when(pilot.getSecondaryRole()).thenReturn(PersonnelRole.NONE);
+        when(pilot.getSkill(SkillType.S_GUN_AERO)).thenReturn(trained);
+        assertTrue(canTake(pilot, lam, SeatType.PILOT));
+        for (String skill : List.of(SkillType.S_PILOT_MEK, SkillType.S_GUN_MEK, SkillType.S_PILOT_AERO,
+              SkillType.S_GUN_AERO)) {
+            when(pilot.getSkill(skill)).thenReturn(null);
+            assertFalse(canTake(pilot, lam, SeatType.PILOT), skill);
+            when(pilot.getSkill(skill)).thenReturn(trained);
+        }
     }
 
     @Test

@@ -7344,7 +7344,7 @@ public class Person implements ILocatable {
         if (entity instanceof LandAirMek) {
             return hasSkill(S_PILOT_MEK) && hasSkill(S_PILOT_AERO) && isRole(PersonnelRole.LAM_PILOT);
         } else if (entity instanceof Mek) {
-            return hasSkill(S_PILOT_MEK) && isRole(PersonnelRole.MEKWARRIOR);
+            return hasSkill(S_PILOT_MEK) && (isRole(PersonnelRole.MEKWARRIOR) || isRole(PersonnelRole.LAM_PILOT));
         } else if (entity instanceof VTOL) {
             return hasSkill(S_PILOT_VTOL) && isRole(PersonnelRole.VEHICLE_CREW_VTOL);
         } else if (entity instanceof Tank) {
@@ -7402,7 +7402,7 @@ public class Person implements ILocatable {
         if (entity instanceof LandAirMek) {
             return hasSkill(S_GUN_MEK) && hasSkill(S_GUN_AERO) && isRole(PersonnelRole.LAM_PILOT);
         } else if (entity instanceof Mek) {
-            return hasSkill(S_GUN_MEK) && isRole(PersonnelRole.MEKWARRIOR);
+            return hasSkill(S_GUN_MEK) && (isRole(PersonnelRole.MEKWARRIOR) || isRole(PersonnelRole.LAM_PILOT));
         } else if (entity instanceof Tank) {
             if (entity.getMovementMode().isMarine()) {
                 return hasSkill(S_GUN_VEE) && isRole(PersonnelRole.VEHICLE_CREW_NAVAL);
