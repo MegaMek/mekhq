@@ -1949,9 +1949,8 @@ public class CustomizePersonDialog extends JDialog implements DialogOptionListen
             person.setGender((Gender) choiceGender.getSelectedItem());
         }
 
-        boolean wasChild = person.isChild(campaign.getLocalDate());
         person.setDateOfBirth(birthdate);
-        campaign.getPlayerForce().getHumanResources().updatePortraitOnAgeEdit(campaign, person, wasChild);
+        campaign.getPlayerForce().getHumanResources().updatePortraitOnAgeEdit(campaign, person);
         person.setLastRankChangeDate(lastRankChangeDate);
         person.setRetirement(retirement);
         person.setOriginFaction((Faction) choiceFaction.getSelectedItem());

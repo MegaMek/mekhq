@@ -37,6 +37,7 @@ import java.util.List;
 import javax.swing.JFrame;
 
 import megamek.client.ui.dialogs.iconChooser.PortraitChooserDialog;
+import megamek.client.ui.dialogs.iconChooser.PortraitWindowOptions;
 import megamek.common.icons.Portrait;
 import mekhq.campaign.Campaign;
 import mekhq.campaign.ForceHumanResources;
@@ -46,7 +47,8 @@ import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 
 /**
  * The portrait window for someone in a campaign. A face that is rolled for them suits what the campaign knows about
- * them: gender, age, primary role and name.
+ * them: gender, age, primary role and name. Children can only get a finished picture, because there are no children's
+ * faces.
  */
 public class PersonPortraitDialog extends PortraitChooserDialog {
     /**
@@ -65,15 +67,22 @@ public class PersonPortraitDialog extends PortraitChooserDialog {
      * @param portrait the portrait to show first, for someone whose new portrait is not saved yet
      */
     public PersonPortraitDialog(JFrame frame, Campaign campaign, Person person, Portrait portrait) {
+        this(frame, campaign, person, portrait, List.of(person));
+    }
+
+    private PersonPortraitDialog(JFrame frame, Campaign campaign, Person person, Portrait portrait,
+          List<Person> people) {
         super(frame, portrait,
               BuiltPortraitGenerator.describe(person, campaign.getCampaignOptions(), campaign.getLocalDate(),
                     ForceHumanResources.getNameFactionFor(campaign.getCampaignOptions(), person)),
-              isAgeFixed(campaign, person),
-              true);
+              new PortraitWindowOptions(BuiltPortraitGenerator.canAllHaveBuiltFace(people, campaign.getLocalDate()),
+                    isAgeFixed(campaign, person),
+                    true));
     }
 
     /**
-     * Opens the portrait window and gives the chosen portrait to people in the campaign.
+     * Opens the portrait window and gives the chosen portrait to people in the campaign. If one of them is a child,
+     * only finished pictures are offered.
      *
      * @param frame    the frame the window belongs to
      * @param campaign the campaign
@@ -81,7 +90,7 @@ public class PersonPortraitDialog extends PortraitChooserDialog {
      * @param people   everyone who gets the chosen portrait
      */
     public static void changePortrait(JFrame frame, Campaign campaign, Person shown, List<Person> people) {
-        PersonPortraitDialog portraitDialog = new PersonPortraitDialog(frame, campaign, shown);
+        PersonPortraitDialog portraitDialog = new PersonPortraitDialog(frame, campaign, shown, shown.getPortrait(), people);
         if (!portraitDialog.showDialog().isConfirmed()) {
             return;
         }

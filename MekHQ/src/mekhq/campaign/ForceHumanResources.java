@@ -1455,15 +1455,13 @@ public class ForceHumanResources {
 
     /**
      * Updates the built portrait of someone whose date of birth was edited. They stay the same person at their new
-     * age. If the edit made them a child they get another portrait, because there are no children's faces. Someone who
-     * already was a child keeps theirs: the player picked it.
+     * age. A child gets another portrait, because there are no children's faces.
      *
      * @param campaign the campaign
      * @param person   the person, with their new date of birth
-     * @param wasChild {@code true} if they were a child before the edit
      */
-    public void updatePortraitOnAgeEdit(Campaign campaign, final Person person, boolean wasChild) {
-        if (!wasChild && person.isChild(campaign.getLocalDate())) {
+    public void updatePortraitOnAgeEdit(Campaign campaign, final Person person) {
+        if (person.isChild(campaign.getLocalDate())) {
             replaceOutdatedBuiltPortrait(campaign, person);
         } else {
             BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(), campaign.getLocalDate());

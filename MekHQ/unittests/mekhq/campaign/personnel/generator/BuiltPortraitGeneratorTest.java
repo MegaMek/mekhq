@@ -182,6 +182,16 @@ class BuiltPortraitGeneratorTest {
     }
 
     @Test
+    void noBuiltFaceCanBePickedForAGroupWithAChildInIt() {
+        Person adult = personAged(40);
+        Person justSixteen = personAged(16);
+        Person child = personAged(15);
+        assertTrue(BuiltPortraitGenerator.canAllHaveBuiltFace(List.of(adult, justSixteen), TODAY));
+        assertFalse(BuiltPortraitGenerator.canAllHaveBuiltFace(List.of(child), TODAY));
+        assertFalse(BuiltPortraitGenerator.canAllHaveBuiltFace(List.of(adult, child), TODAY));
+    }
+
+    @Test
     void everyMilitaryRoleHasItsOwnClothes() {
         Person person = personAged(30);
         Set<PortraitRole> found = EnumSet.noneOf(PortraitRole.class);
@@ -244,18 +254,12 @@ class BuiltPortraitGeneratorTest {
     void anAgeEditThatMakesSomeoneAChildReplacesTheirAdultFace() {
         Person person = personAged(15);
         person.setPortrait(BUILT);
-        humanResources.updatePortraitOnAgeEdit(campaign, person, false);
+        humanResources.updatePortraitOnAgeEdit(campaign, person);
         assertEquals(PICTURE, person.getPortrait());
-
-        // someone who already was a child has a face only because the player picked it
-        Person child = personAged(15);
-        child.setPortrait(BUILT);
-        humanResources.updatePortraitOnAgeEdit(campaign, child, true);
-        assertEquals(BUILT, child.getPortrait());
 
         Person adult = personAged(47);
         adult.setPortrait(BUILT);
-        humanResources.updatePortraitOnAgeEdit(campaign, adult, false);
+        humanResources.updatePortraitOnAgeEdit(campaign, adult);
         assertEquals(BUILT.getFilename() + "_none_47", adult.getPortrait().getFilename());
     }
 

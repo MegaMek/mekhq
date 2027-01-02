@@ -136,6 +136,21 @@ public final class BuiltPortraitGenerator {
     }
 
     /**
+     * @param people the people who are to get the same portrait
+     * @param today  the date, to work out their ages
+     *
+     * @return {@code true} if that can be a built one, {@code false} if one of them is a child
+     */
+    public static boolean canAllHaveBuiltFace(Collection<Person> people, LocalDate today) {
+        for (Person person : people) {
+            if (person.isChild(today)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Gathers what is known about a person, for a portrait that suits them.
      *
      * @param person      the person

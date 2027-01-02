@@ -126,8 +126,9 @@ The age in the portrait window is fixed then, because it follows the character. 
 birth, the portrait follows. In MegaMek, a pilot without a MekHQ campaign has no age, so MegaMek picks one from
 20 to 50 for the portrait, and you can change it there. Installed pictures never age.
 
-**Children** have no built faces. If a child is due a portrait, MekHQ looks for an installed picture instead. You can
-still give a child a built face by hand. It then shows the age you choose until their 16th birthday.
+**Children** have no built faces. If a child is due a portrait, MekHQ looks for an installed picture instead. The
+portrait window only offers installed pictures for them too. The same goes if you change the portrait of several people
+at once and one of them is a child.
 
 ## How an Installed Picture Is Picked
 
