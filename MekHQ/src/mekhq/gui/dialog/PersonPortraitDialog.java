@@ -98,7 +98,7 @@ public class PersonPortraitDialog extends PortraitChooserDialog {
         for (Person person : people) {
             if (!person.getPortrait().equals(chosen)) {
                 person.setPortrait(chosen);
-                BuiltPortraitGenerator.removeForeignImplants(person, campaign.getCampaignOptions());
+                BuiltPortraitGenerator.fitImplantsFrom(person, shown, campaign.getCampaignOptions());
                 BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(),
                       campaign.getLocalDate());
                 campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);

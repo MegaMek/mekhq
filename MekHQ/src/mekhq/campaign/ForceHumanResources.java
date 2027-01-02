@@ -1491,6 +1491,28 @@ public class ForceHumanResources {
     }
 
     /**
+     * Makes everyone's built portrait show their real age after the campaign started to age them. When it stops, they
+     * stay as they are.
+     *
+     * @param campaign         the campaign, with its new options
+     * @param hasAgedPortraits {@code true} if portraits aged before
+     */
+    public void updatePortraitsOnAgeOption(Campaign campaign, boolean hasAgedPortraits) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (hasAgedPortraits || !campaignOptions.get(CampaignOption.AGE_BUILT_PORTRAITS)) {
+            return;
+        }
+        int changedPortraits = 0;
+        for (Person person : getPersonnel()) {
+            if (BuiltPortraitGenerator.changeAgeToMatch(person, campaignOptions, campaign.getLocalDate())) {
+                personUpdated(campaign, person);
+                changedPortraits++;
+            }
+        }
+        LOGGER.info("[PortraitBuilder] Built portraits now age: changed {} portraits", changedPortraits);
+    }
+
+    /**
      * Rolls a new face for someone who was just created with a built one, to marry a person. It suits their real age,
      * and nobody in the family they marry into has it.
      *

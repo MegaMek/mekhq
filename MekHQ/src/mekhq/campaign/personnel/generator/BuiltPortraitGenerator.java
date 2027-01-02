@@ -35,7 +35,6 @@ package mekhq.campaign.personnel.generator;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -319,15 +318,17 @@ public final class BuiltPortraitGenerator {
     }
 
     /**
-     * Takes implants a person does not have out of their built portrait, for when they get someone else's.
+     * Makes the built portrait a person got from someone else show their own implants. One that both have stays as the
+     * player chose it for the other person, shown or hidden.
      *
-     * @param person  the person
+     * @param person  the person, who already has the portrait
+     * @param owner   the person the portrait was made for
      * @param options the campaign options
      *
      * @return {@code true} if the portrait was changed
      */
-    public static boolean removeForeignImplants(Person person, CampaignOptions options) {
-        return changeImplants(person, EnumSet.allOf(PortraitImplantKind.class), getImplantsToShow(person, options));
+    public static boolean fitImplantsFrom(Person person, Person owner, CampaignOptions options) {
+        return changeImplants(person, getImplantsToShow(owner, options), getImplantsToShow(person, options));
     }
 
     /**

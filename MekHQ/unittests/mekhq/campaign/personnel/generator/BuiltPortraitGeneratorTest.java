@@ -372,12 +372,49 @@ class BuiltPortraitGeneratorTest {
     }
 
     @Test
-    void someoneElsesPortraitLosesImplantsThePersonDoesNotHave() {
-        Person person = personAged(30);
+    void someoneElsesPortraitShowsThePersonsOwnImplants() {
+        options.set(CampaignOption.USE_IMPLANTS, true);
+        Set<PortraitImplantKind> sockets = Set.of(PortraitImplantKind.SOCKETS);
+        Person withSockets = personAged(30);
+        withSockets.getOptions().getOption(OptionsConstants.MD_VDNI).setValue(true);
+        Person withoutImplants = personAged(30);
+
+        withoutImplants.setPortrait(BUILT);
+        expectImplantChange(DRESSED, sockets, Set.of());
+        assertTrue(BuiltPortraitGenerator.fitImplantsFrom(withoutImplants, withSockets, options));
+        assertEquals(DRESSED, withoutImplants.getPortrait());
+
+        withSockets.setPortrait(BUILT);
+        expectImplantChange(DRESSED, Set.of(), sockets);
+        assertTrue(BuiltPortraitGenerator.fitImplantsFrom(withSockets, withoutImplants, options));
+        assertEquals(DRESSED, withSockets.getPortrait());
+
+        // the player may have hidden their own sockets
+        withSockets.setPortrait(BUILT);
+        assertFalse(BuiltPortraitGenerator.fitImplantsFrom(withSockets, withSockets, options));
+        assertEquals(BUILT, withSockets.getPortrait());
+    }
+
+    @Test
+    void switchingAgingOnUpdatesEveryonesPortraitAtOnce() {
+        Person person = personAged(47);
         person.setPortrait(BUILT);
-        expectImplantChange(DRESSED, EnumSet.allOf(PortraitImplantKind.class), Set.of());
-        assertTrue(BuiltPortraitGenerator.removeForeignImplants(person, options));
-        assertEquals(DRESSED, person.getPortrait());
+        Person withPicture = personAged(47);
+        withPicture.setPortrait(PICTURE);
+        ForceHumanResources staff = spy(humanResources);
+        doReturn(List.of(person, withPicture)).when(staff).getPersonnel();
+        doNothing().when(staff).personUpdated(any(), any());
+
+        options.set(CampaignOption.AGE_BUILT_PORTRAITS, false);
+        staff.updatePortraitsOnAgeOption(campaign, true);
+        assertEquals(BUILT, person.getPortrait());
+
+        options.set(CampaignOption.AGE_BUILT_PORTRAITS, true);
+        staff.updatePortraitsOnAgeOption(campaign, false);
+        assertEquals(BUILT.getFilename() + "_none_47", person.getPortrait().getFilename());
+        assertEquals(PICTURE, withPicture.getPortrait());
+        verify(staff, times(1)).personUpdated(campaign, person);
+        verify(staff, never()).personUpdated(campaign, withPicture);
     }
 
     private static PortraitRecipe recipeOf(Portrait portrait) {
