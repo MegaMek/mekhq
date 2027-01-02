@@ -61,6 +61,7 @@ import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceGenerationMethod;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
+import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier.EventTiming;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.skills.SkillModifierData;
 import mekhq.campaign.personnel.skills.SkillType;
@@ -604,6 +605,66 @@ public class AtBDynamicScenario extends AtBScenario {
         return scenarioModifiers;
     }
 
+    public enum ModifierAddition {
+        ADDED, SKILL_SKIPPED, SKILL_CONFLICT, NOT_APPLICABLE;
+
+        public boolean wasAdded() {
+            return (this == ADDED) || (this == SKILL_SKIPPED);
+        }
+    }
+
+    public boolean canAddModifierFromEditor(AtBScenarioModifier modifier) {
+        if (isFinalized() || (getNumBots() > 0)) {
+            return modifier.getEventTiming() == EventTiming.PostForceGeneration;
+        }
+        // Skill adjustments can be queued now, but must wait for the crews to exist.
+        return (modifier.getEventTiming() == EventTiming.PreForceGeneration)
+                     || ((modifier.getEventTiming() == EventTiming.PostForceGeneration)
+                               && (modifier.getSkillAdjustment() != null));
+    }
+
+    /** Queue an editor selection or, if the forces already exist, apply only the newly added events. */
+    public ModifierAddition addModifierFromEditor(AtBScenarioModifier modifier, Campaign campaign) {
+        boolean applyNow = isFinalized() || (getNumBots() > 0);
+        boolean terrainKnown = applyNow || (getTerrainType() != null);
+        if (!canAddModifierFromEditor(modifier) || (terrainKnown && !modifier.appliesToScenarioTerrain(this))) {
+            return ModifierAddition.NOT_APPLICABLE;
+        }
+        int firstNewModifier = scenarioModifiers.size();
+        ModifierAddition result = queueScenarioModifier(modifier, terrainKnown);
+        if (result.wasAdded() && applyNow) {
+            applyModifiersFrom(firstNewModifier, campaign, EventTiming.PostForceGeneration);
+        }
+        return result;
+    }
+
+    void applyModifiersFrom(int first, Campaign campaign, EventTiming when) {
+        // Earlier events still claim their teams, but must not run again when the GM adds a modifier.
+        int end = scenarioModifiers.size();
+        for (int index = first; index < end; index++) {
+            AtBScenarioModifier modifier = scenarioModifiers.get(index);
+            modifier.processModifier(this, campaign, when, hasEarlierSkillAdjustment(modifier, index, true));
+        }
+    }
+
+    private boolean hasEarlierSkillAdjustment(AtBScenarioModifier modifier, int before, boolean terrainKnown) {
+        Integer team = modifier.getSkillAdjustmentTeam();
+        if (team == null) {
+            return false;
+        }
+        for (int index = 0; index < before; index++) {
+            AtBScenarioModifier existing = scenarioModifiers.get(index);
+            if (!team.equals(existing.getSkillAdjustmentTeam())) {
+                continue;
+            }
+            // StratCon may still replace the terrain while modifiers are being queued.
+            if (!existing.hasTerrainRestriction() || (terrainKnown && existing.appliesToScenarioTerrain(this))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * Adds a scenario modifier and any linked modifiers to this scenario, provided that the modifier exists and can be
      * applied to the scenario. The first applicable skill adjustment for each team takes precedence.
@@ -611,25 +672,27 @@ public class AtBDynamicScenario extends AtBScenario {
      * @return whether the modifier was added
      */
     public boolean addScenarioModifier(@Nullable AtBScenarioModifier modifier) {
+        return queueScenarioModifier(modifier, false).wasAdded();
+    }
+
+    private ModifierAddition queueScenarioModifier(@Nullable AtBScenarioModifier modifier, boolean terrainKnown) {
         if (modifier == null) {
-            return false;
+            return ModifierAddition.NOT_APPLICABLE;
         }
 
         // the default is that this modifier is allowed to apply to any map
         if ((modifier.getAllowedMapLocations() != null) && !modifier.getAllowedMapLocations().isEmpty() &&
-                  !modifier.getAllowedMapLocations().contains(getTemplate().mapParameters.getMapLocation())) {
-            return false;
+                  ((getTemplate() == null) ||
+                        !modifier.getAllowedMapLocations().contains(getTemplate().mapParameters.getMapLocation()))) {
+            return ModifierAddition.NOT_APPLICABLE;
         }
 
-        // Reject conflicts before adding linked events. Terrain-dependent conflicts have to wait until StratCon
-        // has assigned the final terrain.
-        Integer team = modifier.getSkillAdjustmentTeam();
-        if (team != null) {
-            for (AtBScenarioModifier existing : scenarioModifiers) {
-                if (team.equals(existing.getSkillAdjustmentTeam()) && !existing.hasTerrainRestriction()) {
-                    return false;
-                }
+        ModifierAddition result = ModifierAddition.ADDED;
+        if (hasEarlierSkillAdjustment(modifier, scenarioModifiers.size(), terrainKnown)) {
+            if (!modifier.hasNonSkillEffects()) {
+                return ModifierAddition.SKILL_CONFLICT;
             }
+            result = ModifierAddition.SKILL_SKIPPED;
         }
 
         scenarioModifiers.add(modifier);
@@ -641,10 +704,10 @@ public class AtBDynamicScenario extends AtBScenario {
             if ((subMod != null) && !alreadyHasModifier(subMod)) {
                 // set the briefing text of the alternate modifier to the 'alternate' text supplied here
                 subMod.setAdditionalBriefingText(modifier.getLinkedModifiers().get(modifierKey));
-                addScenarioModifier(subMod);
+                queueScenarioModifier(subMod, terrainKnown);
             }
         }
-        return true;
+        return result;
     }
 
     /**
@@ -652,7 +715,7 @@ public class AtBDynamicScenario extends AtBScenario {
      */
     public boolean alreadyHasModifier(AtBScenarioModifier modifier) {
         for (AtBScenarioModifier existingModifier : scenarioModifiers) {
-            if (existingModifier.getModifierName().equals(modifier.getModifierName())) {
+            if (Objects.equals(existingModifier.getModifierName(), modifier.getModifierName())) {
                 return true;
             }
         }

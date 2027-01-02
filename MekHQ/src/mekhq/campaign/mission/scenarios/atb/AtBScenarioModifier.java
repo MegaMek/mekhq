@@ -385,10 +385,20 @@ public class AtBScenarioModifier implements Cloneable {
      *       share a team.
      */
     public @Nullable Integer getSkillAdjustmentTeam() {
-        if ((skillAdjustment == null) || (eventRecipient == null) || (eventTiming != EventTiming.PostForceGeneration)) {
+        if ((eventTiming != EventTiming.PostForceGeneration) || (skillAdjustment == null) || (skillAdjustment == 0)
+              || (eventRecipient == null)) {
             return null;
         }
         return ScenarioForceTemplate.TEAM_IDS.get(eventRecipient.ordinal());
+    }
+
+    /** A briefing alone does not justify keeping a rejected skill modifier. */
+    public boolean hasNonSkillEffects() {
+        return (forceDefinition != null) || (qualityAdjustment != null) || (battleDamageIntensity != null)
+                     || (ammoExpenditureIntensity != null) || (unitRemovalCount != null)
+                     || Boolean.TRUE.equals(switchSides) || ((objectives != null) && !objectives.isEmpty())
+                     || ((numExtraEvents != null) && (numExtraEvents > 0)) || (bvBudgetAdditiveMultiplier != null)
+                     || (reinforcementDelayReduction != null) || !linkedModifiers.isEmpty();
     }
 
     public boolean hasTerrainRestriction() {
@@ -420,12 +430,18 @@ public class AtBScenarioModifier implements Cloneable {
      * @param eventTiming Whether this is occurring before or after primary forces have been generated.
      */
     public void processModifier(AtBDynamicScenario scenario, Campaign campaign, EventTiming eventTiming) {
+        processModifier(scenario, campaign, eventTiming, false);
+    }
+
+    public void processModifier(AtBDynamicScenario scenario, Campaign campaign, EventTiming eventTiming,
+          boolean skipSkillAdjustment) {
         if (!appliesToScenarioTerrain(scenario)) {
             return;
         }
 
         if (eventTiming == getEventTiming()) {
-            if ((getAdditionalBriefingText() != null) && !getAdditionalBriefingText().isBlank()) {
+            // The briefing can describe the rejected skill. Keep the other effects without changing the definition.
+            if (!skipSkillAdjustment && (additionalBriefingText != null) && !additionalBriefingText.isBlank()) {
                 AtBScenarioModifierApplicator.appendScenarioBriefingText(scenario,
                       getAdditionalBriefingText());
             }
@@ -434,7 +450,7 @@ public class AtBScenarioModifier implements Cloneable {
                 AtBScenarioModifierApplicator.addForce(campaign, scenario, getForceDefinition(), eventTiming);
             }
 
-            if ((getSkillAdjustment() != null) && (getEventRecipient() != null)) {
+            if (!skipSkillAdjustment && (getSkillAdjustmentTeam() != null)) {
                 AtBScenarioModifierApplicator.adjustSkill(scenario, campaign, getEventRecipient(),
                       getSkillAdjustment());
             }
@@ -517,6 +533,7 @@ public class AtBScenarioModifier implements Cloneable {
         copy.qualityAdjustment = qualityAdjustment;
         copy.skillAdjustment = skillAdjustment;
         copy.switchSides = switchSides;
+        copy.numExtraEvents = numExtraEvents;
         copy.unitRemovalCount = unitRemovalCount;
         copy.useAmbushLogic = useAmbushLogic;
         copy.linkedModifiers = linkedModifiers == null ? new HashMap<>() : new HashMap<>(linkedModifiers);
