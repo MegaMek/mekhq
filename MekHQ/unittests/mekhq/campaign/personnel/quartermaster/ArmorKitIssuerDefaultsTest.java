@@ -35,6 +35,7 @@ package mekhq.campaign.personnel.quartermaster;
 import static mekhq.campaign.personnel.enums.PersonnelRole.AEROSPACE_PILOT;
 import static mekhq.campaign.personnel.enums.PersonnelRole.CONVENTIONAL_AIRCRAFT_PILOT;
 import static mekhq.campaign.personnel.enums.PersonnelRole.DOCTOR;
+import static mekhq.campaign.personnel.enums.PersonnelRole.LAM_PILOT;
 import static mekhq.campaign.personnel.enums.PersonnelRole.MEKWARRIOR;
 import static mekhq.campaign.personnel.enums.PersonnelRole.NONE;
 import static mekhq.campaign.personnel.enums.PersonnelRole.SOLDIER;
@@ -116,6 +117,17 @@ class ArmorKitIssuerDefaultsTest {
 
         assertEquals(KIT_MEKWARRIOR_BASIC, mekWarrior.getArmorKitName());
         verify(shoppingList(), never()).addShoppingItem(any(), anyInt(), any());
+    }
+
+    @Test
+    void secondaryLamPilotsStillReceiveTheAircraftDefault() {
+        Person pilot = person(MEKWARRIOR, LAM_PILOT);
+        options.set(CampaignOption.MEKWARRIOR_DEFAULT_KIT, KIT_MEKWARRIOR_BASIC);
+        options.set(CampaignOption.AIRCRAFT_DEFAULT_KIT, KIT_AEROSPACE_PILOT);
+
+        ArmorKitIssuer.equipDefaultKitOnRecruitment(pilot, campaign, true);
+
+        assertEquals(KIT_AEROSPACE_PILOT, pilot.getArmorKitName());
     }
 
     @Test
