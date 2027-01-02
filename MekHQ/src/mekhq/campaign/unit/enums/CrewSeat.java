@@ -49,6 +49,8 @@ import mekhq.campaign.unit.Unit;
 public enum CrewSeat {
     /** Both driver and gunner: a solo pilot, or a soldier in an infantry or battle armor unit. */
     PILOT_OR_SOLDIER,
+    CONSOLE_PILOT,
+    CONSOLE_OPERATOR,
     DRIVER,
     GUNNER,
     VESSEL_CREW,

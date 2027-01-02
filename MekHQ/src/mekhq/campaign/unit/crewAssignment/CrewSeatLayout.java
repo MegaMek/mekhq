@@ -96,6 +96,11 @@ public final class CrewSeatLayout {
         final boolean isVessel = (entity instanceof SmallCraft) || (entity instanceof Jumpship);
 
         if (unit.getTotalDriverNeeds() > 0) {
+            if (unit.hasMekCommandConsole()) {
+                seats.add(new CrewSeat(SeatType.PILOT, 1, listOf(unit.getCommandConsolePilot()), 0, null));
+                seats.add(new CrewSeat(SeatType.CONSOLE_OPERATOR, 1, listOf(unit.getConsoleOperator()), 0, null));
+                return seats;
+            }
             final PersonnelRole tempRole = isVessel ? PersonnelRole.VESSEL_PILOT : null;
             seats.add(new CrewSeat(usesPilotSeat(entity) ? SeatType.PILOT : SeatType.DRIVER,
                   unit.getTotalDriverNeeds(), unit.getDrivers(), tempCrewOf(unit, tempRole), tempRole));

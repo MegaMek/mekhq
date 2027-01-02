@@ -44,6 +44,7 @@ import megamek.common.units.Tank;
 import megamek.common.units.VTOL;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.unit.Unit;
 
 /**
@@ -102,6 +103,10 @@ public final class SeatEligibility {
         if ((type == SeatType.PILOT) && (entity instanceof LandAirMek)) {
             // Unlike a role match alone, isRole also checks all four Mek and aerospace skills.
             return person.isRole(PersonnelRole.LAM_PILOT);
+        }
+        if (unit.hasMekCommandConsole() && ((type == SeatType.PILOT) || (type == SeatType.CONSOLE_OPERATOR))
+                  && (!person.hasSkill(SkillType.S_PILOT_MEK) || !person.hasSkill(SkillType.S_GUN_MEK))) {
+            return false;
         }
 
         return switch (type) {
@@ -189,6 +194,7 @@ public final class SeatEligibility {
         }
         return switch (type) {
             case PILOT -> pilotRoleFits(role, entity);
+            case CONSOLE_OPERATOR -> unit.hasMekCommandConsole() && role.isMekWarriorGrouping();
             case DRIVER -> driverRoleFits(role, entity);
             case GUNNER -> gunnerRoleFits(role, entity);
             case CREW -> ((entity instanceof Aero) && !(entity instanceof ConvFighter)) ?

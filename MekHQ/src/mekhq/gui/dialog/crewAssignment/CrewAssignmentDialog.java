@@ -1222,6 +1222,14 @@ public class CrewAssignmentDialog extends JDialog implements CrewUnitBoard.Actio
     }
 
     @Override
+    public void swapConsoleSeats(Unit unit) {
+        boolean swapped = data.plan().swapConsoleSeats(unit);
+        String key = swapped ? "message.consoleSwapped" : "message.consoleSwapRefused";
+        setMessage(getFormattedTextAt(RESOURCE_BUNDLE, key, unit.getName()), !swapped);
+        refresh();
+    }
+
+    @Override
     public void replaceOccupant(Person newcomer, Person occupant) {
         AssignmentPlan plan = data.plan();
         Unit unit = plan.plannedUnitOf(occupant);

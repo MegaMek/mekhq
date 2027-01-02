@@ -152,6 +152,8 @@ final class CrewUnitBoard extends JPanel {
         /** Puts one person in the seat another holds, taking that other person out of the unit. */
         void replaceOccupant(Person newcomer, Person occupant);
 
+        void swapConsoleSeats(Unit unit);
+
         void chooseTargetSeat(SeatType seat);
 
         void chooseTargetTech();
@@ -652,6 +654,9 @@ final class CrewUnitBoard extends JPanel {
 
         if (isOpen) {
             JPanel extras = Hud.transparentPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            if (plan.canSwapConsoleSeats(unit)) {
+                addExtra(extras, "board.swapConsoleSeats", () -> actions.swapConsoleSeats(unit));
+            }
             if (!plan.plannedCrewOf(unit).isEmpty()) {
                 addExtra(extras, "board.removeCrew", () -> actions.removeCrew(unit));
             }
@@ -856,7 +861,7 @@ final class CrewUnitBoard extends JPanel {
         CrewSeat seat = seatCoverage.seat();
         List<Person> staying = new ArrayList<>();
         for (Person person : seat.occupants()) {
-            if (unit.equals(plan.plannedUnitOf(person))) {
+            if (plan.changeFor(person) == null) {
                 staying.add(person);
             }
         }

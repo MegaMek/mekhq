@@ -38,6 +38,7 @@ import static java.lang.Math.floor;
 import static java.lang.Math.max;
 import static megamek.common.board.Board.START_NONE;
 import static megamek.common.equipment.MiscType.F_CARGO;
+import static megamek.common.units.CrewType.COMMAND_CONSOLE;
 import static megamek.common.units.EntityWeightClass.WEIGHT_HEAVY;
 import static megamek.common.units.EntityWeightClass.WEIGHT_LIGHT;
 import static megamek.common.units.EntityWeightClass.WEIGHT_MEDIUM;
@@ -254,6 +255,8 @@ public class Unit implements ITechnology, ILocatable {
     protected int scenarioId;
 
     private final List<Person> drivers;
+    // Command consoles store the pilot first, then the operator. Only a lone operator needs a vacancy marker.
+    private boolean consoleOperatorOnly;
     private final Set<Person> gunners;
     private final List<Person> vesselCrew;
     // Contains unique Id of each Infantry/BA Entity assigned to this unit as
@@ -3840,6 +3843,9 @@ public class Unit implements ITechnology, ILocatable {
         for (Person driver : drivers) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "driverId", driver.getId());
         }
+        if (hasMekCommandConsole() && consoleOperatorOnly) {
+            MHQXMLUtility.writeSimpleXMLTag(pw, indent, "consoleOperatorOnly", true);
+        }
 
         for (Person gunner : gunners) {
             MHQXMLUtility.writeSimpleXMLTag(pw, indent, "gunnerId", gunner.getId());
@@ -4133,6 +4139,8 @@ public class Unit implements ITechnology, ILocatable {
                     }
                 } else if (wn2.getNodeName().equalsIgnoreCase("driverId")) {
                     retVal.drivers.add(new UnitPersonRef(UUID.fromString(wn2.getTextContent())));
+                } else if (wn2.getNodeName().equalsIgnoreCase("consoleOperatorOnly")) {
+                    retVal.consoleOperatorOnly = Boolean.parseBoolean(wn2.getTextContent());
                 } else if (wn2.getNodeName().equalsIgnoreCase("gunnerId")) {
                     retVal.gunners.add(new UnitPersonRef(UUID.fromString(wn2.getTextContent())));
                 } else if (wn2.getNodeName().equalsIgnoreCase("vesselCrewId")) {
@@ -6200,6 +6208,10 @@ public class Unit implements ITechnology, ILocatable {
         // Reset transient data
         getCampaign().clearGameData(entity);
         entity.setCommander(false);
+        if (hasMekCommandConsole()) {
+            // Undo any in-battle swap before resetGameState clears the pilot's acted flag.
+            entity.getCrew().setCurrentPilot(0);
+        }
         entity.getCrew().resetGameState();
         entity.getCrew().setCommandBonus(0);
         entity.getCrew().setInitBonus(0);
@@ -6278,8 +6290,11 @@ public class Unit implements ITechnology, ILocatable {
                 updateCrewSmallArms(crew, slot, null);
             }
 
-            if (crew.getCrewType().getPilotPos() == crew.getCrewType().getGunnerPos()) {
-                // Command console; each crew is assigned as both driver and gunner
+            if (hasMekCommandConsole()) {
+                assignCommandConsoleSeat(getCommandConsolePilot(), 0, gunType, driveType);
+                assignCommandConsoleSeat(getConsoleOperator(), 1, gunType, driveType);
+            } else if (crew.getCrewType().getPilotPos() == crew.getCrewType().getGunnerPos()) {
+                // Aerospace command console; each crew is assigned as both driver and gunner
                 int slot = 0;
                 for (Person p : gunners) {
                     if (p.hasSkill(gunType) &&
@@ -6649,7 +6664,7 @@ public class Unit implements ITechnology, ILocatable {
             entity.getCrew().setOptions(cdrOptions);
 
             // Crew hits for solo pilots are set in updateCrew(), whatever the ability options are
-            if (usesSoloPilot() && !commander.getStatus().isActive()) {
+            if (usesSoloPilot() && !hasMekCommandConsole() && !commander.getStatus().isActive()) {
                 entity.getCrew().setMissing(true, 0);
                 return;
             }
@@ -7193,6 +7208,19 @@ public class Unit implements ITechnology, ILocatable {
         return crew.getPiloting() - getFamiliarityShift(familiarityPilotingShifts, crew.getCurrentPilotIndex());
     }
 
+    private void assignCommandConsoleSeat(@Nullable Person person, int slot, String gunType, String driveType) {
+        if ((person != null) && person.getStatus().isActive()
+                  && person.hasSkill(gunType) && person.hasSkill(driveType)) {
+            assignToCrewSlot(person, slot, gunType, driveType);
+        } else {
+            Crew crew = entity.getCrew();
+            crew.setName("", slot);
+            crew.setNickname("", slot);
+            crew.setExternalIdAsString("-1", slot);
+            crew.setMissing(true, slot);
+        }
+    }
+
     /**
      * Sets the values of a slot in the entity crew for the indicated person.
      */
@@ -7201,8 +7229,10 @@ public class Unit implements ITechnology, ILocatable {
 
         Familiarity familiarity = getCampaign().getCampaignOptions()
                                         .get(CampaignOption.CHASSIS_FAMILIARITY_MODE);
-        int familiarityBonusPiloting = person.getChassisFamiliarityCombatBonus(familiarity, false);
-        int familiarityBonusGunnery = person.getChassisFamiliarityCombatBonus(familiarity, true);
+        // The campaign restores console seats before the occupants' own unit references have been resolved.
+        Entity chassis = hasMekCommandConsole() ? entity : person.getEntityFromUnit();
+        int familiarityBonusPiloting = person.getChassisFamiliarityCombatBonus(familiarity, chassis, false);
+        int familiarityBonusGunnery = person.getChassisFamiliarityCombatBonus(familiarity, chassis, true);
 
         entity.getCrew().setName(person.getFullTitle(), slot);
         entity.getCrew().setNickname(person.getCallsign(), slot);
@@ -7904,6 +7934,51 @@ public class Unit implements ITechnology, ILocatable {
     }
 
     public void addPilotOrSoldier(final Person person, final @Nullable Unit oldUnit, final boolean useTransfers) {
+        addPilotOrSoldier(person, oldUnit, useTransfers, false);
+    }
+
+    public boolean hasMekCommandConsole() {
+        return (entity instanceof Mek) && (entity.getCrew() != null)
+                     && (entity.getCrew().getCrewType() == COMMAND_CONSOLE);
+    }
+
+    public @Nullable Person getCommandConsolePilot() {
+        return hasMekCommandConsole() && !drivers.isEmpty() && !consoleOperatorOnly ? drivers.getFirst() : null;
+    }
+
+    public @Nullable Person getConsoleOperator() {
+        if (!hasMekCommandConsole() || drivers.isEmpty()) {
+            return null;
+        }
+        return (drivers.size() == 2 || consoleOperatorOnly) ? drivers.getLast() : null;
+    }
+
+    /** Assigns the second seat even when the pilot has not been assigned yet. */
+    public void addConsoleOperator(Person person, @Nullable Unit oldUnit, boolean useTransfers) {
+        if (!hasMekCommandConsole() || (getConsoleOperator() != null)) {
+            throw new IllegalStateException("No open 'Mek command console operator seat");
+        }
+        addPilotOrSoldier(person, oldUnit, useTransfers, true);
+    }
+
+    /** Changes seats without removing crew from their unit or recording a transfer. */
+    public void swapCommandConsoleSeats() {
+        if (!hasMekCommandConsole() || drivers.isEmpty()) {
+            throw new IllegalStateException("No 'Mek command console crew to swap");
+        }
+        if (drivers.size() == 1) {
+            consoleOperatorOnly = !consoleOperatorOnly;
+        } else {
+            Collections.swap(drivers, 0, 1);
+        }
+        resetPilotAndEntity();
+        for (Person driver : drivers) {
+            MekHQ.triggerEvent(new PersonCrewAssignmentEvent(campaign, driver, this));
+        }
+    }
+
+    private void addPilotOrSoldier(final Person person, final @Nullable Unit oldUnit, final boolean useTransfers,
+          final boolean consoleOperator) {
         Objects.requireNonNull(person);
 
         if ((entity instanceof LandAirMek) && !person.isRole(PersonnelRole.LAM_PILOT)) {
@@ -7918,7 +7993,13 @@ public class Unit implements ITechnology, ILocatable {
         ensurePersonIsRegistered(person);
         final PersonnelRole seatRole = getDriverRole();
         final boolean hadFreeSeat = hasFreeSeatFor(seatRole);
-        drivers.add(person);
+        if (hasMekCommandConsole() && consoleOperatorOnly) {
+            drivers.addFirst(person);
+            consoleOperatorOnly = false;
+        } else {
+            consoleOperatorOnly = consoleOperator && drivers.isEmpty();
+            drivers.add(person);
+        }
         // Multi-crew cockpits should not set the pilot to the gunner position
         if (entity.getCrew().getCrewType().getPilotPos() == entity.getCrew().getCrewType().getGunnerPos()) {
             gunners.add(person);
@@ -7971,6 +8052,9 @@ public class Unit implements ITechnology, ILocatable {
         if (this.equals(person.getUnit())) {
             wasCrew = true;
             person.setUnit(null);
+        }
+        if (hasMekCommandConsole() && drivers.contains(person)) {
+            consoleOperatorOnly = (drivers.size() == 2) && person.equals(drivers.getFirst());
         }
         wasCrew |= drivers.remove(person);
         wasCrew |= gunners.remove(person);
@@ -8037,6 +8121,9 @@ public class Unit implements ITechnology, ILocatable {
         boolean isDriver = drivers.contains(person);
         boolean isGunner = gunners.contains(person);
         if (isDriver && isGunner) {
+            if (hasMekCommandConsole()) {
+                return person.equals(getConsoleOperator()) ? CrewSeat.CONSOLE_OPERATOR : CrewSeat.CONSOLE_PILOT;
+            }
             return CrewSeat.PILOT_OR_SOLDIER;
         } else if (isDriver) {
             return CrewSeat.DRIVER;
@@ -8063,6 +8150,8 @@ public class Unit implements ITechnology, ILocatable {
      */
     public boolean hasOpenCrewSeat(final CrewSeat crewSeat) {
         return switch (crewSeat) {
+            case CONSOLE_PILOT -> hasMekCommandConsole() && (getCommandConsolePilot() == null);
+            case CONSOLE_OPERATOR -> hasMekCommandConsole() && (getConsoleOperator() == null);
             case PILOT_OR_SOLDIER -> usesSoldiers() ? canTakeMoreGunners() : canTakeMoreDrivers();
             case DRIVER -> canTakeMoreDrivers();
             case GUNNER -> canTakeMoreGunners();
@@ -8085,7 +8174,8 @@ public class Unit implements ITechnology, ILocatable {
      */
     public void addToCrewSeat(final Person person, final CrewSeat crewSeat) {
         switch (crewSeat) {
-            case PILOT_OR_SOLDIER -> addPilotOrSoldier(person);
+            case PILOT_OR_SOLDIER, CONSOLE_PILOT -> addPilotOrSoldier(person);
+            case CONSOLE_OPERATOR -> addConsoleOperator(person, null, false);
             case DRIVER -> addDriver(person);
             case GUNNER -> addGunner(person);
             case VESSEL_CREW -> addVesselCrew(person);
@@ -8199,7 +8289,9 @@ public class Unit implements ITechnology, ILocatable {
             return departedCrew;
         }
 
+        Person operator = getConsoleOperator();
         drivers.removeIf(hasDeparted);
+        consoleOperatorOnly = (drivers.size() == 1) && drivers.getFirst().equals(operator);
         gunners.removeIf(hasDeparted);
         vesselCrew.removeIf(hasDeparted);
         if ((navigator != null) && hasDeparted.test(navigator)) {
@@ -10001,6 +10093,9 @@ public class Unit implements ITechnology, ILocatable {
                 drivers.set(ii, campaign.getPlayerForce().getHumanResources().getPerson(id1));
                 if (drivers.get(ii) == null) {
                     LOGGER.error("Unit {} ('{}') references missing driver {}", getId(), getName(), driver.getId());
+                    if (hasMekCommandConsole()) {
+                        consoleOperatorOnly = (ii == 0) && (drivers.size() == 2);
+                    }
                     drivers.remove(ii);
                 }
             }

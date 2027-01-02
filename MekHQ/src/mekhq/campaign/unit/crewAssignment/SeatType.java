@@ -46,6 +46,8 @@ package mekhq.campaign.unit.crewAssignment;
 public enum SeatType {
     /** A 'Mek, ProtoMek or aerospace fighter pilot; filled with {@code addPilotOrSoldier}. */
     PILOT,
+    /** A second MekWarrior who can take over piloting a command console 'Mek. */
+    CONSOLE_OPERATOR,
     /** A vehicle driver, or a VTOL, conventional fighter or vessel pilot; filled with {@code addDriver}. */
     DRIVER,
     /** A gunner on a unit whose pilot does not also fire its weapons; filled with {@code addGunner}. */
@@ -65,6 +67,7 @@ public enum SeatType {
      * @return {@code true} if this seat holds at most one person
      */
     public boolean isSingleSeat() {
-        return (this == NAVIGATOR) || (this == TECH_OFFICER) || (this == CONSOLE_COMMANDER);
+        return (this == NAVIGATOR) || (this == TECH_OFFICER) || (this == CONSOLE_COMMANDER)
+                     || (this == CONSOLE_OPERATOR);
     }
 }

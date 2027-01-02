@@ -176,12 +176,30 @@ public final class CrewAssignmentService {
         // altogether is always logged as a removal
         final List<StagedAssignment> applied = new ArrayList<>();
         for (StagedAssignment change : toApply) {
-            if (change.fromUnit() != null) {
+            if ((change.fromUnit() != null) && !change.changesConsoleSeat()) {
                 change.fromUnit().remove(change.person(), !(useTransfers && !change.isRemoval()));
             }
             if (change.isRemoval()) {
                 applied.add(change);
             }
+        }
+
+        // A console seat change is not a transfer. Move the remaining crew before filling either vacancy.
+        for (StagedAssignment change : toApply) {
+            if (!change.changesConsoleSeat()) {
+                continue;
+            }
+            Unit unit = change.toUnit();
+            Person occupant = (change.toSeat() == SeatType.PILOT) ?
+                                    unit.getCommandConsolePilot() : unit.getConsoleOperator();
+            if ((occupant != null) && !toApply.contains(plan.changeFor(occupant))) {
+                skipped.add(new Problem(change, Reason.SEAT_FULL));
+                continue;
+            }
+            if (!change.person().equals(occupant)) {
+                unit.swapCommandConsoleSeats();
+            }
+            applied.add(change);
         }
 
         // 2. Temporary crew
@@ -196,7 +214,7 @@ public final class CrewAssignmentService {
 
         // 3. Everyone moving into a seat takes it
         for (StagedAssignment change : toApply) {
-            if (change.isRemoval()) {
+            if (change.isRemoval() || change.changesConsoleSeat()) {
                 continue;
             }
             final Person person = change.person();
@@ -290,6 +308,7 @@ public final class CrewAssignmentService {
           final @Nullable Unit oldUnit, final boolean isTransfer) {
         switch (type) {
             case PILOT, SOLDIER -> unit.addPilotOrSoldier(person, oldUnit, isTransfer);
+            case CONSOLE_OPERATOR -> unit.addConsoleOperator(person, oldUnit, isTransfer);
             case DRIVER -> unit.addDriver(person, isTransfer);
             case GUNNER -> unit.addGunner(person, isTransfer);
             case CREW -> unit.addVesselCrew(person, isTransfer);
