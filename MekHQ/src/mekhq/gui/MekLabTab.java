@@ -93,7 +93,6 @@ import megameklab.ui.mek.BMStructureTab;
 import megameklab.ui.protoMek.PMBuildTab;
 import megameklab.ui.protoMek.PMEquipmentTab;
 import megameklab.ui.protoMek.PMStructureTab;
-import megameklab.ui.supportVehicle.SVArmorTab;
 import megameklab.ui.supportVehicle.SVBuildTab;
 import megameklab.ui.supportVehicle.SVEquipmentTab;
 import megameklab.ui.supportVehicle.SVStructureTab;
@@ -1171,7 +1170,7 @@ public class MekLabTab extends CampaignGuiTab {
             buildTab.addRefreshedListener(this);
             fluffTab.setRefreshedListener(this);
 
-            addTab("Structure", new FastJScrollPane(structureTab));
+            addTab("Structure/Armor", new FastJScrollPane(structureTab));
             addTab("Equipment", new FastJScrollPane(equipmentTab));
             addTab("Build", new FastJScrollPane(buildTab));
             addTab("Fluff", new FastJScrollPane(fluffTab));
@@ -1275,7 +1274,6 @@ public class MekLabTab extends CampaignGuiTab {
     private class supportVehiclePanel extends EntityPanel {
         private final Entity entity;
         private SVStructureTab structureTab;
-        private SVArmorTab armorTab;
         private SVEquipmentTab equipmentTab;
         private SVBuildTab buildTab;
         private TransportTab transportTab;
@@ -1296,21 +1294,18 @@ public class MekLabTab extends CampaignGuiTab {
 
             structureTab = new SVStructureTab(this);
             structureTab.setAsCustomization();
-            armorTab = new SVArmorTab(this, getTechManager());
             equipmentTab = new SVEquipmentTab(this);
             buildTab = new SVBuildTab(this);
             transportTab = new TransportTab(this);
             previewTab = new PreviewTab((this));
             FluffTab fluffTab = new FluffTab(this);
             structureTab.addRefreshedListener(this);
-            armorTab.addRefreshedListener(this);
             equipmentTab.addRefreshedListener(this);
             buildTab.addRefreshedListener(this);
             transportTab.addRefreshedListener(this);
             fluffTab.setRefreshedListener(this);
 
-            addTab("Structure", new FastJScrollPane(structureTab));
-            addTab("Armor", new FastJScrollPane(armorTab));
+            addTab("Structure/Armor", new FastJScrollPane(structureTab));
             addTab("Equipment", new FastJScrollPane(equipmentTab));
             addTab("Build", new FastJScrollPane(buildTab));
             addTab("Transport", new FastJScrollPane(transportTab));
@@ -1322,7 +1317,6 @@ public class MekLabTab extends CampaignGuiTab {
         @Override
         public void refreshAll() {
             structureTab.refresh();
-            armorTab.refresh();
             equipmentTab.refresh();
             buildTab.refresh();
             transportTab.refresh();
@@ -1334,7 +1328,6 @@ public class MekLabTab extends CampaignGuiTab {
 
         @Override
         public void refreshArmor() {
-            armorTab.refresh();
             refreshSummary();
         }
 
@@ -1446,7 +1439,7 @@ public class MekLabTab extends CampaignGuiTab {
             fluffTab.setRefreshedListener(this);
             previewTab = new PreviewTab(this);
 
-            addTab("Structure", new FastJScrollPane(structureTab));
+            addTab("Structure/Armor", new FastJScrollPane(structureTab));
             addTab("Equipment", new FastJScrollPane(equipmentTab));
             addTab("Assign Criticals", new FastJScrollPane(buildTab));
             addTab("Fluff", new FastJScrollPane(fluffTab));
