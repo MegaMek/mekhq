@@ -2370,9 +2370,7 @@ public class AtBDynamicScenarioFactory {
                     continue;
                 }
 
-                scenario.addScenarioModifier(scenarioMod);
-
-                if (scenarioMod.getBlockFurtherEvents()) {
+                if (scenario.addScenarioModifier(scenarioMod) && scenarioMod.getBlockFurtherEvents()) {
                     break;
                 }
             }
@@ -2387,9 +2385,7 @@ public class AtBDynamicScenarioFactory {
      * @param when     Before or after force generation
      */
     public static void applyScenarioModifiers(AtBDynamicScenario scenario, Campaign campaign, EventTiming when) {
-        for (AtBScenarioModifier scenarioMod : scenario.getScenarioModifiers()) {
-            scenarioMod.processModifier(scenario, campaign, when);
-        }
+        scenario.applyModifiersFrom(0, campaign, when);
     }
 
     /**

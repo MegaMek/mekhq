@@ -33,6 +33,9 @@
  */
 package mekhq.gui.dialog;
 
+import static mekhq.utilities.MHQInternationalization.getFormattedTextAt;
+import static mekhq.utilities.MHQInternationalization.getTextAt;
+
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
@@ -46,7 +49,9 @@ import java.io.File;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.ResourceBundle;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -67,8 +72,8 @@ import mekhq.campaign.Campaign;
 import mekhq.campaign.digitalGM.stratCon.StratConRulesManager;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.*;
+import mekhq.campaign.mission.scenarios.AtBDynamicScenario.ModifierAddition;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
-import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier.EventTiming;
 import mekhq.gui.CampaignGUI;
 import mekhq.gui.FileDialogs;
 import mekhq.gui.model.BotForceTableModel;
@@ -81,6 +86,7 @@ import mekhq.gui.utilities.MarkdownEditorPanel;
  */
 public class CustomizeScenarioDialog extends JDialog {
     private static final MMLogger LOGGER = MMLogger.create(CustomizeScenarioDialog.class);
+    private static final String RESOURCE_BUNDLE = "mekhq.resources.CustomizeScenarioDialog";
 
     // region Variable declarations
     private final JFrame frame;
@@ -93,6 +99,7 @@ public class CustomizeScenarioDialog extends JDialog {
     private PlanetaryConditions planetaryConditions;
     private final Player player;
     private final List<BotForce> botForces;
+    private final Map<BotForce, ScenarioForceTemplate> botForceTemplates = new HashMap<>();
 
     // map parameters
     private int mapSizeX;
@@ -192,7 +199,14 @@ public class CustomizeScenarioDialog extends JDialog {
 
         botForces = new ArrayList<>();
         for (BotForce bf : this.scenario.getBotForces()) {
-            botForces.add(bf.clone());
+            BotForce copy = bf.clone();
+            botForces.add(copy);
+            if (scenario instanceof AtBDynamicScenario dynamicScenario) {
+                ScenarioForceTemplate template = dynamicScenario.getBotForceTemplates().get(bf);
+                if (template != null) {
+                    botForceTemplates.put(copy, template);
+                }
+            }
         }
         forcesModel = new BotForceTableModel(botForces, campaign);
 
@@ -307,19 +321,15 @@ public class CustomizeScenarioDialog extends JDialog {
         gbc.insets = new Insets(5, 5, 0, 0);
         panInfo.add(btnDeployment, gbc);
 
-        if (scenario.getStatus().isCurrent() && (scenario instanceof AtBDynamicScenario)) {
+        if (scenario.getStatus().isCurrent() && (scenario instanceof AtBDynamicScenario dynamicScenario)) {
             gbc.gridx = 0;
             gbc.gridy++;
             gbc.gridwidth = 1;
 
             modifierBox = new JComboBox<>();
-            EventTiming scenarioState = scenario.getNumBots() > 0 ?
-                                              EventTiming.PostForceGeneration :
-                                              EventTiming.PreForceGeneration;
-
             for (String modifierKey : AtBScenarioModifier.getOrderedModifierKeys()) {
                 AtBScenarioModifier modifier = AtBScenarioModifier.getScenarioModifier(modifierKey);
-                if (modifier != null && modifier.getEventTiming() == scenarioState) {
+                if ((modifier != null) && dynamicScenario.canAddModifierFromEditor(modifier)) {
                     modifierBox.addItem(modifierKey);
                 }
             }
@@ -485,6 +495,9 @@ public class CustomizeScenarioDialog extends JDialog {
         }
         scenario.setDate(date);
         scenario.setBotForces(botForces);
+        if (scenario instanceof AtBDynamicScenario dynamicScenario) {
+            dynamicScenario.setBotForceTemplates(botForceTemplates);
+        }
         scenario.setScenarioObjectives(objectives);
         scenario.resetLoot();
         for (Loot loot : lootModel.getAllLoot()) {
@@ -1157,6 +1170,7 @@ public class CustomizeScenarioDialog extends JDialog {
         int row = forcesTable.getSelectedRow();
         if (-1 != row) {
             botForces.remove(row);
+            botForceTemplates.remove(bf);
             checkForceDelete(nameRemove);
             refreshObjectiveTable();
         }
@@ -1204,26 +1218,53 @@ public class CustomizeScenarioDialog extends JDialog {
      * @param event Event for the 'add modifier' button
      */
     private void btnAddModifierActionPerformed(ActionEvent event) {
-        AtBDynamicScenario scenarioPtr = (AtBDynamicScenario) scenario;
-        Object modifierObject = modifierBox.getSelectedItem();
-        if (modifierObject instanceof String modifier) {
-            AtBScenarioModifier modifierPtr = AtBScenarioModifier.getScenarioModifier(modifier);
-            if (modifierPtr != null) {
-                // Before the scenario is finalized, hand the modifier to the scenario instead, so finalizing runs both
-                // its pre- and post-force-generation steps (ambush logic needs the latter). Processing it here as well
-                // would apply it twice.
-                if ((scenarioPtr.getNumBots() == 0) && !scenarioPtr.isFinalized()) {
-                    scenarioPtr.addScenarioModifier(modifierPtr);
-                    return;
-                }
+        if (!(modifierBox.getSelectedItem() instanceof String key)) {
+            return;
+        }
+        AtBScenarioModifier modifier = AtBScenarioModifier.getScenarioModifier(key);
+        if (modifier == null) {
+            return;
+        }
 
-                EventTiming timing = scenarioPtr.getNumBots() > 0 ?
-                                           EventTiming.PostForceGeneration :
-                                           EventTiming.PreForceGeneration;
+        ModifierAddition result = applyModifierToEdits((AtBDynamicScenario) scenario, modifier);
+        String messageKey = switch (result) {
+            case SKILL_CONFLICT -> "modifier.skillConflict";
+            case SKILL_SKIPPED -> "modifier.skillSkipped";
+            case NOT_APPLICABLE -> "modifier.notApplicable";
+            case ADDED -> null;
+        };
+        if (messageKey != null) {
+            JOptionPane.showMessageDialog(this, getFormattedTextAt(RESOURCE_BUNDLE, messageKey, key),
+                  getTextAt(RESOURCE_BUNDLE, "addEventButton.text"), JOptionPane.INFORMATION_MESSAGE);
+        }
 
-                modifierPtr.processModifier(scenarioPtr, campaign, timing);
-                txtDesc.setText(txtDesc.getText() + "\n\n" + modifierPtr.getAdditionalBriefingText());
+        if (result.wasAdded()) {
+            refreshForcesTable();
+            objectiveModel.setData(objectives);
+        }
+    }
+
+    private ModifierAddition applyModifierToEdits(AtBDynamicScenario dynamicScenario, AtBScenarioModifier modifier) {
+        // Done writes the working copies back, so apply changes to those same forces and objectives.
+        List<BotForce> originalForces = scenario.getBotForces();
+        Map<BotForce, ScenarioForceTemplate> originalTemplates = dynamicScenario.getBotForceTemplates();
+        List<ScenarioObjective> originalObjectives = scenario.getScenarioObjectives();
+        String originalDescription = scenario.getDescription();
+        try {
+            scenario.setBotForces(botForces);
+            dynamicScenario.setBotForceTemplates(botForceTemplates);
+            scenario.setScenarioObjectives(objectives);
+            scenario.setDesc(txtDesc.getText());
+            ModifierAddition result = dynamicScenario.addModifierFromEditor(modifier, campaign);
+            if (result.wasAdded() && !txtDesc.getText().equals(scenario.getDescription())) {
+                txtDesc.setText(scenario.getDescription());
             }
+            return result;
+        } finally {
+            scenario.setBotForces(originalForces);
+            dynamicScenario.setBotForceTemplates(originalTemplates);
+            scenario.setScenarioObjectives(originalObjectives);
+            scenario.setDesc(originalDescription);
         }
     }
 

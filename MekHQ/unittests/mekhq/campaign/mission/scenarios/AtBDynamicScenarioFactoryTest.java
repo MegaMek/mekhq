@@ -47,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.lenient;
@@ -87,8 +88,13 @@ import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.force.CombatTeam;
 import mekhq.campaign.force.Formation;
 import mekhq.campaign.force.PlayerForce;
+import mekhq.campaign.mission.contract.AbstractContract;
+import mekhq.campaign.mission.scenarios.AtBDynamicScenario.ModifierAddition;
+import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.ForceAlignment;
 import mekhq.campaign.mission.scenarios.ScenarioForceTemplate.SynchronizedDeploymentType;
+import mekhq.campaign.mission.scenarios.ScenarioMapParameters.MapLocation;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
+import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier.EventTiming;
 import mekhq.campaign.mission.utilities.CombatRole;
 import mekhq.campaign.personnel.skills.RandomSkillPreferences;
 import mekhq.campaign.unit.Unit;
@@ -102,6 +108,7 @@ import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
 import org.w3c.dom.DOMException;
 import org.xml.sax.InputSource;
@@ -670,6 +677,239 @@ class AtBDynamicScenarioFactoryTest {
         int actual = AtBDynamicScenarioFactory.calculateEffectiveBV(scenario, campaign, false);
 
         assertEquals(3000, actual);
+    }
+
+    @Test
+    void pivotalEngagementKeepsVeteransAndMekBaseReinforcementsWhenRookiesRoll() {
+        ScenarioTemplate template = ScenarioTemplate.Deserialize(
+              MHQConstants.STRAT_CON_SCENARIO_TEMPLATE_PATH + "Pivotal Engagement.json");
+        assertNotNull(template);
+        AtBScenarioModifier veterans = loadModifier("Veterans.json");
+        AtBScenarioModifier reinforcements = loadModifier("EnemyMekReinforcements.json");
+        AtBScenarioModifier rookies = loadModifier("Rookies.json");
+        CampaignOptions options = campaign.getCampaignOptions();
+        when(options.get(CampaignOption.USE_PLANETARY_CONDITIONS)).thenReturn(false);
+        when(options.get(CampaignOption.USE_LIGHT_CONDITIONS)).thenReturn(false);
+        when(options.get(CampaignOption.USE_WEATHER_CONDITIONS)).thenReturn(false);
+        when(options.get(CampaignOption.SCENARIO_MOD_MAX)).thenReturn(1);
+        when(options.get(CampaignOption.SCENARIO_MOD_CHANCE)).thenReturn(100);
+        AbstractContract contract = regularEnemyContract();
+
+        AtBDynamicScenario scenario;
+        try (MockedStatic<AtBScenarioModifier> modifiers = mockStatic(AtBScenarioModifier.class)) {
+            modifiers.when(AtBScenarioModifier::getScenarioModifiers).thenReturn(Map.of("Veterans.json", veterans));
+            modifiers.when(() -> AtBScenarioModifier.getRandomBattleModifier(MapLocation.AllGroundTerrain))
+                  .thenReturn(rookies);
+            scenario = AtBDynamicScenarioFactory.initializeScenarioFromTemplate(template, contract, campaign);
+            scenario.addScenarioModifier(reinforcements);
+            AtBDynamicScenarioFactory.setScenarioModifiers(options, scenario, false, false);
+            modifiers.verify(() -> AtBScenarioModifier.getRandomBattleModifier(MapLocation.AllGroundTerrain));
+        }
+
+        Entity original = getShadowHawk();
+        Entity reinforcement = getShadowHawk();
+        reinforcement.getCrew().setGunnery(4, 0);
+        reinforcement.getCrew().setPiloting(5, 0);
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(original)), campaign);
+        // Stand in for the random force draw, but run the real briefing and skill changes in generation order.
+        try (MockedStatic<AtBDynamicScenarioFactory> factory = mockStatic(AtBDynamicScenarioFactory.class)) {
+            factory.when(() -> AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign,
+                  EventTiming.PostForceGeneration)).thenCallRealMethod();
+            factory.when(() -> AtBDynamicScenarioFactory.generateForce(eq(scenario), eq(contract), eq(campaign),
+                  anyInt(), anyInt(), anyInt(), eq(reinforcements.getForceDefinition()), eq(true)))
+                  .thenAnswer(invocation -> {
+                      scenario.addBotForce(new BotForce("Mek Base", 2, 1, List.of(reinforcement)), campaign);
+                      return 1;
+                  });
+            AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+        }
+
+        assertEquals(3, original.getCrew().getGunnery());
+        assertEquals(4, original.getCrew().getPiloting());
+        assertEquals(2, scenario.getNumBots());
+        assertEquals(4, reinforcement.getCrew().getGunnery());
+        assertEquals(5, reinforcement.getCrew().getPiloting());
+        assertEquals(template.detailedBriefing + "\n\n" + veterans.getAdditionalBriefingText() + "\n\n"
+                           + reinforcements.getAdditionalBriefingText(), scenario.getDescription());
+        assertEquals(List.of(veterans, reinforcements), scenario.getScenarioModifiers());
+    }
+
+    @Test
+    void rookiesFirstBlocksLinkedVeteransButNotAlliedSkillsOrOtherEffects() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        AtBScenarioModifier rookies = loadModifier("Rookies.json");
+        AtBScenarioModifier veterans = loadModifier("Veterans.json");
+        AtBScenarioModifier allied = veterans.clone();
+        allied.setEventRecipient(ForceAlignment.Allied);
+        allied.setModifierName("Allied veterans");
+        AtBScenarioModifier delay = new AtBScenarioModifier();
+        delay.setModifierName("Delay");
+        delay.setEventRecipient(ForceAlignment.Opposing);
+        delay.setReinforcementDelayReduction(2);
+        delay.setEventTiming(EventTiming.PostForceGeneration);
+        delay.getLinkedModifiers().put("Veterans.json", "Linked veterans");
+
+        scenario.addScenarioModifier(rookies);
+        try (MockedStatic<AtBScenarioModifier> modifiers = mockStatic(AtBScenarioModifier.class)) {
+            modifiers.when(() -> AtBScenarioModifier.getScenarioModifier("Veterans.json")).thenReturn(veterans);
+            scenario.addScenarioModifier(delay);
+        }
+        scenario.addScenarioModifier(allied);
+        Entity enemy = getShadowHawk();
+        Entity ally = getShadowHawk();
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        scenario.addBotForce(new BotForce("Allies", 1, 1, List.of(ally)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+
+        assertEquals(List.of(rookies, delay, allied), scenario.getScenarioModifiers());
+        assertEquals(5, enemy.getCrew().getGunnery());
+        assertEquals(3, ally.getCrew().getGunnery());
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+    }
+
+    @Test
+    void preGenerationSkillAdjustmentDoesNotBlockTheFirstPostGenerationAdjustment() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        AtBScenarioModifier early = new AtBScenarioModifier();
+        early.setEventTiming(EventTiming.PreForceGeneration);
+        early.setEventRecipient(ForceAlignment.Opposing);
+        early.setSkillAdjustment(-1);
+        early.setReinforcementDelayReduction(2);
+        scenario.addScenarioModifier(early);
+        scenario.addScenarioModifier(loadModifier("Veterans.json"));
+        scenario.addScenarioModifier(loadModifier("Rookies.json"));
+
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PreForceGeneration);
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+
+        Entity enemy = getShadowHawk();
+        enemy.getCrew().setGunnery(4, 0);
+        enemy.getCrew().setPiloting(5, 0);
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+
+        assertEquals(3, enemy.getCrew().getGunnery());
+        assertEquals(4, enemy.getCrew().getPiloting());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void editorRejectsConflictingSkillsBeforeAndAfterGeneration(boolean finalized) {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        scenario.setDesc("Briefing");
+        Entity enemy = getShadowHawk();
+        if (finalized) {
+            scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+            scenario.setFinalized(true);
+        }
+
+        AtBScenarioModifier veterans = loadModifier("Veterans.json");
+        AtBScenarioModifier elites = loadModifier("Elites.json");
+        assertTrue(scenario.canAddModifierFromEditor(elites));
+        assertEquals(ModifierAddition.ADDED, scenario.addModifierFromEditor(veterans, campaign));
+        assertEquals(ModifierAddition.SKILL_CONFLICT, scenario.addModifierFromEditor(elites, campaign));
+        if (!finalized) {
+            assertEquals("Briefing", scenario.getDescription());
+            scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+            AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+        }
+
+        assertEquals(3, enemy.getCrew().getGunnery());
+        assertEquals("Briefing\n\n" + veterans.getAdditionalBriefingText(), scenario.getDescription());
+    }
+
+    @Test
+    void editorKeepsDelayWithoutRepeatingVeteransOrChangingTheSharedModifier() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        AtBScenarioModifier veterans = loadModifier("Veterans.json");
+        scenario.addScenarioModifier(veterans);
+        Entity enemy = getShadowHawk();
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+        scenario.setFinalized(true);
+        String briefing = scenario.getDescription();
+        Entity reinforcement = getShadowHawk();
+        reinforcement.getCrew().setGunnery(4, 0);
+        scenario.addBotForce(new BotForce("Reinforcements", 2, 1, List.of(reinforcement)), campaign);
+
+        AtBScenarioModifier mixed = loadModifier("Rookies.json");
+        mixed.setReinforcementDelayReduction(2);
+        String originalText = mixed.getAdditionalBriefingText();
+        assertEquals(ModifierAddition.SKILL_SKIPPED, scenario.addModifierFromEditor(mixed, campaign));
+
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+        assertEquals(3, enemy.getCrew().getGunnery());
+        assertEquals(4, reinforcement.getCrew().getGunnery());
+        assertEquals(briefing, scenario.getDescription());
+        assertEquals(-1, mixed.getSkillAdjustment());
+        assertEquals(originalText, mixed.getAdditionalBriefingText());
+    }
+
+    @Test
+    void zeroAdjustmentNeitherClaimsTheTeamNorResetsItsCrews() {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        AtBScenarioModifier zero = new AtBScenarioModifier();
+        zero.setEventTiming(EventTiming.PostForceGeneration);
+        zero.setEventRecipient(ForceAlignment.Opposing);
+        zero.setSkillAdjustment(0);
+        zero.setReinforcementDelayReduction(2);
+        scenario.addScenarioModifier(zero);
+        assertTrue(scenario.addScenarioModifier(loadModifier("Veterans.json")));
+        Entity enemy = getShadowHawk();
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+        assertEquals(3, enemy.getCrew().getGunnery());
+
+        assertEquals(ModifierAddition.ADDED, scenario.addModifierFromEditor(zero, campaign));
+        assertEquals(3, enemy.getCrew().getGunnery());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "Desert, 3", "Forest, 5" })
+    void firstApplicableSkillModifierUsesFinalTerrain(String terrain, int expectedGunnery) {
+        AtBDynamicScenario scenario = new AtBDynamicScenario();
+        scenario.setMissionId(regularEnemyContract().getId());
+        ScenarioTemplate template = new ScenarioTemplate();
+        template.mapParameters.setMapLocation(MapLocation.SpecificGroundTerrain);
+        scenario.setTemplate(template);
+        AtBScenarioModifier veterans = loadModifier("Veterans.json");
+        veterans.setAllowedMapLocations(List.of(MapLocation.SpecificGroundTerrain));
+        veterans.setAllowedTerrainTypes(List.of("Desert"));
+        scenario.addScenarioModifier(veterans);
+        AtBScenarioModifier rookies = loadModifier("Rookies.json");
+        rookies.setReinforcementDelayReduction(2);
+        scenario.addScenarioModifier(rookies);
+
+        scenario.setTerrainType(terrain);
+        Entity enemy = getShadowHawk();
+        scenario.addBotForce(new BotForce("OpFor", 2, 1, List.of(enemy)), campaign);
+        AtBDynamicScenarioFactory.applyScenarioModifiers(scenario, campaign, EventTiming.PostForceGeneration);
+
+        assertEquals(expectedGunnery, enemy.getCrew().getGunnery());
+        assertEquals(2, scenario.getHostileReinforcementDelayReduction());
+        AtBScenarioModifier winner = terrain.equals("Desert") ? veterans : rookies;
+        assertEquals("\n\n" + winner.getAdditionalBriefingText(), scenario.getDescription());
+    }
+
+    private AbstractContract regularEnemyContract() {
+        AbstractContract contract = mock(AbstractContract.class);
+        when(contract.getEnemyForceSkill()).thenReturn(SkillLevel.REGULAR);
+        when(contract.getEnemyFactionCode()).thenReturn("CC");
+        when(campaign.getContract(contract.getId())).thenReturn(contract);
+        return contract;
+    }
+
+    private static AtBScenarioModifier loadModifier(String name) {
+        AtBScenarioModifier modifier = AtBScenarioModifier.Deserialize("./data/scenariomodifiers/" + name);
+        assertNotNull(modifier);
+        modifier.setModifierName(name);
+        return modifier;
     }
 
     @Test
