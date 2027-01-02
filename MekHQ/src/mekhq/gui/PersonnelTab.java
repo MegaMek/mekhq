@@ -87,6 +87,7 @@ import mekhq.gui.baseComponents.roundedComponents.RoundedJButton;
 import mekhq.gui.baseComponents.roundedComponents.RoundedLineBorder;
 import mekhq.gui.baseComponents.tables.MHQTable;
 import mekhq.gui.dialog.FamilyTreeDialog;
+import mekhq.gui.dialog.PersonPortraitDialog;
 import mekhq.gui.dialog.trainingConsole.TrainingConsole;
 import mekhq.gui.enums.MHQTabType;
 import mekhq.gui.enums.PersonnelFilter;
@@ -594,7 +595,7 @@ public final class PersonnelTab extends CampaignGuiTab {
         int row = personnelTable.getSelectedRow();
         if (row < 0) {
             if (pinnedPerson != null) {
-                scrollPersonnelView.setViewportView(new PersonViewPanel(pinnedPerson, getCampaign(), getCampaignGui()));
+                showPerson(pinnedPerson);
                 SwingUtilities.invokeLater(() -> scrollPersonnelView.getVerticalScrollBar().setValue(0));
             } else {
                 scrollPersonnelView.setViewportView(null);
@@ -603,10 +604,18 @@ public final class PersonnelTab extends CampaignGuiTab {
         }
         pinnedPerson = null;
         Person selectedPerson = getPersonnelTableModel().getRow(personnelTable.convertRowIndexToModel(row));
-        scrollPersonnelView.setViewportView(new PersonViewPanel(selectedPerson, getCampaign(), getCampaignGui()));
+        showPerson(selectedPerson);
         // This odd code is to make sure that the scrollbar stays at the top
         // I can't just call it here, because it ends up getting reset somewhere later
         SwingUtilities.invokeLater(() -> scrollPersonnelView.getVerticalScrollBar().setValue(0));
+    }
+
+    /** Shows someone's details; a click on their picture changes it. */
+    private void showPerson(Person person) {
+        PersonViewPanel personView = new PersonViewPanel(person, getCampaign(), getCampaignGui());
+        personView.setPortraitAction(() -> PersonPortraitDialog.changePortrait(getFrame(), getCampaign(), person,
+              List.of(person)));
+        scrollPersonnelView.setViewportView(personView);
     }
 
     public List<Person> getSelectedPersons() {

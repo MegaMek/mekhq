@@ -1185,7 +1185,10 @@ public final class CommandGenerator {
         }
         CampaignOptions campaignOptions = campaign.getCampaignOptions();
         boolean tracksImplants = options.isUseImplants();
+        boolean hasTrackedImplants = campaignOptions.get(CampaignOption.USE_IMPLANTS);
         campaignOptions.set(CampaignOption.USE_IMPLANTS, tracksImplants);
+        // people who were in the campaign before this command may have implants that now show, or no longer do
+        campaign.getPlayerForce().getHumanResources().updatePortraitsOnImplantOption(campaign, hasTrackedImplants);
 
         IOption neuralInterface = campaign.getGameOptions()
                                         .getOption(OptionsConstants.ADVANCED_NEURAL_INTERFACE_MODE);

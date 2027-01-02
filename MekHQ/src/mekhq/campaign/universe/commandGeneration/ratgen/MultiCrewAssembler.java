@@ -279,8 +279,7 @@ public final class MultiCrewAssembler {
         }
         //The crew descriptor may have applied a new gender (to match the name) so generate a new portrait just in case
         if (ForceHumanResources.isRankEligibleForRandomPortrait(campaign.getCampaignOptions(), person)) {
-            campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(),
-                  person);
+            campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign, person);
         }
         //Also regenerate the personality description to match the character
         PersonalityController.writePersonalityDescription(person);

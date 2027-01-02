@@ -35,13 +35,19 @@ package mekhq.campaign;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.spy;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.time.LocalDate;
 import java.util.stream.Stream;
 
 import megamek.common.equipment.EquipmentType;
+import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import mekhq.MHQOptions;
 import mekhq.MekHQ;
-import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.campaignOptions.CampaignOption;
+import mekhq.campaign.campaignOptions.CampaignOptions;
+import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -133,6 +139,32 @@ public class CampaignNewDayManagerTest {
             Arguments.of(PersonnelRole.VESSEL_CREW, true, false, false),
             Arguments.of(PersonnelRole.VESSEL_CREW, true, true, true)
         );
+    }
+
+    /** Runs the real birthday step, on the day itself and on the day after. */
+    @Test
+    void builtPortraitAgesOnTheBirthdayOnly() throws ReflectiveOperationException {
+        LocalDate birthday = LocalDate.of(3050, 5, 14);
+        Person person = new Person("First", "Last", testCampaign, "MERC");
+        person.setDateOfBirth(birthday.minusYears(47));
+        String face = "1_m-one_crew_black_blue_none_none_lighter_pilot_hangar_none_";
+        person.setPortrait(new Portrait(BuiltPortraits.CATEGORY, face + "46"));
+
+        processAnniversaries(person, birthday.plusDays(1));
+        assertEquals(face + "46", person.getPortrait().getFilename());
+        processAnniversaries(person, birthday);
+        assertEquals(face + "47", person.getPortrait().getFilename());
+        Mockito.verify(humanResources, Mockito.times(1)).personUpdated(testCampaign, person);
+    }
+
+    private void processAnniversaries(Person person, LocalDate date) throws ReflectiveOperationException {
+        CampaignNewDayManager newDayManager = new CampaignNewDayManager(testCampaign);
+        Field today = CampaignNewDayManager.class.getDeclaredField("today");
+        today.setAccessible(true);
+        today.set(newDayManager, date);
+        Method process = CampaignNewDayManager.class.getDeclaredMethod("processAnniversaries", Person.class);
+        process.setAccessible(true);
+        process.invoke(newDayManager, person);
     }
 
     /**

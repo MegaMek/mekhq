@@ -50,6 +50,7 @@ import megamek.common.enums.SkillLevel;
 import mekhq.campaign.digitalGM.stratCon.gm.StratConPlayType;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.enums.RandomPortraitSource;
 import mekhq.campaign.universe.PlanetarySystem.PlanetarySophistication;
 import mekhq.utilities.MHQXMLUtility;
 import org.junit.jupiter.api.Test;
@@ -152,6 +153,17 @@ class CampaignOptionsSerializationTest {
         assertEquals(0.11, reloaded.get(CampaignOption.USED_PART_PRICE_MULTIPLIERS)[0]);
         assertFalse(reloaded.get(CampaignOption.MRMS_OPTIONS).isEmpty());
         assertNotNull(reloaded.get(CampaignOption.RANDOM_ORIGIN_OPTIONS));
+    }
+
+    @Test
+    void campaignSavedBeforeTheOptionExistedUsesBuiltFaces() {
+        assertEquals(RandomPortraitSource.BUILT_FACES, reloadTags("").get(CampaignOption.RANDOM_PORTRAIT_SOURCE));
+        assertEquals(RandomPortraitSource.INSTALLED_PICTURES,
+              reloadTags("<randomPortraitSource>INSTALLED_PICTURES</randomPortraitSource>")
+                    .get(CampaignOption.RANDOM_PORTRAIT_SOURCE));
+        assertTrue(reloadTags("").get(CampaignOption.AGE_BUILT_PORTRAITS));
+        assertFalse(reloadTags("<ageBuiltPortraits>false</ageBuiltPortraits>")
+                          .get(CampaignOption.AGE_BUILT_PORTRAITS));
     }
 
     @Test

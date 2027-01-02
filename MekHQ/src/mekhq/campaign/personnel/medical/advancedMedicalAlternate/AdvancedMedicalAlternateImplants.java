@@ -54,8 +54,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.codeUtilities.ObjectUtility;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.IOption;
 import megamek.common.options.OptionsConstants;
 import mekhq.campaign.Campaign;
@@ -66,6 +68,7 @@ import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.PersonnelOptions;
 import mekhq.campaign.personnel.SpecialAbility;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.medical.BodyLocation;
 import mekhq.campaign.personnel.skills.ActionCheckResult;
 import mekhq.campaign.personnel.skills.enums.SkillAttribute;
@@ -564,6 +567,7 @@ public class AdvancedMedicalAlternateImplants {
      * @param person   the {@link Person} receiving the Enhanced Imaging implant
      */
     public static void giveEIImplant(Campaign campaign, Person person) {
+        Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getInstalledImplants(person);
         Injury injury = ENHANCED_IMAGING_IMPLANT.newInjury(campaign, person, BRAIN, 0);
         person.addInjury(injury);
 
@@ -578,5 +582,7 @@ public class AdvancedMedicalAlternateImplants {
                 person.getOptions().acquireAbility(LVL3_ADVANTAGES, option, true);
             }
         }
+        BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+              BuiltPortraitGenerator.getInstalledImplants(person));
     }
 }

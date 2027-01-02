@@ -35,6 +35,7 @@ package mekhq.campaign.personnel;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
 
 import java.io.IOException;
@@ -43,6 +44,7 @@ import java.nio.file.Path;
 
 import megamek.client.ui.tileset.MMStaticDirectoryManager;
 import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.util.fileUtils.DirectoryItems;
 import megamek.common.util.fileUtils.ImageFileFactory;
 import org.junit.jupiter.api.Test;
@@ -77,6 +79,19 @@ class PersonPortraitImageTest {
         Person person = personWithPortrait("Male/MekWarrior/", "MW_M_1.png");
 
         assertFalse(hasPortraitImage(person, null));
+    }
+
+    @Test
+    void builtPortraitHasAnImageWithoutAFileWhenThePartsAreInstalled() {
+        Person person = personWithPortrait(BuiltPortraits.CATEGORY,
+              "1_m-one_crew_black_blue_none_none_lighter_pilot_hangar");
+
+        try (MockedStatic<BuiltPortraits> builtPortraits = mockStatic(BuiltPortraits.class, CALLS_REAL_METHODS)) {
+            builtPortraits.when(BuiltPortraits::isAvailable).thenReturn(true);
+            assertTrue(hasPortraitImage(person, null));
+            builtPortraits.when(BuiltPortraits::isAvailable).thenReturn(false);
+            assertFalse(hasPortraitImage(person, null));
+        }
     }
 
     @Test

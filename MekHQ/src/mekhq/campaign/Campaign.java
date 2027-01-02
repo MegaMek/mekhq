@@ -5554,7 +5554,9 @@ public class Campaign implements ITechManager {
         for (final IBasicOption option : options) {
             getGameOptions().getOption(option.getName()).setValue(option.getValue());
         }
+        final boolean hasUsedImplants = campaignOptions.get(CampaignOption.USE_IMPLANTS);
         campaignOptions.updateCampaignOptionsFromGameOptions(gameOptions);
+        playerForce.getHumanResources().updatePortraitsOnImplantOption(this, hasUsedImplants);
         MekHQ.triggerEvent(new OptionsChangedEvent(this));
     }
 

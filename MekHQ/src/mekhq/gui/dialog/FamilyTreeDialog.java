@@ -42,6 +42,8 @@ import java.awt.*;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Point2D;
 import java.util.*;
 import java.util.List;
 import java.util.function.Consumer;
@@ -53,6 +55,7 @@ import megamek.client.ui.preferences.JWindowPreference;
 import megamek.client.ui.preferences.PreferencesNode;
 import megamek.client.ui.util.UIUtil;
 import megamek.common.enums.Gender;
+import megamek.common.icons.AbstractIcon;
 import megamek.common.ui.EnhancedTabbedPane;
 import megamek.common.ui.FastJScrollPane;
 import megamek.logging.MMLogger;
@@ -591,7 +594,12 @@ class FamilyTreePanel extends JPanel {
     private final int busDrop = scaleForGUI(24);
 
     private final Map<TreeNodeBox, Dimension> nodeDimensions = new HashMap<>();
-    private final Map<TreeNodeBox, ImageIcon> nodePortraits = new HashMap<>();
+    /** Everyone's portrait in its full size. */
+    private final Map<TreeNodeBox, Image> nodePortraits = new HashMap<>();
+    /** The same portraits in the size they have on the screen right now, made when they first come into view. */
+    private final Map<TreeNodeBox, Image> scaledPortraits = new HashMap<>();
+    /** The width in screen pixels {@link #scaledPortraits} were made for. */
+    private int scaledPortraitWidth = 0;
     private final Map<Rectangle, Person> rectToPerson = new HashMap<>();
     /**
      * Every marriage drawn: descendant marriages (with children) and ancestor couples (whose child is the next
@@ -637,6 +645,10 @@ class FamilyTreePanel extends JPanel {
     private static final int BAND_HEIGHT = scaleForGUI(6);
     private static final int ARC = scaleForGUI(16);
     private static final int PORTRAIT_GAP = scaleForGUI(6);
+    /** The width and height of a portrait at 100% zoom. */
+    private static final int PORTRAIT_SIZE = scaleForGUI(112);
+    /** The size portraits are loaded in, which is the height of a built one. */
+    private static final int PORTRAIT_SOURCE_SIZE = 320;
 
     private boolean compactMode = false;
     private Person focusedPerson;
@@ -964,6 +976,7 @@ class FamilyTreePanel extends JPanel {
 
         nodeDimensions.clear();
         nodePortraits.clear();
+        scaledPortraits.clear();
         rectToPerson.clear();
         unions.clear();
         relatedLinks.clear();
@@ -1265,7 +1278,7 @@ class FamilyTreePanel extends JPanel {
      * @since 0.50.10
      */
     private void calculateNodeDimensions(TreeNodeBox node, FontMetrics fontMetrics) {
-        ImageIcon portraitImage = node.person.getPortraitImageIconWithFallback(true);
+        ImageIcon portraitImage = node.person.getPortraitImageIconWithFallback(true, PORTRAIT_SOURCE_SIZE);
         // Wash the portraits of the deceased in red so a glance tells the living from the dead.
         if (portraitImage != null && node.person.getStatus().isDead()) {
             // transparencyPercent is a 0.0-1.0 fraction where higher = subtler; 0.65 leaves a clear but not
@@ -1275,11 +1288,11 @@ class FamilyTreePanel extends JPanel {
                   true,
                   0.65);
         }
-        nodePortraits.put(node, portraitImage);
         int portraitW = 0, portraitH = 0;
-        if (portraitImage != null) {
-            portraitW = portraitImage.getIconWidth();
-            portraitH = portraitImage.getIconHeight();
+        if ((portraitImage != null) && (portraitImage.getIconWidth() > 0)) {
+            nodePortraits.put(node, portraitImage.getImage());
+            portraitW = PORTRAIT_SIZE;
+            portraitH = PORTRAIT_SIZE;
         }
 
         Dimension size;
@@ -1493,8 +1506,34 @@ class FamilyTreePanel extends JPanel {
     }
 
     private int portraitHeight(TreeNodeBox node) {
-        ImageIcon portrait = nodePortraits.get(node);
-        return portrait != null ? portrait.getIconHeight() : 0;
+        return nodePortraits.containsKey(node) ? PORTRAIT_SIZE : 0;
+    }
+
+    /**
+     * Draws someone's portrait. It is shrunk straight from its full size to the size it has on the screen, so it stays
+     * sharp at every zoom level.
+     *
+     * @param g2d  the graphics to draw on, with the zoom applied
+     * @param node the person
+     * @param x    the left edge of the portrait, before zooming
+     * @param y    the top edge of the portrait, before zooming
+     */
+    private void drawPortrait(Graphics2D g2d, TreeNodeBox node, int x, int y) {
+        if (!g2d.hitClip(x, y, PORTRAIT_SIZE, PORTRAIT_SIZE)) {
+            return;
+        }
+        AffineTransform zoomed = g2d.getTransform();
+        int width = Math.max(1, (int) Math.round(PORTRAIT_SIZE * zoomed.getScaleX()));
+        if (width != scaledPortraitWidth) {
+            scaledPortraits.clear();
+            scaledPortraitWidth = width;
+        }
+        Image scaled = scaledPortraits.computeIfAbsent(node,
+              person -> AbstractIcon.scaleAndCenter(nodePortraits.get(person), width));
+        Point2D corner = zoomed.transform(new Point(x, y), null);
+        g2d.setTransform(new AffineTransform());
+        g2d.drawImage(scaled, (int) Math.round(corner.getX()), (int) Math.round(corner.getY()), null);
+        g2d.setTransform(zoomed);
     }
 
     /**
@@ -1572,9 +1611,7 @@ class FamilyTreePanel extends JPanel {
         // as a bare portrait it is centered in the whole reserved box.
         FontMetrics fm = g2d.getFontMetrics();
         int lineHeight = fm.getHeight();
-        ImageIcon portrait = nodePortraits.get(node);
-        int portraitH = portrait != null ? portrait.getIconHeight() : 0;
-        int portraitW = portrait != null ? portrait.getIconWidth() : 0;
+        int portraitH = portraitHeight(node);
 
         int gap = scaleForGUI(4);
         int contentHeight = 0;
@@ -1593,8 +1630,7 @@ class FamilyTreePanel extends JPanel {
         int cursorY = regionTop + Math.max(0, (regionHeight - contentHeight) / 2);
 
         if (portraitH > 0) {
-            int px = x + (w - portraitW) / 2;
-            g2d.drawImage(portrait.getImage(), px, cursorY, null);
+            drawPortrait(g2d, node, x + ((w - PORTRAIT_SIZE) / 2), cursorY);
             cursorY += portraitH + gap;
         }
 

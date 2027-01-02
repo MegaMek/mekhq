@@ -42,6 +42,7 @@ import mekhq.campaign.campaignOptions.CampaignOption;
 import mekhq.campaign.campaignOptions.CampaignOptions;
 import mekhq.campaign.personnel.enums.AgeGroup;
 import mekhq.campaign.personnel.enums.FamilialRelationshipDisplayLevel;
+import mekhq.campaign.personnel.enums.RandomPortraitSource;
 import mekhq.campaign.universe.Planet;
 import mekhq.campaign.universe.Systems;
 
@@ -99,6 +100,8 @@ class BiographyOptionsModel {
     boolean useOriginFactionForNames;
     String factionNames;
     boolean assignPortraitOnRoleChange;
+    RandomPortraitSource randomPortraitSource;
+    boolean ageBuiltPortraits;
     boolean allowDuplicatePortraits;
     boolean useGenderedPortraitsOnly;
     boolean noRandomPortraitsForChildren;
@@ -160,6 +163,8 @@ class BiographyOptionsModel {
         useOriginFactionForNames = options.get(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES);
         factionNames = options.get(CampaignOption.NAME_GENERATOR_FACTION);
         assignPortraitOnRoleChange = options.get(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE);
+        randomPortraitSource = options.get(CampaignOption.RANDOM_PORTRAIT_SOURCE);
+        ageBuiltPortraits = options.get(CampaignOption.AGE_BUILT_PORTRAITS);
         allowDuplicatePortraits = options.get(CampaignOption.ALLOW_DUPLICATE_PORTRAITS);
         useGenderedPortraitsOnly = options.get(CampaignOption.USE_GENDERED_PORTRAITS_ONLY);
         noRandomPortraitsForChildren = options.get(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN);
@@ -227,6 +232,8 @@ class BiographyOptionsModel {
         options.set(CampaignOption.MILITARY_ACADEMY_ACCIDENTS, militaryAcademyAccidents);
         options.set(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES, useOriginFactionForNames);
         options.set(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE, assignPortraitOnRoleChange);
+        options.set(CampaignOption.RANDOM_PORTRAIT_SOURCE, randomPortraitSource);
+        options.set(CampaignOption.AGE_BUILT_PORTRAITS, ageBuiltPortraits);
         options.set(CampaignOption.ALLOW_DUPLICATE_PORTRAITS, allowDuplicatePortraits);
         options.set(CampaignOption.USE_GENDERED_PORTRAITS_ONLY, useGenderedPortraitsOnly);
         options.set(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN, noRandomPortraitsForChildren);

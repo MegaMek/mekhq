@@ -84,6 +84,7 @@ import jakarta.annotation.Nullable;
 import megamek.client.ui.WrapLayout;
 import megamek.client.ui.preferences.JWindowPreference;
 import megamek.client.ui.preferences.PreferencesNode;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.logging.MMLogger;
 import mekhq.MekHQ;
 import mekhq.Utilities;
@@ -100,6 +101,7 @@ import mekhq.campaign.personnel.Injury;
 import mekhq.campaign.personnel.InjuryType;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelStatus;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.medical.BodyLocation;
 import mekhq.campaign.personnel.medical.SurgeonRanking;
 import mekhq.campaign.personnel.medical.advancedMedicalAlternate.AdvancedMedicalAlternate;
@@ -2329,8 +2331,11 @@ public class AdvancedSurgeriesDialog extends JDialog {
         dispose();
 
         for (PlannedSurgery surgery : getTodaySurgeries()) {
+            Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(patient,
+                  campaignOptions);
             applySurgeryChanges(surgery.type(), surgery.location());
             addImplantsAndAbilities(surgery.type());
+            showNewImplants(implantsBefore);
         }
 
         campaign.getPlayerForce().getHumanResources().personUpdated(campaign, patient);
@@ -2363,6 +2368,8 @@ public class AdvancedSurgeriesDialog extends JDialog {
         ProstheticType type = surgery.type();
 
         if (successfulSurgeries.contains(surgery)) {
+            Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(patient,
+                  campaignOptions);
             applySurgeryChanges(type, location);
 
             // Add recovery period injuries
@@ -2371,6 +2378,7 @@ public class AdvancedSurgeriesDialog extends JDialog {
             patient.addInjury(recoveryInjury);
 
             addImplantsAndAbilities(type);
+            showNewImplants(implantsBefore);
         } else {
             // Add failed surgery injury
             Injury recoveryInjury = FAILED_SURGERY_RECOVERY.newInjury(campaign, patient, GENERIC, 1);
@@ -2378,6 +2386,12 @@ public class AdvancedSurgeriesDialog extends JDialog {
         }
 
         campaign.getPlayerForce().getHumanResources().personUpdated(campaign, patient);
+    }
+
+    /** Updates the patient's built portrait after a surgery that fitted or replaced an implant that shows. */
+    private void showNewImplants(Set<PortraitImplantKind> implantsBefore) {
+        BuiltPortraitGenerator.changeImplants(patient, implantsBefore,
+              BuiltPortraitGenerator.getImplantsToShow(patient, campaignOptions));
     }
 
     /**

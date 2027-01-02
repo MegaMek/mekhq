@@ -59,6 +59,7 @@ import megamek.client.ui.comboBoxes.MMComboBox;
 import megamek.client.ui.settings.SettingsFormPanel;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.enums.PersonnelRoleSubType;
+import mekhq.campaign.personnel.enums.RandomPortraitSource;
 import mekhq.gui.campaignOptions.components.CampaignOptionsCheckBox;
 import mekhq.gui.campaignOptions.components.CampaignOptionsHeaderPanel;
 import mekhq.gui.campaignOptions.components.CampaignOptionsLabel;
@@ -90,7 +91,10 @@ class NameAndPortraitGenerationPage {
     private JCheckBox[] chkUsePortrait;
     private JButton btnEnableAllPortraits;
     private JButton btnDisableAllPortraits;
+    private JLabel lblRandomPortraitSource;
+    private MMComboBox<RandomPortraitSource> comboRandomPortraitSource;
     private JCheckBox chkAssignPortraitOnRoleChange;
+    private JCheckBox chkAgeBuiltPortraits;
     private JCheckBox chkAllowDuplicatePortraits;
     private JCheckBox chkUseGenderedPortraitsOnly;
     private JCheckBox chkNoRandomPortraitsForChildren;
@@ -118,9 +122,22 @@ class NameAndPortraitGenerationPage {
         personnelRoles = PersonnelRole.getCombatRoles();
         personnelRoles.addAll(PersonnelRole.getSupportRoles());
 
+        lblRandomPortraitSource = new CampaignOptionsLabel("RandomPortraitSource",
+              getMetadata(new Version("0.51.01.15")));
+        lblRandomPortraitSource.addMouseListener(createTipPanelUpdater("RandomPortraitSource"));
+        comboRandomPortraitSource = new MMComboBox<>("comboRandomPortraitSource", RandomPortraitSource.values());
+        comboRandomPortraitSource.setToolTipText(wordWrap(getTextAt(getCampaignOptionsResourceBundle(),
+              "lblRandomPortraitSource.tooltip")));
+        comboRandomPortraitSource.addMouseListener(createTipPanelUpdater("RandomPortraitSource"));
+        comboRandomPortraitSource.addActionListener(event -> updateInstalledPictureOptionsEnabledState());
+
         chkAssignPortraitOnRoleChange = new CampaignOptionsCheckBox("AssignPortraitOnRoleChange",
               getMetadata(new Version("0.43.05")));
         chkAssignPortraitOnRoleChange.addMouseListener(createTipPanelUpdater("AssignPortraitOnRoleChange"));
+
+        chkAgeBuiltPortraits = new CampaignOptionsCheckBox("AgeBuiltPortraits",
+              getMetadata(new Version("0.51.01.15")));
+        chkAgeBuiltPortraits.addMouseListener(createTipPanelUpdater("AgeBuiltPortraits"));
 
         chkAllowDuplicatePortraits = new CampaignOptionsCheckBox("AllowDuplicatePortraits",
               getMetadata(new Version("0.50.04")));
@@ -198,6 +215,8 @@ class NameAndPortraitGenerationPage {
         final SettingsFormPanel panel = new SettingsFormPanel("PortraitRulesPanel",
                 LABEL_COLUMN_WIDTH,
                 CONTROL_COLUMN_WIDTH);
+        panel.addRow(lblRandomPortraitSource, comboRandomPortraitSource);
+        panel.addCheckBox(chkAgeBuiltPortraits);
         panel.addCheckBoxGrid(2,
             chkAssignPortraitOnRoleChange,
             chkAllowDuplicatePortraits,
@@ -315,6 +334,9 @@ class NameAndPortraitGenerationPage {
         comboFactionNames.setSelectedItem(model.factionNames);
         updateFactionNamesEnabledState();
         chkAssignPortraitOnRoleChange.setSelected(model.assignPortraitOnRoleChange);
+        comboRandomPortraitSource.setSelectedItem(model.randomPortraitSource);
+        updateInstalledPictureOptionsEnabledState();
+        chkAgeBuiltPortraits.setSelected(model.ageBuiltPortraits);
         chkAllowDuplicatePortraits.setSelected(model.allowDuplicatePortraits);
         chkUseGenderedPortraitsOnly.setSelected(model.useGenderedPortraitsOnly);
         chkNoRandomPortraitsForChildren.setSelected(model.noRandomPortraitsForChildren);
@@ -351,6 +373,14 @@ class NameAndPortraitGenerationPage {
         comboFactionNames.setEnabled(enabled);
     }
 
+    /** Built faces always suit the role and are practically never the same, so these options only affect pictures. */
+    private void updateInstalledPictureOptionsEnabledState() {
+        boolean usesInstalledPictures = comboRandomPortraitSource.getSelectedItem()
+                                              == RandomPortraitSource.INSTALLED_PICTURES;
+        chkAllowDuplicatePortraits.setEnabled(usesInstalledPictures);
+        chkUseGenderedPortraitsOnly.setEnabled(usesInstalledPictures);
+    }
+
     /**
      * Copies name and portrait values from this page's controls into the shared model. This is a no-op until the page
      * has been built.
@@ -365,6 +395,8 @@ class NameAndPortraitGenerationPage {
         model.useOriginFactionForNames = chkUseOriginFactionForNames.isSelected();
         model.factionNames = comboFactionNames.getSelectedItem();
         model.assignPortraitOnRoleChange = chkAssignPortraitOnRoleChange.isSelected();
+        model.randomPortraitSource = comboRandomPortraitSource.getSelectedItem();
+        model.ageBuiltPortraits = chkAgeBuiltPortraits.isSelected();
         model.allowDuplicatePortraits = chkAllowDuplicatePortraits.isSelected();
         model.useGenderedPortraitsOnly = chkUseGenderedPortraitsOnly.isSelected();
         model.noRandomPortraitsForChildren = chkNoRandomPortraitsForChildren.isSelected();

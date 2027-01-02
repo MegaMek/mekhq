@@ -64,6 +64,7 @@ import megamek.codeUtilities.MathUtility;
 import megamek.codeUtilities.ObjectUtility;
 import megamek.common.enums.Gender;
 import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.options.IOption;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Aero;
@@ -100,6 +101,7 @@ import mekhq.campaign.personnel.enums.PersonnelStatus;
 import mekhq.campaign.personnel.enums.Phenotype;
 import mekhq.campaign.personnel.generator.AbstractPersonnelGenerator;
 import mekhq.campaign.personnel.generator.AbstractSpecialAbilityGenerator;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultPersonnelGenerator;
 import mekhq.campaign.personnel.generator.DefaultSpecialAbilityGenerator;
 import mekhq.campaign.personnel.generator.RandomPortraitGenerator;
@@ -1404,12 +1406,190 @@ public class ForceHumanResources {
     }
 
     /**
-     * Assigns a random portrait to a {@link Person}.
+     * Assigns a random portrait to a {@link Person}, from the source chosen in the campaign options. If no face can be
+     * built for them, they get an installed picture instead. If there is none either, they keep the portrait they have.
      *
-     * @param campaignOptions the campaign options
-     * @param person          the person who should receive a randomized portrait
+     * @param campaign the campaign
+     * @param person   the person who should receive a randomized portrait
      */
+    public void assignRandomPortraitFor(Campaign campaign, final Person person) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (campaignOptions.get(CampaignOption.RANDOM_PORTRAIT_SOURCE).isBuiltFaces()) {
+            final Portrait builtPortrait = BuiltPortraitGenerator.generate(person, campaignOptions, campaign.getLocalDate(),
+                  getNameFactionFor(campaignOptions, person));
+            if (builtPortrait != null) {
+                person.setPortrait(builtPortrait);
+                return;
+            }
+            LOGGER.debug("[PortraitBuilder] {}: no face can be built, looking for an installed picture",
+                  person.getFullName());
+        }
+        assignRandomInstalledPortraitFor(campaignOptions, person);
+    }
+
+    /**
+     * @param campaignOptions the campaign options
+     * @param person          the person
+     *
+     * @return the code of the faction whose names people like this get
+     */
+    public static String getNameFactionFor(CampaignOptions campaignOptions, final Person person) {
+        return campaignOptions.get(CampaignOption.USE_ORIGIN_FACTION_FOR_NAMES) ?
+                     person.getOriginFaction().getShortName() :
+                     RandomNameGenerator.getInstance().getChosenFaction();
+    }
+
+    /**
+     * Rolls a new face for someone whose age or gender was changed after they were created. Portraits that were not
+     * built from parts are left alone.
+     *
+     * @param campaign the campaign
+     * @param person   the person who was changed
+     */
+    public void replaceOutdatedBuiltPortrait(Campaign campaign, final Person person) {
+        if (BuiltPortraits.isBuilt(person.getPortrait())) {
+            person.setPortrait(new Portrait());
+            assignRandomPortraitFor(campaign, person);
+        }
+    }
+
+    /**
+     * Updates the built portrait of someone whose date of birth was edited. They stay the same person at their new
+     * age. A child gets another portrait, because there are no children's faces.
+     *
+     * @param campaign the campaign
+     * @param person   the person, with their new date of birth
+     */
+    public void updatePortraitOnAgeEdit(Campaign campaign, final Person person) {
+        if (person.isChild(campaign.getLocalDate())) {
+            replaceOutdatedBuiltPortrait(campaign, person);
+        } else {
+            BuiltPortraitGenerator.changeAgeToMatch(person, campaign.getCampaignOptions(), campaign.getLocalDate());
+        }
+    }
+
+    /**
+     * Updates everyone's built portrait after the campaign may have started or stopped using implants.
+     *
+     * @param campaign        the campaign, with its new options
+     * @param hasUsedImplants {@code true} if it used implants before
+     */
+    public void updatePortraitsOnImplantOption(Campaign campaign, boolean hasUsedImplants) {
+        final boolean usesImplants = campaign.getCampaignOptions().get(CampaignOption.USE_IMPLANTS);
+        if (usesImplants == hasUsedImplants) {
+            return;
+        }
+        int changedPortraits = 0;
+        for (Person person : getPersonnel()) {
+            if (BuiltPortraitGenerator.changeGrantedImplants(person, hasUsedImplants, usesImplants)) {
+                personUpdated(campaign, person);
+                changedPortraits++;
+            }
+        }
+        LOGGER.info("[PortraitBuilder] Use Implants is now {}: changed {} portraits", usesImplants ? "on" : "off",
+              changedPortraits);
+    }
+
+    /**
+     * Makes everyone's built portrait show their real age after the campaign started to age them. When it stops, they
+     * stay as they are.
+     *
+     * @param campaign         the campaign, with its new options
+     * @param hasAgedPortraits {@code true} if portraits aged before
+     */
+    public void updatePortraitsOnAgeOption(Campaign campaign, boolean hasAgedPortraits) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (hasAgedPortraits || !campaignOptions.get(CampaignOption.AGE_BUILT_PORTRAITS)) {
+            return;
+        }
+        int changedPortraits = 0;
+        for (Person person : getPersonnel()) {
+            if (BuiltPortraitGenerator.changeAgeToMatch(person, campaignOptions, campaign.getLocalDate())) {
+                personUpdated(campaign, person);
+                changedPortraits++;
+            }
+        }
+        LOGGER.info("[PortraitBuilder] Built portraits now age: changed {} portraits", changedPortraits);
+    }
+
+    /**
+     * Rolls a new face for someone who was just created with a built one, to marry a person. It suits their real age,
+     * and nobody in the family they marry into has it.
+     *
+     * @param campaign the campaign
+     * @param spouse   the new spouse, who does not have to be linked to their partner yet
+     * @param partner  the person they are about to marry
+     */
+    public void replaceOutdatedBuiltPortraitOfSpouse(Campaign campaign, final Person spouse, final Person partner) {
+        if (!BuiltPortraits.isBuilt(spouse.getPortrait())) {
+            return;
+        }
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        final Portrait builtPortrait = BuiltPortraitGenerator.generateSpouse(spouse, campaignOptions,
+              campaign.getLocalDate(), getNameFactionFor(campaignOptions, spouse), partner);
+        if (builtPortrait == null) {
+            replaceOutdatedBuiltPortrait(campaign, spouse);
+        } else {
+            spouse.setPortrait(builtPortrait);
+        }
+    }
+
+    /**
+     * Rolls a new face for a child who was just created with a built one. It suits their real age, and takes after the
+     * parents they were born to.
+     *
+     * @param campaign the campaign
+     * @param child    the child, who does not have to be linked to their parents yet
+     * @param parents  the parents they were born to, empty for a child who is adopted; unknown ones can be {@code null}
+     */
+    public void replaceOutdatedBuiltPortrait(Campaign campaign, final Person child, final Collection<Person> parents) {
+        if (!BuiltPortraits.isBuilt(child.getPortrait())) {
+            return;
+        }
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        final Portrait builtPortrait = BuiltPortraitGenerator.generate(child, campaignOptions, campaign.getLocalDate(),
+              getNameFactionFor(campaignOptions, child), parents);
+        if (builtPortrait == null) {
+            replaceOutdatedBuiltPortrait(campaign, child);
+        } else {
+            child.setPortrait(builtPortrait);
+        }
+    }
+
+    /**
+     * Updates the portrait of a person whose primary role has changed, if the campaign is set to do so. A built
+     * portrait keeps its face and changes its uniform. Someone without a portrait gets a random one, if their new role
+     * and rank allow it. An installed picture stays as it is.
+     *
+     * @param campaign the campaign
+     * @param person   the person whose primary role has changed
+     */
+    public void updatePortraitOnRoleChange(Campaign campaign, final Person person) {
+        final CampaignOptions campaignOptions = campaign.getCampaignOptions();
+        if (!campaignOptions.get(CampaignOption.ASSIGN_PORTRAIT_ON_ROLE_CHANGE)) {
+            return;
+        }
+        if (BuiltPortraits.isBuilt(person.getPortrait())) {
+            BuiltPortraitGenerator.changeUniformToMatchRole(person);
+            return;
+        }
+        if (person.getPortrait().hasDefaultFilename()
+                  && campaignOptions.isUsePortraitForRole(person.getPrimaryRole())
+                  && isRankEligibleForRandomPortrait(campaignOptions, person)) {
+            assignRandomPortraitFor(campaign, person);
+        }
+    }
+
+    /**
+     * @deprecated Use {@link #assignRandomPortraitFor(Campaign, Person)} instead. This version only picks from the
+     *       installed pictures.
+     */
+    @Deprecated(since = "0.51.01", forRemoval = true)
     public void assignRandomPortraitFor(CampaignOptions campaignOptions, final Person person) {
+        assignRandomInstalledPortraitFor(campaignOptions, person);
+    }
+
+    private void assignRandomInstalledPortraitFor(CampaignOptions campaignOptions, final Person person) {
         final boolean allowDuplicatePortraits = campaignOptions.get(CampaignOption.ALLOW_DUPLICATE_PORTRAITS);
         final boolean genderedPortraitsOnly = campaignOptions.get(CampaignOption.USE_GENDERED_PORTRAITS_ONLY);
         final Portrait portrait = RandomPortraitGenerator.generate(getPersonnel(),
@@ -1463,7 +1643,7 @@ public class ForceHumanResources {
             return;
         }
 
-        assignRandomPortraitFor(campaignOptions, person);
+        assignRandomPortraitFor(campaign, person);
     }
 
     /**
@@ -2181,7 +2361,7 @@ public class ForceHumanResources {
         // Assign a random portrait after we generate a new person
         if (campaignOptions.isUsePortraitForRole(primaryRole) && isRankEligibleForRandomPortrait(campaignOptions, person)) {
             if (!campaignOptions.get(CampaignOption.NO_RANDOM_PORTRAITS_FOR_CHILDREN) || !person.isChild(currentDay, false)) {
-                assignRandomPortraitFor(campaignOptions, person);
+                assignRandomPortraitFor(campaign, person);
             }
         }
 

@@ -102,6 +102,7 @@ import java.util.UUID;
 
 import megamek.codeUtilities.StringUtility;
 import megamek.common.event.Subscribe;
+import megamek.common.icons.portrait.PortraitImplantKind;
 import megamek.common.options.OptionsConstants;
 import megamek.logging.MMLogger;
 import mekhq.MHQOptions;
@@ -169,6 +170,7 @@ import mekhq.campaign.personnel.enums.ExtraIncome;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.familiarity.Familiarity;
 import mekhq.campaign.personnel.generator.AbstractSkillGenerator;
+import mekhq.campaign.personnel.generator.BuiltPortraitGenerator;
 import mekhq.campaign.personnel.generator.DefaultSkillGenerator;
 import mekhq.campaign.personnel.generator.SingleSpecialAbilityGenerator;
 import mekhq.campaign.personnel.lifeEvents.ComingOfAgeAnnouncement;
@@ -1018,7 +1020,11 @@ public class CampaignNewDayManager {
             person.checkForIlliterateRemoval();
 
             if (campaignOptions.get(CampaignOption.USE_ALTERNATIVE_ADVANCED_MEDICAL)) {
+                Set<PortraitImplantKind> implantsBefore = BuiltPortraitGenerator.getImplantsToShow(person,
+                      campaignOptions);
                 AdvancedMedicalAlternateImplants.checkForDermalEligibility(person);
+                BuiltPortraitGenerator.changeImplants(person, implantsBefore,
+                      BuiltPortraitGenerator.getImplantsToShow(person, campaignOptions));
             }
 
             // Weekly events
@@ -1754,6 +1760,10 @@ public class CampaignNewDayManager {
             applyAgingSPA(age, person);
         }
 
+        if (isBirthday && BuiltPortraitGenerator.changeAgeToMatch(person, campaignOptions, today)) {
+            campaign.getPlayerForce().getHumanResources().personUpdated(campaign, person);
+        }
+
         // Coming of Age Events
         if (isBirthday && (person.getAge(today) == 16)) {
             if (campaignOptions.get(CampaignOption.REWARD_COMING_OF_AGE_ABILITIES) &&
@@ -1781,8 +1791,7 @@ public class CampaignNewDayManager {
                       isUsePortraitForRole &&
                       hasDefaultPortrait &&
                       ForceHumanResources.isRankEligibleForRandomPortrait(campaignOptions, person)) {
-                campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign.getCampaignOptions(),
-                      person);
+                campaign.getPlayerForce().getHumanResources().assignRandomPortraitFor(campaign, person);
             }
 
             // We want the event trigger to fire before the dialog is shown, so that the character will have finished

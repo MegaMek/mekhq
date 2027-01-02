@@ -104,6 +104,7 @@ import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextPane;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.table.TableColumn;
 
 import jakarta.annotation.Nullable;
@@ -217,6 +218,8 @@ public class PersonViewPanel extends JScrollablePanel {
     private final CampaignGUI gui;
 
     private Person person;
+    /** The person's picture, or {@code null} while no one is shown. */
+    private @Nullable JLabel lblPortrait;
     private final Campaign campaign;
     private final CampaignOptions campaignOptions;
 
@@ -1912,6 +1915,27 @@ public class PersonViewPanel extends JScrollablePanel {
     }
 
     /**
+     * Lets the player click the portrait. Without this it is only a picture.
+     *
+     * @param action what a click does
+     */
+    public void setPortraitAction(Runnable action) {
+        if (lblPortrait == null) {
+            return;
+        }
+        lblPortrait.setToolTipText(getTextAt(RESOURCE_BUNDLE, "lblPortrait.tooltip"));
+        lblPortrait.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lblPortrait.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (SwingUtilities.isLeftMouseButton(event)) {
+                    action.run();
+                }
+            }
+        });
+    }
+
+    /**
      * set the portrait for the given person.
      *
      * @return The <code>Image</code> of the pilot's portrait. This value will be
@@ -1926,7 +1950,7 @@ public class PersonViewPanel extends JScrollablePanel {
         pnlPortrait.setLayout(new GridBagLayout());
         pnlPortrait.getAccessibleContext().setAccessibleName("Portrait for: " + person.getFullName());
 
-        JLabel lblPortrait = new JLabel();
+        lblPortrait = new JLabel();
         lblPortrait.setName("lblPortrait");
 
         ImageIcon portraitImageIcon = getPortraitImageIcon();

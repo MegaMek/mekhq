@@ -306,6 +306,7 @@ public class FactionAccoladeEvent {
                 speaker.setGivenName(MAGISTRACY_HOLO_STAR_GIVEN_NAME);
                 speaker.setSurname(MAGISTRACY_HOLO_STAR_SURNAME);
                 speaker.setSecondaryRole(PersonnelRole.MILITARY_PROMOTER);
+                campaign.getPlayerForce().getHumanResources().replaceOutdatedBuiltPortrait(campaign, speaker);
             } else if (isLetterFromHeadOfState) {
                 speaker.setPortrait(new Portrait());
 

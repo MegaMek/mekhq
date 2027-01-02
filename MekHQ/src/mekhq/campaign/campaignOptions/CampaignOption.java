@@ -1003,6 +1003,10 @@ public final class CampaignOption<T> {
           of(Boolean.class, true, "useFactionForNames");
     public static final CampaignOption<Boolean> ASSIGN_PORTRAIT_ON_ROLE_CHANGE =
           of(Boolean.class, false, "assignPortraitOnRoleChange");
+    public static final CampaignOption<RandomPortraitSource> RANDOM_PORTRAIT_SOURCE =
+          of(RandomPortraitSource.class, RandomPortraitSource.BUILT_FACES, "randomPortraitSource");
+    public static final CampaignOption<Boolean> AGE_BUILT_PORTRAITS =
+          of(Boolean.class, true, "ageBuiltPortraits");
     public static final CampaignOption<Boolean> ALLOW_DUPLICATE_PORTRAITS =
           of(Boolean.class, true, "allowDuplicatePortraits");
     public static final CampaignOption<Boolean> USE_GENDERED_PORTRAITS_ONLY =

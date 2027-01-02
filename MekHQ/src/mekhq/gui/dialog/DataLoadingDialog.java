@@ -69,6 +69,8 @@ import megamek.client.generator.RandomCallsignGenerator;
 import megamek.client.generator.RandomNameGenerator;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widget.RawImagePanel;
+import megamek.common.icons.Portrait;
+import megamek.common.icons.portrait.BuiltPortraits;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.options.OptionsConstants;
 import megamek.common.ui.AppIcons;
@@ -93,6 +95,7 @@ import mekhq.campaign.market.PartsStore;
 import mekhq.campaign.mission.contract.contractGeneration.RandomOperationNameGenerator;
 import mekhq.campaign.mission.scenarios.atb.AtBScenarioModifier;
 import mekhq.campaign.personnel.Bloodname;
+import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.SpecialAbility;
 import mekhq.campaign.personnel.backgrounds.RandomCompanyNameGenerator;
 import mekhq.campaign.personnel.divorce.AbstractDivorce;
@@ -560,7 +563,17 @@ public class DataLoadingDialog extends AbstractMHQDialogBasic implements Propert
             }
             // endregion Progress 8
 
+            prepareBuiltPortraits(campaign);
             return campaign;
+        }
+
+        /** Has the portraits that are put together from parts ready by the time the personnel list is opened. */
+        private static void prepareBuiltPortraits(Campaign campaign) {
+            List<Portrait> portraits = new ArrayList<>();
+            for (Person person : campaign.getPlayerForce().getHumanResources().getActivePersonnel(true, true)) {
+                portraits.add(person.getPortrait());
+            }
+            BuiltPortraits.prepare(portraits);
         }
 
         /**

@@ -62,6 +62,7 @@ import javax.swing.text.JTextComponent;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.dialogs.iconChooser.CamoChooserDialog;
 import megamek.client.ui.dialogs.iconChooser.PortraitChooserDialog;
+import megamek.client.ui.dialogs.iconChooser.PortraitWindowOptions;
 import megamek.client.ui.preferences.JWindowPreference;
 import megamek.client.ui.preferences.PreferencesNode;
 import megamek.client.ui.util.PlayerColour;
@@ -107,6 +108,7 @@ import mekhq.gui.baseComponents.hud.HudSegmentedControl;
 import mekhq.gui.baseComponents.hud.HudSegmentedControl.Segment;
 import mekhq.gui.baseComponents.hud.HudStyle;
 import mekhq.gui.dialog.DateChooser;
+import mekhq.gui.dialog.PersonPortraitDialog;
 import mekhq.gui.dialog.markets.contractMarket.EditorHud.Chip;
 import mekhq.gui.dialog.markets.contractMarket.EditorHud.Pill;
 import mekhq.gui.dialog.markets.contractMarket.EditorHud.PillKind;
@@ -2608,7 +2610,8 @@ public class ContractEditorDialog extends JDialog {
             this.portrait = person.getPortrait();
             this.portraitButton = portraitButton(portrait);
             portraitButton.addActionListener(e -> {
-                PortraitChooserDialog chooser = new PortraitChooserDialog(campaign.getGUI().getFrame(), portrait);
+                PortraitChooserDialog chooser = new PersonPortraitDialog(campaign.getGUI().getFrame(), campaign, person,
+                      portrait);
                 if (chooser.showDialog().isConfirmed()) {
                     portrait = chooser.getSelectedItem();
                     applyIcon(portraitButton, portrait, scaleForGUI(ICON_SIZE));
@@ -2674,7 +2677,8 @@ public class ContractEditorDialog extends JDialog {
             refreshRanks(null);
             portraitButton.addActionListener(e -> {
                 PortraitChooserDialog chooser = new PortraitChooserDialog(campaign.getGUI().getFrame(),
-                      portrait == null ? new Portrait() : portrait);
+                      portrait == null ? new Portrait() : portrait, null,
+                      new PortraitWindowOptions(true, false, true));
                 if (chooser.showDialog().isConfirmed()) {
                     portrait = chooser.getSelectedItem();
                     applyIcon(portraitButton, portrait, scaleForGUI(ICON_SIZE));
