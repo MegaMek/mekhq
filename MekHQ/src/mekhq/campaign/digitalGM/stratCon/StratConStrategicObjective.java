@@ -153,11 +153,7 @@ public class StratConStrategicObjective {
             case AnyScenarioVictory, SpecificScenarioVictory, Escalation, Reconnaissance ->
                 // you can fail this if the scenario goes away somehow
                   getCurrentObjectiveCount() == OBJECTIVE_FAILED;
-            case AlliedFacilityControl, HostileFacilityControl -> {
-                // you can fail this by having the facility destroyed
-                StratConFacility alliedFacility = trackState.getFacility(getObjectiveCoords());
-                yield alliedFacility == null;
-            }
+            case AlliedFacilityControl, HostileFacilityControl -> trackState.getFacility(getObjectiveCoords()) == null;
             case FacilityDestruction ->
                 // you can't really permanently fail this
                   false;
@@ -179,16 +175,13 @@ public class StratConStrategicObjective {
             case Reconnaissance ->
                 // the counts are kept up to date with the sector's map as it is scouted (see StratConReconnaissance)
                   getCurrentObjectiveCount() >= getDesiredObjectiveCount();
-            case AlliedFacilityControl -> {
-                // this is "ok" if the facility exists and is under allied control
-                StratConFacility alliedFacility = trackState.getFacility(getObjectiveCoords());
-                yield (alliedFacility != null) && alliedFacility.isOwnerAlliedToPlayer();
+            case AlliedFacilityControl, HostileFacilityControl -> {
+                StratConFacility facility = trackState.getFacility(getObjectiveCoords());
+                yield (facility != null) && facility.isOwnerAlliedToPlayer();
             }
-            case HostileFacilityControl, FacilityDestruction -> {
-                // these are "ok" if the facility no longer exists or is under allied control
-                // we assume that we can slag a facility at any time if we control it
-                StratConFacility hostileFacility = trackState.getFacility(getObjectiveCoords());
-                yield (hostileFacility == null) || hostileFacility.isOwnerAlliedToPlayer();
+            case FacilityDestruction -> {
+                StratConFacility facility = trackState.getFacility(getObjectiveCoords());
+                yield (facility == null) || facility.isOwnerAlliedToPlayer();
             }
             case PointOfInterest -> isPointOfInterestObjectiveCompleted(trackState);
             default ->

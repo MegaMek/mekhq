@@ -961,7 +961,7 @@ public class StratConTab extends CampaignGuiTab {
 
     /**
      * Fetches a localized objective phrase, capitalizing its first letter when the objective's location is revealed (it
-     * starts the sentence) or lower-casing it when the phrase follows the "Locate and" prefix.
+     * starts the sentence) or lower-casing it when the phrase follows a location prefix.
      *
      * @param key         the resource key of the phrase, stored capitalized
      * @param capitalized whether the phrase should keep its leading capital letter
@@ -1016,12 +1016,6 @@ public class StratConTab extends CampaignGuiTab {
     private String buildStrategicObjectiveText(StratConCampaignState campaignState, StratConTrackState track) {
         StringBuilder sb = new StringBuilder();
 
-        // for each objective in this sector, grab the coordinates
-        // if !revealed, "locate and"
-        // if specific scenario "engage hostile forces"
-        // if hostile facility "capture or destroy [facility name]"
-        // if allied facility "maintain control of [facility name]"
-        // if revealed, " on track [current track] at coordinates [coords]
         for (StratConStrategicObjective objective : track.getStrategicObjectives()) {
             // A point of interest objective follows its point of interest rather than a fixed hex, and is "revealed"
             // once the player can see that point of interest.
@@ -1067,7 +1061,11 @@ public class StratConTab extends CampaignGuiTab {
             sb.append(' ');
 
             if (!coordsRevealed && displayCoordinateData) {
-                sb.append(getTextAt(RESOURCE_BUNDLE, "stratConTab.objectives.locatePrefix")).append(' ');
+                String prefixKey = switch (objective.getObjectiveType()) {
+                    case HostileFacilityControl, FacilityDestruction -> "stratConTab.objectives.locateHostileFacility";
+                    default -> "stratConTab.objectives.locatePrefix";
+                };
+                sb.append(getTextAt(RESOURCE_BUNDLE, prefixKey)).append(' ');
             }
 
             switch (objective.getObjectiveType()) {
