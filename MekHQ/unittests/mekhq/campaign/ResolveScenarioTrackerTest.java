@@ -36,6 +36,7 @@ import static megamek.common.units.EntityListFile.saveTo;
 import static mekhq.campaign.mission.contract.contractData.ChaosObjectiveSpecialRules.SIMULATED_DAMAGE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -55,6 +56,9 @@ import static testUtilities.MHQTestUtilities.mockCampaign;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -90,6 +94,8 @@ import megamek.common.units.KillCredit;
 import megamek.common.units.MekWarrior;
 import megamek.common.units.SmallCraft;
 import megamek.common.units.Tank;
+import megamek.utilities.xml.MMXMLUtility;
+import mekhq.MHQConstants;
 import mekhq.Utilities;
 import mekhq.campaign.ResolveScenarioTracker.OppositionPersonnelStatus;
 import mekhq.campaign.ResolveScenarioTracker.PersonStatus;
@@ -102,6 +108,7 @@ import mekhq.campaign.finances.Finances;
 import mekhq.campaign.finances.Money;
 import mekhq.campaign.finances.enums.TransactionType;
 import mekhq.campaign.force.Formation;
+import mekhq.campaign.force.FormationLevel;
 import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBScenario;
 import mekhq.campaign.mission.scenarios.BotForce;
@@ -109,7 +116,9 @@ import mekhq.campaign.mission.scenarios.Scenario;
 import mekhq.campaign.mission.scenarios.ScenarioStatus;
 import mekhq.campaign.mission.scenarios.ScenarioType;
 import mekhq.campaign.mission.scenarios.salvage.SalvageSystem;
+import mekhq.campaign.personnel.Award;
 import mekhq.campaign.personnel.Person;
+import mekhq.campaign.personnel.autoAwards.KillAwards;
 import mekhq.campaign.personnel.enums.PersonnelRole;
 import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.randomEvents.prisoners.PrisonerCaptureStyle;
@@ -126,6 +135,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import org.xml.sax.InputSource;
 import testUtilities.parts.PartsScenario;
 import testUtilities.parts.UnitFixture;
 
@@ -1006,6 +1016,85 @@ class ResolveScenarioTrackerTest {
         tracker.setKiller(alphaKill, null);
         assertEquals(Set.of(new KillCredit(wreck.getId(), name, MULParser.VALUE_NONE), bravoKill),
               Set.copyOf(tracker.getKillCredits()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "Lance", "Company" })
+    void formationAwardsCountEachVictimOnceAcrossTheCrew(String size) throws Exception {
+        AbstractContract mission = mock(AbstractContract.class);
+        UUID missionId = UUID.randomUUID();
+        when(mission.getId()).thenReturn(missionId);
+        when(scenario.getMissionId()).thenReturn(missionId);
+        when(scenario.getId()).thenReturn(7);
+        when(campaign.getContract(missionId)).thenReturn(mission);
+        ResolveScenarioTracker tracker = createTracker();
+        Person driver = mockCrewMember("Driver");
+        Person gunner = mockCrewMember("Gunner");
+        Unit unit = unitCreditedWithAKill(tracker, List.of(driver, gunner));
+        tracker.killCredits.add(new KillCredit(0, "Atlas AS7-D", unit.getId().toString()));
+        for (Person person : List.of(driver, gunner)) {
+            tracker.peopleStatus.put(person.getId(),
+                  new PersonStatus(person.getFullName(), unit.getName(), 0, person.getId()));
+        }
+        tracker.assignKills();
+
+        // A lance award walks the formation tree; a company award totals the whole smaller force.
+        Formation lance = mock(Formation.class);
+        when(lance.getId()).thenReturn(1);
+        when(lance.getFormationLevel()).thenReturn(FormationLevel.LANCE);
+        when(campaign.getPlayerForce().getFormation(0)).thenReturn(lance);
+        when(campaign.getPlayerForce().getFormation(1)).thenReturn(lance);
+        UUID pilotId = driver.getId();
+        when(campaign.getPlayerForce().getHumanResources().getPerson(pilotId).getUnit()).thenReturn(unit);
+        Award two = formationAward(size, 2);
+        Award three = formationAward(size, 3);
+        List<Kill> credits = new ArrayList<>();
+        List<Kill> reloaded = new ArrayList<>();
+        for (PersonStatus status : tracker.peopleStatus.values()) {
+            assertEquals(List.of("Atlas AS7-D", "Atlas AS7-D"),
+                  status.getKills().stream().map(Kill::getWhatKilled).toList());
+            for (Kill kill : status.getKills()) {
+                credits.add(kill);
+                reloaded.add(reloadKill(kill));
+            }
+        }
+        List<Award> thresholds = List.of(two, three);
+        for (List<Kill> kills : List.of(credits, reloaded)) {
+            List<Kill> personalKills = kills.stream().filter(kill -> pilotId.equals(kill.getPilotId())).toList();
+            when(campaign.getKillsFor(pilotId)).thenReturn(personalKills);
+            var awards = KillAwards.KillAwardProcessor(campaign, mission, pilotId, thresholds, Map.of(1, kills));
+            assertEquals(Map.of(0, List.of(pilotId, two, true)), awards);
+        }
+
+        Kill nextBattle = reloaded.getFirst().clone();
+        assertEquals(reloaded.getFirst().getAwardIdentifier(), nextBattle.getAwardIdentifier());
+        nextBattle.setScenarioId(nextBattle.getScenarioId() + 1);
+        assertNotEquals(reloaded.getFirst().getAwardIdentifier(), nextBattle.getAwardIdentifier());
+    }
+
+    private static Award formationAward(String size, int kills) {
+        return new Award("Kills " + kills, "test", "", "", List.of(), List.of(), List.of(), 0, 0, false, kills,
+              "Kill", size, "Mission", 0);
+    }
+
+    @Test
+    void manualAndLegacyKillsStillUseNamesForAwards() throws Exception {
+        Kill manual = new Kill(UUID.randomUUID(), "Panther", "Griffin", campaign.getLocalDate(), null, 0, -1, -1);
+        Kill loaded = reloadKill(manual);
+        loaded.setPilotId(UUID.randomUUID());
+        assertEquals(manual.getAwardIdentifier(), loaded.getAwardIdentifier());
+        loaded.setWhatKilled("Panther #2");
+        assertNotEquals(manual.getAwardIdentifier(), loaded.getAwardIdentifier());
+    }
+
+    private static Kill reloadKill(Kill kill) throws Exception {
+        StringWriter xml = new StringWriter();
+        kill.writeToXML(new PrintWriter(xml), 0);
+        var document = MMXMLUtility.newSafeDocumentBuilder().parse(new InputSource(new StringReader(xml.toString())));
+        Kill loaded = Kill.generateInstanceFromXML(document.getDocumentElement(), MHQConstants.VERSION);
+        assertEquals(kill.getWhatKilled(), loaded.getWhatKilled());
+        assertEquals(kill.getAwardIdentifier(), loaded.getAwardIdentifier());
+        return loaded;
     }
 
     // region Blob (temporary) crew casualties

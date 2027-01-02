@@ -1014,7 +1014,7 @@ public class ResolveScenarioTracker {
                         }
 
                         status.addKill(new Kill(person.getId(),
-                              kill.victimName(),
+                              kill,
                               unit.getEntity().getShortNameRaw(),
                               campaign.getLocalDate(),
                               getMissionId(),
