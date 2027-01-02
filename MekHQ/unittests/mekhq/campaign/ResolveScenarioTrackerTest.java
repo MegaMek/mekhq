@@ -78,6 +78,7 @@ import megamek.common.event.PostGameResolution;
 import megamek.common.game.Game;
 import megamek.common.icons.Camouflage;
 import megamek.common.interfaces.IEntityRemovalConditions;
+import megamek.common.options.OptionsConstants;
 import megamek.common.units.CombatVehicleEscapePod;
 import megamek.common.units.Crew;
 import megamek.common.units.Dropship;
@@ -102,9 +103,14 @@ import mekhq.campaign.mission.contract.AbstractContract;
 import mekhq.campaign.mission.scenarios.AtBScenario;
 import mekhq.campaign.mission.scenarios.BotForce;
 import mekhq.campaign.mission.scenarios.Scenario;
+import mekhq.campaign.mission.scenarios.ScenarioStatus;
+import mekhq.campaign.mission.scenarios.ScenarioType;
+import mekhq.campaign.mission.scenarios.salvage.SalvageSystem;
 import mekhq.campaign.personnel.Person;
 import mekhq.campaign.personnel.enums.PersonnelRole;
+import mekhq.campaign.personnel.skills.SkillType;
 import mekhq.campaign.randomEvents.prisoners.PrisonerCaptureStyle;
+import mekhq.campaign.unit.CrewEdge;
 import mekhq.campaign.unit.CrewType;
 import mekhq.campaign.unit.TestUnit;
 import mekhq.campaign.unit.TrooperSlots;
@@ -117,6 +123,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.MockedStatic;
+import testUtilities.parts.PartsScenario;
+import testUtilities.parts.UnitFixture;
 
 /**
  * Tests for {@link ResolveScenarioTracker#processGame()}, verifying that enemy entities destroyed by ammo detonation
@@ -201,6 +209,187 @@ class ResolveScenarioTrackerTest {
         tracker.setClient(client);
         tracker.setEvent(victoryEvent);
         return tracker;
+    }
+
+    private Unit edgeUnit(UnitFixture fixture) {
+        if (SkillType.lookupHash == null) {
+            SkillType.initializeTypes();
+        }
+        PartsScenario setup = PartsScenario.create();
+        CampaignOptions options = setup.getCampaign().getCampaignOptions();
+        options.set(CampaignOption.USE_EDGE, true);
+        options.set(CampaignOption.SALVAGE_SYSTEM, SalvageSystem.CAM_OPS_STRICT);
+        when(campaign.getCampaignOptions()).thenReturn(options);
+        when(campaign.getContract(any())).thenReturn(mock(AbstractContract.class));
+        when(scenario.getStratConScenarioType()).thenReturn(ScenarioType.NONE);
+        Unit unit = setup.withUnit(fixture);
+        unit.getEntity().setOwner(localPlayer);
+        unit.getEntity().setExternalIdAsString(unit.getId().toString());
+        Game game = new Game();
+        game.addPlayer(localPlayer.getId(), localPlayer);
+        game.getOptions().getOption(OptionsConstants.EDGE).setValue(true);
+        when(client.getGame()).thenReturn(game);
+        return unit;
+    }
+
+    private Person edgeMember(Unit unit, PersonnelRole role, int available) {
+        Person person = new Person("Test", "Crew", unit.getCampaign());
+        person.setPrimaryRoleDirect(role);
+        person.addSkill(SkillType.getDrivingSkillFor(unit.getEntity()), 4, 0);
+        person.addSkill(SkillType.getGunnerySkillFor(unit.getEntity()), 4, 0);
+        unit.getCampaign().importPerson(person);
+        person.setEdge(6);
+        person.setCurrentEdge(available);
+        when(campaign.getPlayerForce().getHumanResources().getPerson(person.getId())).thenReturn(person);
+        return person;
+    }
+
+    private Map<UUID, CrewEdge> deploy(ResolveScenarioTracker tracker, Unit unit) {
+        unit.resetPilotAndEntity();
+        registerUnit(tracker, unit, unit.getEntity(), false);
+        return CrewEdge.capture(List.of(unit), campaign.getCampaignOptions());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 3, 4 })
+    void liveEdgeIsDeductedOnlyOnConfirmationAndSurvivesCrewRebuild(int remaining) {
+        Unit mek = edgeUnit(UnitFixture.WOLVERINE_WVR_6R);
+        Person pilot = edgeMember(mek, PersonnelRole.MEKWARRIOR, 3);
+        mek.addPilotOrSoldier(pilot);
+        ResolveScenarioTracker tracker = createTracker();
+        Map<UUID, CrewEdge> deployed = deploy(tracker, mek);
+        assertEquals(3, deployed.get(mek.getId()).deployed());
+
+        Entity returned = createPlayerEntity("Wolverine WVR-6R");
+        returned.setExternalIdAsString(mek.getId().toString());
+        returned.getCrew().setExternalIdAsString(pilot.getId().toString(), 0);
+        returned.getCrew().getOptions().getOption(OptionsConstants.EDGE).setValue(remaining);
+        returned.setRemovalCondition(IEntityRemovalConditions.REMOVE_IN_RETREAT);
+        Game game = (Game) client.getGame();
+        game.setOutOfGameEntitiesVector(List.of(returned));
+        tracker.setEvent(new GameVictoryEvent(game, game));
+        tracker.processGame(deployed);
+        assertEquals(3, pilot.getCurrentEdge(), "Closing the wizard must not spend Edge");
+
+        tracker.resolveScenario(ScenarioStatus.VICTORY, "", null);
+
+        assertEquals(Math.min(3, remaining), pilot.getCurrentEdge());
+        assertEquals(pilot.getCurrentEdge(), mek.getEntity().getCrew().getOptions().intOption(OptionsConstants.EDGE));
+        assertEquals(6, pilot.getEdge());
+    }
+
+    @Test
+    void ejectionAndWreckChargeOnceAgainstTheDeployedBalance() {
+        Unit mek = edgeUnit(UnitFixture.WOLVERINE_WVR_6R);
+        Person pilot = edgeMember(mek, PersonnelRole.MEKWARRIOR, 4);
+        mek.addPilotOrSoldier(pilot);
+        ResolveScenarioTracker tracker = createTracker();
+        Map<UUID, CrewEdge> deployed = deploy(tracker, mek);
+        Entity wreck = mek.getEntity();
+        wreck.setId(1);
+        wreck.getCrew().setEjected(true);
+        wreck.getCrew().decreaseEdge();
+        EjectedCrew escapee = new EjectedCrew(wreck);
+        escapee.setId(2);
+        escapee.setExternalIdAsString(UUID.randomUUID().toString());
+        escapee.setCrew(createPlayerEntity("Locust LCT-1V").getCrew());
+        escapee.getCrew().setExternalIdAsString(pilot.getId().toString(), 0);
+        escapee.getCrew().getOptions().getOption(OptionsConstants.EDGE).setValue(2);
+        when(victoryEvent.getEntities()).thenAnswer(call -> Collections.enumeration(List.of(wreck, escapee)));
+        when(victoryEvent.getGraveyardEntities()).thenAnswer(call -> Collections.enumeration(List.of(wreck)));
+
+        tracker.processGame(deployed);
+        pilot.setCurrentEdge(3); // A separate campaign expense must not be refunded.
+        tracker.applyEdgeSpending();
+        tracker.applyEdgeSpending();
+
+        assertEquals(1, pilot.getCurrentEdge());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { true, false })
+    void onlyTheContributorsPayForTheVehiclePool(boolean commandersOnly) {
+        Unit tank = edgeUnit(UnitFixture.VEDETTE_MEDIUM_TANK);
+        campaign.getCampaignOptions().set(CampaignOption.ONLY_COMMANDERS_MATTER_VEHICLES, commandersOnly);
+        Person driver = edgeMember(tank, PersonnelRole.VEHICLE_CREW_GROUND, 5);
+        Person gunner = edgeMember(tank, PersonnelRole.VEHICLE_CREW_GROUND, 2);
+        Person support = edgeMember(tank, PersonnelRole.DOCTOR, 6);
+        tank.addDriver(driver);
+        tank.addGunner(gunner);
+        tank.addVesselCrew(support);
+        Person commander = tank.getCommander();
+        ResolveScenarioTracker tracker = createTracker();
+        Map<UUID, CrewEdge> deployed = deploy(tracker, tank);
+        assertEquals(commandersOnly ? commander.getCurrentEdge() : 4, deployed.get(tank.getId()).deployed());
+        Entity returned = tank.getEntity();
+        returned.getCrew().getOptions().getOption(OptionsConstants.EDGE).setValue(1);
+        when(victoryEvent.getEntities()).thenAnswer(call -> Collections.enumeration(List.of(returned)));
+
+        tracker.processGame(deployed);
+        tracker.applyEdgeSpending();
+
+        assertEquals(6, support.getCurrentEdge());
+        assertEquals(commandersOnly && commander != driver ? 5 : 1, driver.getCurrentEdge());
+        assertEquals(commandersOnly && commander != gunner ? 2 : 1, gunner.getCurrentEdge());
+        tank.resetPilotAndEntity();
+        assertEquals(1, tank.getEntity().getCrew().getOptions().intOption(OptionsConstants.EDGE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1 })
+    void infantryContributeOnceAndBreakRoundingTiesByPersonnelId(int remaining) {
+        Unit platoon = edgeUnit(UnitFixture.FOOT_PLATOON_LASER);
+        campaign.getCampaignOptions().set(CampaignOption.ONLY_COMMANDERS_MATTER_INFANTRY, false);
+        Person first = edgeMember(platoon, PersonnelRole.SOLDIER, 3);
+        Person second = edgeMember(platoon, PersonnelRole.SOLDIER, 1);
+        platoon.addPilotOrSoldier(first);
+        platoon.addPilotOrSoldier(second);
+        ResolveScenarioTracker tracker = createTracker();
+        Map<UUID, CrewEdge> deployed = deploy(tracker, platoon);
+        assertEquals(2, deployed.get(platoon.getId()).deployed());
+        Entity returned = platoon.getEntity();
+        returned.getCrew().getOptions().getOption(OptionsConstants.EDGE).setValue(remaining);
+        when(victoryEvent.getEntities()).thenAnswer(call -> Collections.enumeration(List.of(returned)));
+
+        tracker.processGame(deployed);
+        tracker.applyEdgeSpending();
+
+        boolean firstPaysExtra = first.getId().compareTo(second.getId()) < 0;
+        assertEquals(remaining == 0 ? 0 : (firstPaysExtra ? 1 : 2), first.getCurrentEdge());
+        assertEquals(remaining == 0 || !firstPaysExtra ? 0 : 1, second.getCurrentEdge());
+        platoon.resetPilotAndEntity();
+        assertEquals(remaining, platoon.getEntity().getCrew().getOptions().intOption(OptionsConstants.EDGE));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "disabled", "noGameEdge", "missing", "differentCrew", "noLaunch", "mul", "noOptions" })
+    void noDeductionWithoutAnEnabledMatchingLiveResult(String reason, @TempDir File directory) throws IOException {
+        Unit mek = edgeUnit(UnitFixture.WOLVERINE_WVR_6R);
+        Person pilot = edgeMember(mek, PersonnelRole.MEKWARRIOR, 3);
+        mek.addPilotOrSoldier(pilot);
+        ResolveScenarioTracker tracker = createTracker();
+        Map<UUID, CrewEdge> deployed = deploy(tracker, mek);
+        Entity returned = mek.getEntity();
+        returned.getCrew().getOptions().getOption(OptionsConstants.EDGE).setValue(0);
+        Game game = (Game) client.getGame();
+        returned.setRemovalCondition(IEntityRemovalConditions.REMOVE_IN_RETREAT);
+        game.setOutOfGameEntitiesVector(List.of(returned));
+        switch (reason) {
+            case "disabled" -> campaign.getCampaignOptions().set(CampaignOption.USE_EDGE, false);
+            case "noGameEdge" -> game.getOptions().getOption(OptionsConstants.EDGE).setValue(false);
+            case "missing" -> game.setOutOfGameEntitiesVector(List.of());
+            case "noOptions" -> returned.getCrew().setOptions(null);
+            case "differentCrew" -> returned.getCrew().setExternalIdAsString(UUID.randomUUID().toString(), 0);
+            case "noLaunch" -> deployed = Map.of();
+            case "mul" -> resolveResults(tracker, game, true, directory);
+            default -> throw new IllegalArgumentException(reason);
+        }
+        if (!reason.equals("mul")) {
+            tracker.setEvent(new GameVictoryEvent(game, game));
+            tracker.processGame(deployed);
+        }
+        tracker.applyEdgeSpending();
+        assertEquals(3, pilot.getCurrentEdge());
     }
 
     /**
