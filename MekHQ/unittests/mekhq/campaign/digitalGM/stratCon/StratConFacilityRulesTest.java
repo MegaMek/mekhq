@@ -65,6 +65,8 @@ import mekhq.campaign.mission.scenarios.ScenarioMapParameters.MapLocation;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.MockedStatic;
 
 /**
@@ -321,6 +323,33 @@ class StratConFacilityRulesTest {
 
             assertEquals(ForceAlignment.Opposing, facility.getOwner());
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "AlliedFacilityControl, false", "HostileFacilityControl, false", "FacilityDestruction, true" })
+    void facilityObjectivesFollowControlAndDestruction(StrategicObjectiveType type, boolean destructionCompletes) {
+        StratConTrackState track = landTrack(1, 1);
+        StratConCoords coords = new StratConCoords(0, 0);
+        StratConFacility facility = facility(ForceAlignment.Player, false);
+        track.addFacility(coords, facility);
+        StratConStrategicObjective objective = new StratConStrategicObjective();
+        objective.setObjectiveType(type);
+        objective.setObjectiveCoords(coords);
+
+        assertTrue(objective.isObjectiveCompleted(track));
+        assertFalse(objective.isObjectiveFailed(track));
+
+        facility.setOwner(ForceAlignment.Allied);
+        assertTrue(objective.isObjectiveCompleted(track));
+        assertFalse(objective.isObjectiveFailed(track));
+
+        facility.setOwner(ForceAlignment.Opposing);
+        assertFalse(objective.isObjectiveCompleted(track));
+        assertFalse(objective.isObjectiveFailed(track));
+
+        track.removeFacility(coords);
+        assertEquals(destructionCompletes, objective.isObjectiveCompleted(track));
+        assertEquals(!destructionCompletes, objective.isObjectiveFailed(track));
     }
 
     @Nested
